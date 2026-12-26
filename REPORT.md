@@ -236,29 +236,75 @@ zero tool invocations.
 
 ---
 
-## 6. Remaining Limitations & Next Steps
+## 6. Design Notes & Comments
+
+### 6.1 A Deterministic "Logic Head" Alongside the Stochastic Language Head
+
+At a high level, `tiny-serve` can be viewed as pairing a transformer's **stochastic language head**
+with a **deterministic logic coprocessor** — analogous to a CPU pairing a controller/instruction
+pointer with an exact ALU:
+
+* **Autoregressive decode step = instruction pointer (PC)**: advancing one step at a time, fetching
+  the next token from the transformer even while inside `EXEC` mode.
+* **Stochastic language head (`0..1023`)**: generates fluent natural language probabilistically,
+  decides *what* computation is needed, and explains the result.
+* **Deterministic logic head (`1024..1051` + inline interpreter)**: the transformer selects each
+  symbolic opcode from the same unified logit vector, but execution itself is **100% deterministic
+  and exact** (stack, signed `i32` ALU, 8 locals, conditionals, fault traps, external tools).
+  Results (`=v;`, `=ERR:...;`) are written back inline into the stream like an I/O interrupt so
+  subsequent autoregressive steps condition directly on them.
+* **Why a stateful interpreter beats a learned "math head"**: bolting a second *neural* regression
+  head onto the hidden state remains approximate and fixed-depth (failing on `837 * 946` or a
+  9-step Fibonacci GCD). Delegating to a stateful deterministic interpreter lets the sub-1M neural
+  network specialize purely in *control flow* while the logic head guarantees exact arithmetic,
+  arbitrary-length loops, honest runtime faults, and pluggable external tools.
+
+### 6.2 Ephemeral `<exec>` Context Compaction ("Call-Frame Teardown")
+
+When a top-level `<end>` closes an `<exec>` block that emitted at least one observation (`=v;` or
+`=ERR:...;`), both [tinyserve/engine.py](tinyserve/engine.py) and
+[docs/tinyserve.js](docs/tinyserve.js) rewind the context back to before `<exec>` and keep **only**
+the injected observation tokens — analogous to tearing down a temporary call frame and leaving only
+its return value on the tape:
+
+* **Context savings**: `collatz: 13 =>` shrinks from 220 tokens to **43 active positions** (177 ISA
+  tokens evicted, **80.5% freed**); `gcd: 89 55 =>` shrinks from 136 to **46 positions** (90 ISA
+  tokens evicted); `sort3: 74 12 50 =>` evicts 83 ISA tokens.
+* **Aligned training is essential**: compacting at inference without matching training degrades
+  post-`<end>` prose because the model expects to attend to the bytecode. `train.py`'s
+  `expand_compacted_examples()` splits each `<exec>...<end>` trace into exact post-compaction
+  segments (`[prompt][<exec>...<end>]` and `[prompt][=v;][post-prose]`), achieving `val policy_loss
+  0.0006` and preserving **100% OOD**, **100% binary search**, **100% prose retention**, and
+  **20/20** two-block persistent-local tasks (`chain_exec`).
+
+---
+
+## 7. Remaining Limitations & Next Steps
 
 * **Synthetic domain scope**: Although compositional expressions, held-out binary search secrets,
   and English word problems all generalize cleanly within the trained grammar, this 987K model is
   still a narrow specialist — open-domain conversation requires mixing general pretraining replay
   and scaling capacity.
 * **No ISA loops**: Iteration comes from autoregression (`search` proves this works cleanly for
-  O(log N) search), which is bounded by `max_seq_len = 256`.
+  O(log N) search), which is bounded by `max_seq_len = 256` (though ephemeral `<exec>` compaction
+  reclaims transient bytecode between blocks).
 * **RL scope**: `rl.py` demonstrates observation-masked GRPO on unseen depth-3 expressions (`7/80 -> 80/80` + `20/20` zero-shot transfer in 38s CPU); extending GRPO to multi-turn interactive tasks (e.g., adaptive search or multi-step fault recovery) is a natural next step.
-* **PoC runtime scope**: `batch = 1`, plain CPU/MPS/CUDA PyTorch, no paged attention, quantization,
-  or custom GPU kernels.
+* **PoC runtime scope**: `batch = 1`, plain CPU/MPS/CUDA PyTorch (plus a zero-dependency pure-JS
+  fp16 browser engine in `docs/tinyserve.js`), no paged attention or custom GPU kernels.
 
 ---
 
-## 7. Related Work
+## 8. Related Work
 
 See [RELATED.md](RELATED.md) for a comprehensive, verified literature review connecting `tiny-serve`
-to **ToolkenGPT** (Hao et al. 2023), **Calcformers** (Kadlčík et al. 2023), **Scratchpads**
-(Nye et al. 2021), **PAL** (Gao et al. 2022), **Program of Thoughts** (Chen et al. 2023),
-**Toolformer** (Schick et al. 2023), **ToRA** (Gou et al. 2023), **CodeAct** (Wang et al. 2024),
-**Outlines** (Willard & Louf 2023), **XGrammar** (Dong et al. 2024), **CRANE** (Banerjee et al.
-2025), **Type-Constrained Code Generation** (Mündler et al. 2025), **Let Me Speak Freely?**
-(Tam et al. 2024), **Deep Generative Replay** (Shin et al. 2017), **ToRL / Search-R1 / ReTool**
-(2025–2026 observation-masked TIR RL), historical neural-machine precursors (NTM, DNC, Neural
-Stack, NPI), and 2023–2026 work on computational universality, circuit compilation, and looped
-transformers.
+to **MRKL Systems** (Karpas et al. 2022), **Neural Programmer** (Neelakantan et al. 2016),
+**Neural Module Networks** (Andreas et al. 2016), **NALU** (Trask et al. 2018), **ToolkenGPT**
+(Hao et al. 2023), **Calcformers** (Kadlčík et al. 2023), **Scratchpads** (Nye et al. 2021),
+**PAL** (Gao et al. 2022), **Program of Thoughts** (Chen et al. 2023), **Toolformer** (Schick et
+al. 2023), **ToRA** (Gou et al. 2023), **CodeAct** (Wang et al. 2024), **Outlines** (Willard &
+Louf 2023), **XGrammar** (Dong et al. 2024), **CRANE** (Banerjee et al. 2025), **Type-Constrained
+Code Generation** (Mündler et al. 2025), **Let Me Speak Freely?** (Tam et al. 2024),
+**Context-Folding / FoldAct / ReFold** (2025–2026 ephemeral context compaction), **Deep Generative
+Replay** (Shin et al. 2017), **ToRL / Search-R1 / ReTool** (2025–2026 observation-masked TIR RL),
+historical neural-machine precursors (NTM, DNC, Neural Stack, NPI), and 2023–2026 work on
+computational universality, circuit compilation, and looped transformers.
