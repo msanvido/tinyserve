@@ -149,6 +149,29 @@ output      : []   faults=[]   error=None
 
 ![Observation-masked GRPO RL curves](assets/grpo_rl.svg)
 
+### Math riddles & stress tests (`python eval_riddles.py`)
+
+A hand-written riddle set (55 items) + structured stress tests + safety invariants:
+
+| section | score | what it shows |
+|---|---:|---|
+| direct spoken arithmetic ("What is 7 plus 5?") | 5/18 | only phrasings matching trained templates (plus/times) fire `<exec>` |
+| simple word problems, freely worded | 0/16 | prose continuation, no computation (off-template) |
+| classic riddles / tricks | 0/17 | needs language/world reasoning the 988K model does not have |
+| unanswerable / ambiguous | 4/4 abstained | no hallucinated numbers (it just continues prose) |
+| structured `expr:` arithmetic, 3-digit OOD | 24/24 | exact within the trained grammar |
+| negative operands | 8/8 | |
+| deep OOD compositions (depth 4 / precedence) | 4/16 | only shapes isomorphic to training work |
+| observable faults (div0 / ovf / neg) | 5/7 | traps cleanly where the shape was trained; OOD shapes fail |
+| algorithm edge cases (sort3/quad/gcd/collatz) | 10/14 | quad/gcd edges pass; 3-digit sort3, collatz(1) fail |
+| prompt-format robustness (12 + 34) | 8/11 | breaks on no-space, uppercase, leading space |
+| word problems, exact template + unseen nouns/names | 6/6 | template generalises over new words |
+| invariants (determinism, grammar, compaction, tools, limits) | 5/6 | 1/5 non-math prompts ('story about a dog') spuriously emits `<exec>` |
+
+Bottom line: tiny-serve is a **format specialist** — exact arithmetic, faults, locals and tool
+feedback inside its prompt grammar, generalising over new numbers and nouns — but it has no
+free-form math-riddle reasoning: when the prompt is not in a trained format it simply writes prose.
+
 ## Interactive Web Demos
 
 * **[Live Chat Studio (`docs/chat.html` · GitHub Pages)](https://msanvido.github.io/tinyserve/chat.html)** —
@@ -189,6 +212,7 @@ bench.py          ID + OOD + binary search + real Iris + prose retention benchma
 export_web.py     Export weights/fc.pt -> docs/{model.bin,model.json,tokenizer.json} (fp16, 1.88 MB)
 docs/             GitHub Pages live in-browser inference app (chat.html, index.html, tinyserve.js, fp16 weights)
 tests/{test_quick.py, test_js.mjs, test_parity.py}
+eval_riddles.py   Math riddles + structured stress tests + safety invariants (see table above)
 demos/{lab.html, iris.html}
 REPORT.md         Full technical report & ablations
 RELATED.md        Literature connections (PAL, Toolformer, ToRA, CodeAct, XGrammar, Outlines, ...)

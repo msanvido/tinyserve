@@ -29,3 +29,5 @@ jobs:
         run: python demo.py
       - name: Bench
         run: python bench.py
+      - name: Riddles
+        run: python eval_riddles.py
