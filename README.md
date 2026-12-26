@@ -220,6 +220,7 @@ export_web.py     Export weights/fc.pt -> docs/{model.bin,model.json,tokenizer.j
 docs/             GitHub Pages live in-browser inference app (chat.html, index.html, tinyserve.js, fp16 weights)
 tests/{test_quick.py, test_js.mjs, test_parity.py}
 eval_riddles.py   Math riddles + structured stress tests + safety invariants (see table above)
+eval_public.py    Zero-shot pilots on public benchmarks: GSM8K, SVAMP, BBH multistep_arithmetic_two, BFCL v3 simple
 eval_summary.py   Regenerates EVALUATION.md + docs/evaluation.html (runs bench + riddles)
 EVALUATION.md     auto-generated evaluation snapshot (do not edit by hand)
 demos/{lab.html, iris.html}
