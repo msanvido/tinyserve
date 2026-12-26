@@ -22,6 +22,8 @@ tokens condition on what was just computed.
 pip install -r requirements.txt     # torch only
 python demo.py                      # live token-by-token stream across 6 capabilities
 python bench.py                     # ID + compositional OOD + binary search + Iris + speed
+python eval_riddles.py              # 55 hand-written math riddles + 100 stress tests + 6 invariants (~12s)
+python eval_summary.py              # regenerate EVALUATION.md + docs/evaluation.html (bench + riddles, ~1 min)
 python tests/test_quick.py          # 18 Python correctness, safety, algorithm & compaction checks
 node tests/test_js.mjs              # 13 JS interpreter, engine & web-demo checks
 python tests/test_parity.py         # 22 exact Python <-> JS transcript & compaction parity checks
@@ -172,6 +174,11 @@ Bottom line: tiny-serve is a **format specialist** — exact arithmetic, faults,
 feedback inside its prompt grammar, generalising over new numbers and nouns — but it has no
 free-form math-riddle reasoning: when the prompt is not in a trained format it simply writes prose.
 
+A dated, auto-generated snapshot of all results (benchmark + riddles + invariants, with code version
+and model hash) lives in [`EVALUATION.md`](EVALUATION.md) and at
+https://msanvido.github.io/tinyserve/evaluation.html — regenerate it with `python eval_summary.py`
+or, on GitHub, **Actions → Regenerate evaluation summary → Run workflow** (workflow_dispatch).
+
 ## Interactive Web Demos
 
 * **[Live Chat Studio (`docs/chat.html` · GitHub Pages)](https://msanvido.github.io/tinyserve/chat.html)** —
@@ -213,6 +220,8 @@ export_web.py     Export weights/fc.pt -> docs/{model.bin,model.json,tokenizer.j
 docs/             GitHub Pages live in-browser inference app (chat.html, index.html, tinyserve.js, fp16 weights)
 tests/{test_quick.py, test_js.mjs, test_parity.py}
 eval_riddles.py   Math riddles + structured stress tests + safety invariants (see table above)
+eval_summary.py   Regenerates EVALUATION.md + docs/evaluation.html (runs bench + riddles)
+EVALUATION.md     auto-generated evaluation snapshot (do not edit by hand)
 demos/{lab.html, iris.html}
 REPORT.md         Full technical report & ablations
 RELATED.md        Literature connections (PAL, Toolformer, ToRA, CodeAct, XGrammar, Outlines, ...)
