@@ -4,12 +4,12 @@
 
 | | |
 |---|---|
-| Generated | 2026-12-26 22:04:18 UTC |
-| Code version | `ff758b1` on `main` (dirty working tree) |
+| Generated | 2026-12-26 22:06:07 UTC |
+| Code version | `46088ff` on `main` · [CI run](https://github.com/msanvido/tinyserve/actions/runs/52015518804) |
 | Model | `weights/fc.pt` — 987,904 params · vocab 1053 · d_model 128 · 4 layers · 4 heads · ctx 256 |
 | Weights | sha256 `55f92bf51df87e2f…` · 3.97 MB fp32 |
 | Tokenizer | `weights/tokenizer.json` sha256 `de4346c09d0ba419…` (vocab 1024 BPE) |
-| Environment | Python 3.11.15 · torch 2.16.0 · macOS-27.2.1-arm64-arm-64bit |
+| Environment | Python 3.11.18 · torch 2.16.0+cpu · Linux-7.0.0-1024-azure-x86_64-with-glibc2.43 |
 
 **How to regenerate**
 
@@ -123,6 +123,6 @@ tiny-serve v4 — 987,904 params (vocab 1053 = 1024 BPE + 29 action tokens, d_mo
 5) Prose retention (no spurious <exec> on free English): 10/10 (100.0%)
 
 6) Decode speed: 64 greedy tokens over identical sequences (KV cache vs naive full recompute)
-   short prompt (10 tok)  (88 steps)  naive  142.1 ms ( 5412 pos) | KV  62.4 ms (105 pos, 2.3x) | KV+ISA  81.5 ms (127 pos, 1.7x)
-   long prompt (64 tok)   (64 steps)  naive  141.7 ms ( 6112 pos) | KV  47.9 ms (127 pos, 3.0x) | KV+ISA  51.8 ms (128 pos, 2.7x)
+   short prompt (10 tok)  (88 steps)  naive  196.2 ms ( 5412 pos) | KV  78.2 ms (105 pos, 2.5x) | KV+ISA 101.4 ms (127 pos, 1.9x)
+   long prompt (64 tok)   (64 steps)  naive  180.0 ms ( 6112 pos) | KV  55.5 ms (127 pos, 3.2x) | KV+ISA  64.8 ms (128 pos, 2.8x)
 ```
