@@ -179,6 +179,28 @@ and model hash) lives in [`EVALUATION.md`](EVALUATION.md) and at
 https://msanvido.github.io/tinyserve/evaluation.html — regenerate it with `python eval_summary.py`
 or, on GitHub, **Actions → Regenerate evaluation summary → Run workflow** (workflow_dispatch).
 
+## Public benchmark pilots (separate from core results)
+
+Zero-shot prompts on public benchmarks — kept separate from the core evaluation above, since
+they only probe what a 987K-parameter specialist does out of the box (no fine-tuning on any of
+these datasets). Full protocol, notes and code version: [`PUBLIC_BENCH.md`](PUBLIC_BENCH.md)
+(regenerate with `python eval_public.py`, ~25 s; data cached in gitignored `pretrain/data/public/`).
+
+| benchmark | result (n) |
+|---|---:|
+| lm-eval `arithmetic` 2da / 2ds / 2dm — two-digit +, −, × | **50/50** each |
+| lm-eval `arithmetic` 3da / 3ds — three-digit +, − | 48/50 each |
+| lm-eval `arithmetic` 1dc — single-digit three-op (`(9 + 8) * 2`) | 2/50 |
+| lm-eval `arithmetic` 4da / 4ds / 5ds — 4–5 digit operands | 0/50 each (beyond the 3-digit immediate limit) |
+| GSM8K · SVAMP word problems | 0/50 · 0/50 |
+| BBH `multistep_arithmetic_two` | 0/100 |
+| BFCL v3 simple — correct tool named via `<call>` | 6/30 |
+
+Reading: exact for arithmetic up to the ISA's 3-digit immediates and its own `Q: What is a plus b? A:`
+template; it routes almost every math prompt into `<exec>` but fails at word-problem parsing, deep
+nested expressions (BBH) and >3-digit literals; the dynamic `<call>` tool path fires zero-shot on
+20% of BFCL simple.
+
 ## Interactive Web Demos
 
 * **[Live Chat Studio (`docs/chat.html` · GitHub Pages)](https://msanvido.github.io/tinyserve/chat.html)** —
@@ -223,6 +245,7 @@ eval_riddles.py   Math riddles + structured stress tests + safety invariants (se
 eval_public.py    Zero-shot pilots on public benchmarks: GSM8K, SVAMP, BBH multistep_arithmetic_two, BFCL v3 simple
 eval_summary.py   Regenerates EVALUATION.md + docs/evaluation.html (runs bench + riddles)
 EVALUATION.md     auto-generated evaluation snapshot (do not edit by hand)
+PUBLIC_BENCH.md   auto-generated public-benchmark pilots (eval_public.py)
 demos/{lab.html, iris.html}
 REPORT.md         Full technical report & ablations
 RELATED.md        Literature connections (PAL, Toolformer, ToRA, CodeAct, XGrammar, Outlines, ...)
