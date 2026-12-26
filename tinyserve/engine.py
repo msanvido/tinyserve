@@ -1,12 +1,15 @@
-"""tinyserve.engine — a ~230-line inference engine whose tokens can be commands.
+"""tinyserve.engine — a compact inference engine whose tokens can execute inline.
 
-    prefill(prompt) -> KVCache (O(T) decode per token after that)
-    loop: controller picks the next token (optionally masked to tokens that are valid for the
-          ISA interpreter: constrained decoding) -> if it is an ACTION token (id >= 1024) the
-          Interpreter executes it IMMEDIATELY -> after <print> the observation text "=v;" is
-          appended to the context as feedback -> the model continues from what it just printed.
-
-Deliberately small: batch = 1, one contiguous KV cache, plain PyTorch, no kernels.
+    prefill(prompt) -> KVCache (pre-allocated, O(T) decode per token)
+    loop:
+      1. controller picks the next token (optionally masked by static ISA grammar)
+      2. Interpreter.feed(t) executes action tokens immediately:
+           - <exec> switches from text mode into constrained ISA execution mode
+           - arithmetic / locals / tools run on the scratchpad
+           - <print> (or a runtime fault like div0/ovf) queues an observation ("=v;" or "=ERR:div0;")
+           - top-level <end> closes the <exec> block back to text mode
+      3. any queued observation tokens are fed into the KV cache (strictly bounded by max_seq_len)
+         so the model's next tokens condition directly on what was just computed.
 """
 from __future__ import annotations
 
@@ -22,23 +25,32 @@ from .tokenizer import BPETokenizer
 
 
 class KVCache:
-    __slots__ = ("k", "v", "pos")
+    """Pre-allocated contiguous KV cache (zero per-token reallocations)."""
+    __slots__ = ("k", "v", "pos", "max_len")
 
-    def __init__(self, k, v, pos):
-        self.k, self.v, self.pos = k, v, pos
+    def __init__(self, n_layers: int, n_heads: int, max_len: int, head_dim: int, device, dtype):
+        self.k = [torch.empty(1, n_heads, max_len, head_dim, device=device, dtype=dtype) for _ in range(n_layers)]
+        self.v = [torch.empty(1, n_heads, max_len, head_dim, device=device, dtype=dtype) for _ in range(n_layers)]
+        self.pos = 0
+        self.max_len = max_len
 
 
 @dataclass
 class GenResult:
-    text: str                      # decoded stream; action tokens shown as <names>
-    new_ids: list[int]
-    output: list[int]             # values printed by <print>
-    trace: list[str]              # tool calls and prints, in order
-    observations: list[str] = field(default_factory=list)   # injected "=v;" feedback strings
-    success: bool = False         # program terminated with <end> and no interpreter error
+    text: str                      # decoded model-emitted tokens (action tokens as <names>)
+    full_text: str                 # full transcript including injected "=v;" / "=ERR:...;" observations
+    new_ids: list[int]             # model-emitted token IDs
+    full_ids: list[int]            # interleaved model + observation token IDs
+    output: list[int]              # values printed by <print>
+    trace: list[str]               # tool calls, prints, and faults in order
+    observations: list[str] = field(default_factory=list)   # injected observation strings
+    faults: list[str] = field(default_factory=list)         # runtime faults (e.g. ["div0"])
+    blocks: int = 0                # number of <exec> blocks executed
+    success: bool = False          # ended cleanly with no structural error or unclosed <exec>
     error: str | None = None
-    cost: int = 0                 # forward positions processed (batch * seq_len)
-    calls: int = 0                # forward calls
+    truncated: bool = False        # True if max_seq_len was reached
+    cost: int = 0                  # forward positions processed (batch * seq_len)
+    calls: int = 0                 # forward calls
 
 
 class TinyEngine:
@@ -51,9 +63,9 @@ class TinyEngine:
         for p in self.model.parameters():
             p.requires_grad_(False)
         self.tok = BPETokenizer.load(f"{weights_dir}/tokenizer.json")
-        self.device = device
-        self.tools = tools            # optional: override/add tools, e.g. {"sq": lambda x: x * x}
-        self.interp = None            # live Interpreter of the current stream() call (visible to controllers)
+        self.device = torch.device(device)
+        self.tools = tools            # optional: override/add tools, e.g. {"probe": make_probe_oracle(17)}
+        self.interp = None            # live Interpreter of the current stream() call
         self.H = self.cfg.n_heads
         self.D = self.cfg.d_model // self.H
         self.cost = 0
@@ -73,32 +85,39 @@ class TinyEngine:
         m = self.model.model
         H, D, C = self.H, self.D, self.cfg.d_model
         L = len(ids)
-        x = m.embed_tokens(torch.tensor([ids], dtype=torch.long))
+        if L == 0 or L > self.cfg.max_seq_len:
+            raise ValueError(f"prompt length {L} must be in 1..{self.cfg.max_seq_len}")
+        idx = torch.tensor([ids], dtype=torch.long, device=self.device)
+        x = m.embed_tokens(idx)
         cos, sin = m.rope_cos[:L], m.rope_sin[:L]
-        mask = torch.ones(L, L, dtype=torch.bool).tril()
-        ks, vs = [], []
-        for layer in m.layers:
+        mask = torch.ones(L, L, dtype=torch.bool, device=self.device).tril()
+        cache = KVCache(self.cfg.n_layers, H, self.cfg.max_seq_len, D, self.device, x.dtype)
+        for li, layer in enumerate(m.layers):
             xn = layer.input_layernorm(x)
             a = layer.self_attn
             q = apply_rope(a.q_proj(xn).view(1, L, H, D).transpose(1, 2), cos, sin)
             k = apply_rope(a.k_proj(xn).view(1, L, H, D).transpose(1, 2), cos, sin)
             v = a.v_proj(xn).view(1, L, H, D).transpose(1, 2)
-            ks.append(k)
-            vs.append(v)
+            cache.k[li][:, :, :L] = k
+            cache.v[li][:, :, :L] = v
             probs = F.softmax(((q @ k.transpose(-2, -1)) / math.sqrt(D)).masked_fill(~mask, float("-inf")), dim=-1)
             x = x + a.o_proj((probs @ v).transpose(1, 2).contiguous().view(1, L, C))
             x = x + layer.mlp(layer.post_attention_layernorm(x))
+        cache.pos = L
         logits = self.model.lm_head(m.norm(x))[0, -1]
         self.cost += L
         self.calls += 1
-        return logits, KVCache(ks, vs, L)
+        return logits, cache
 
     @torch.no_grad()
     def _decode_one(self, token_id: int, cache: KVCache):
         pos = cache.pos
+        if pos >= cache.max_len:
+            raise ValueError(f"KV cache full ({pos}/{cache.max_len})")
         m = self.model.model
         H, D, C = self.H, self.D, self.cfg.d_model
-        x = m.embed_tokens(torch.tensor([[token_id]], dtype=torch.long))         # (1,1,C)
+        idx = torch.tensor([[token_id]], dtype=torch.long, device=self.device)
+        x = m.embed_tokens(idx)                                                   # (1, 1, C)
         cos, sin = m.rope_cos[pos:pos + 1], m.rope_sin[pos:pos + 1]
         for li, layer in enumerate(m.layers):
             xn = layer.input_layernorm(x)
@@ -106,10 +125,11 @@ class TinyEngine:
             q = apply_rope(a.q_proj(xn).view(1, 1, H, D).transpose(1, 2), cos, sin)
             kn = apply_rope(a.k_proj(xn).view(1, 1, H, D).transpose(1, 2), cos, sin)
             vn = a.v_proj(xn).view(1, 1, H, D).transpose(1, 2)
-            K = torch.cat([cache.k[li], kn], dim=2)                              # (1,H,pos+1,D)
-            V = torch.cat([cache.v[li], vn], dim=2)
-            cache.k[li], cache.v[li] = K, V
-            probs = F.softmax((q @ K.transpose(-2, -1)) / math.sqrt(D), dim=-1)   # (1,H,1,pos+1)
+            cache.k[li][:, :, pos:pos + 1] = kn
+            cache.v[li][:, :, pos:pos + 1] = vn
+            K = cache.k[li][:, :, :pos + 1]                                       # (1, H, pos+1, D)
+            V = cache.v[li][:, :, :pos + 1]
+            probs = F.softmax((q @ K.transpose(-2, -1)) / math.sqrt(D), dim=-1)   # (1, H, 1, pos+1)
             x = x + a.o_proj((probs @ V).transpose(1, 2).contiguous().view(1, 1, C))
             x = x + layer.mlp(layer.post_attention_layernorm(x))
         cache.pos = pos + 1
@@ -119,56 +139,113 @@ class TinyEngine:
         return logits
 
     # ------------------------------------------------------------------ streaming decode loop
-    def stream(self, prompt, controller=None, max_new: int = 64, seed: int = 0,
-               constrained: bool = True, stop_on_end: bool = True):
-        """generator of events:
+    def stream(self, prompt, controller=None, max_new: int = 128, seed: int = 0,
+               constrained: bool = True, stop_on_end: bool = False, stop_on_eos: bool = True,
+               tools: dict | None = None, start_in_exec: bool = False):
+        """Generator of live events:
              {"type": "token", "id", "piece", "interp"}          one committed model token
-             {"type": "observation", "id", "piece", "text"}      feedback text injected after <print>
+             {"type": "observation", "id", "piece", "text"}      feedback injected after <print>/fault
              {"type": "done", "result": GenResult}               last event
-        constrained=True masks the logits to tokens that are valid for the interpreter right now.
+
+        Mode-switching:
+          - By default (start_in_exec=False, stop_on_end=False), generation starts in text mode,
+            enters ISA mode on <exec>, returns to text mode on top-level <end>, and stops on
+            <|endoftext|> (1023).
+          - Set stop_on_end=True to stop immediately after the first top-level <end>.
         """
         from .controllers import GreedyController
         controller = controller or GreedyController()
         ids = self.tok.encode(prompt) if isinstance(prompt, str) else list(prompt)
-        if len(ids) + max_new > self.cfg.max_seq_len:
-            max_new = self.cfg.max_seq_len - len(ids)
+        if len(ids) >= self.cfg.max_seq_len:
+            ids = ids[:self.cfg.max_seq_len]
         self.cost, self.calls = 0, 0
         logits, cache = self._prefill(ids)
-        interp = Interpreter(self.tok, tools=self.tools)
+        merged_tools = dict(self.tools or {})
+        if tools:
+            merged_tools.update(tools)
+        interp = Interpreter(self.tok, tools=merged_tools, start_in_exec=start_in_exec)
         self.interp = interp
         controller.bind(self, seed)
+
         new: list[int] = []
+        full: list[int] = []
         observations: list[str] = []
+        truncated = False
+        eos_hit = False
+
         while len(new) < max_new:
+            if cache.pos >= self.cfg.max_seq_len:
+                truncated = True
+                break
             mask = interp.mask(self.cfg.vocab_size) if constrained else None
             if mask is not None and not bool(mask.any()):
                 break
             t = int(controller.next_token(logits, new, mask))
             new.append(t)
+            full.append(t)
             piece = self.piece(t)
-            stop = interp.feed(t)               # ACTION token -> executed the moment it is generated
+
+            if t == self.tok.special_id:
+                eos_hit = True
+                if stop_on_eos:
+                    yield {"type": "token", "id": t, "piece": "<|endoftext|>", "interp": interp}
+                    break
+
+            block_or_err = interp.feed(t)
             yield {"type": "token", "id": t, "piece": piece, "interp": interp}
-            if stop_on_end and (stop or t == self.tok.special_id):
+
+            if interp.error is not None:
+                break
+            if stop_on_end and block_or_err:
+                break
+
+            if cache.pos >= self.cfg.max_seq_len:
+                truncated = True
                 break
             logits = self._decode_one(t, cache)
-            # feedback: <print> produced an observation -> append its text to the context
+
+            # Inject observation feedback ("=v;" or "=ERR:...;") into context + KV cache
             for s in interp.pop_observations():
                 observations.append(s)
                 for oid in self.tok.encode(s):
+                    if cache.pos >= self.cfg.max_seq_len:
+                        truncated = True
+                        break
+                    full.append(oid)
                     logits = self._decode_one(oid, cache)
                     yield {"type": "observation", "id": oid, "piece": self.tok.decode([oid]), "text": s}
+                if truncated:
+                    break
+            if truncated:
+                break
+
         res = interp.result()
-        result = GenResult(text=self.decode(new), new_ids=new, output=res["out"], trace=res["trace"],
-                           observations=observations,
-                           success=bool(res["terminated"] and res["error"] is None), error=res["error"],
-                           cost=self.cost, calls=self.calls)
+        clean_done = (res["error"] is None) and (not res["in_exec"]) and (eos_hit or res["terminated"])
+        result = GenResult(
+            text=self.decode(new),
+            full_text=self.decode(full),
+            new_ids=new,
+            full_ids=full,
+            output=res["out"],
+            trace=res["trace"],
+            observations=observations,
+            faults=res["faults"],
+            blocks=res["blocks"],
+            success=bool(clean_done),
+            error=res["error"],
+            truncated=truncated,
+            cost=self.cost,
+            calls=self.calls,
+        )
         yield {"type": "done", "result": result}
 
-    def generate(self, prompt, controller=None, max_new: int = 64, seed: int = 0, on_token=None,
-                 constrained: bool = True, stop_on_end: bool = True) -> GenResult:
-        """consume stream(); on_token(event) is called for every token / observation event."""
+    def generate(self, prompt, controller=None, max_new: int = 128, seed: int = 0, on_token=None,
+                 constrained: bool = True, stop_on_end: bool = False, stop_on_eos: bool = True,
+                 tools: dict | None = None, start_in_exec: bool = False) -> GenResult:
+        """Consume stream(); on_token(event) is called for every token / observation event."""
         result = None
-        for ev in self.stream(prompt, controller, max_new, seed, constrained, stop_on_end):
+        for ev in self.stream(prompt, controller, max_new, seed, constrained, stop_on_end,
+                              stop_on_eos, tools=tools, start_in_exec=start_in_exec):
             if ev["type"] == "done":
                 result = ev["result"]
             elif on_token is not None:

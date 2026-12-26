@@ -1,50 +1,90 @@
-"""Tiny demo: action tokens are executed by the inference engine the moment they are generated,
-and the observation printed by <print> is fed back into the context ("=v;").
+"""Live demo of tiny-serve (v3): inline action-token execution, mode switching,
+observable faults, and causal observation-driven reasoning.
 
     python demo.py
 """
-from tinyserve import TinyEngine, GreedyController, SamplingController, GoalGreedyController, MustPrintGuard, ACTION_ID
+from tinyserve import (
+    TinyEngine, GreedyController, SamplingController,
+    GoalGreedyController, MustPrintGuard, ACTION_ID, make_probe_oracle,
+)
 
 
-def live(prompt, eng, controller=None):
-    print(f"\n>> {prompt!r}   (live stream: token -> engine reaction)")
-    for ev in eng.stream(prompt, controller or GreedyController(), max_new=64):
+def live(prompt, eng, controller=None, tools=None, title=None):
+    if title:
+        print(f"\n=== {title} ===")
+    print(f">> {prompt!r}")
+    for ev in eng.stream(prompt, controller or GreedyController(), max_new=128, tools=tools):
         if ev["type"] == "token":
             it = ev["interp"]
-            print(f"   {ev['piece']:<12} stack={it.stack} locals={it.locals[:3]} out={it.out}")
+            mode = "EXEC" if it.in_exec else "TEXT"
+            print(f"   [{mode}] {ev['piece']:<14} stack={it.stack} locals={it.locals[:4]} out={it.out}")
         elif ev["type"] == "observation":
-            print(f"   [feedback injected: token {ev['piece']!r}  ({ev['text']!r})]")
+            print(f"   [OBS ] injected {ev['piece']!r}   ({ev['text']!r})")
         else:
             r = ev["result"]
-            print(f"   => program : {r.text}")
-            print(f"   => output  : {r.output}   trace: {r.trace}   success: {r.success}   cost: {r.cost} positions")
+            print(f"   => transcript : {r.full_text}")
+            print(f"   => output     : {r.output}   faults={r.faults}   success={r.success}   cost={r.cost} pos")
 
 
 def main():
     eng = TinyEngine("weights")
-    print(f"tiny-serve: {sum(p.numel() for p in eng.model.parameters()):,} parameters, vocab {eng.cfg.vocab_size} "
-          f"({eng.cfg.vocab_size - 1024} action tokens)")
+    nparams = sum(p.numel() for p in eng.model.parameters())
+    print(f"tiny-serve v4: {nparams:,} params | vocab {eng.cfg.vocab_size} "
+          f"(1024 BPE + {eng.cfg.vocab_size - 1024} action tokens)")
 
-    # 1) arithmetic: <i32.const> <i32.const> <i32.add> <print> -> observation "=7;" -> <end>
-    live("calc: 3 + 4 =>", eng)
+    # 1) Exact compositional expression (unseen OOD combination: (a + b) * (c - d))
+    live("expr: (12 + 34) * (20 - 8) =>", eng,
+         title="1. Compositional Expression Compiler (held-out OOD pattern)")
 
-    # 2) feedback: print mix(72) = 22, the engine injects "=22;", the model then COPIES 22 from the
-    #    feedback to print it again (mix is a hash-like tool the model cannot compute itself)
-    live("echo: mix(72) =>", eng)
+    # 2) Interactive binary search: causal multi-turn observation-driven loop!
+    #    Secret 41 was HELD OUT from training (never returned =1; during training).
+    live("search: 0..63 =>", eng, tools={"probe": make_probe_oracle(41)},
+         title="2. Causal Observation Loop: Binary Search (held-out secret = 41)")
 
-    # 3) control flow: <if>/<else>/<end> + locals -> max(a, b)
-    live("bigger: 17 13 =>", eng)
+    # 3) Observable runtime fault: 10 / 0 traps cleanly instead of mutating into <i32.lt>!
+    live("expr: 10 / 0 =>", eng,
+         title="3. Observable Runtime Fault (div-by-zero -> '=ERR:div0;')")
 
-    # 4) sampling + the goal-aware guard controller (no <end> before a value is printed)
-    print("\n>> sampling and controllers:")
-    for prompt, expect in [("div: 25 / 3 =>", [8]), ("do: sq(7) =>", [49]), ("lt: 13 2 =>", [0]),
-                           ("zero: 0 =>", [1]), ("mem: double(8) + 5 =>", [21])]:
-        g = eng.generate(prompt, GreedyController(), max_new=64)
-        s = eng.generate(prompt, SamplingController(), max_new=64, seed=1)
-        guard = MustPrintGuard(GoalGreedyController([ACTION_ID["<end>"]], M=6))
-        c = eng.generate(prompt, guard, max_new=64)
-        print(f"   {prompt:<26} greedy {g.output}  sample {s.output}  guarded-goal {c.output}  "
-              f"(expect {expect})  program: {g.text}")
+    # 4) Mode-switched natural language + inline <exec>...<end> + dynamic pluggable tools
+    live("<call:test>this function is called when a test value is requested</call>ad 4 to the test value", eng,
+         tools={"test": lambda: 10},
+         title="4. Zero-Shot Dynamic Pluggable Tool (<call>test -> test()=10, +4 = 14)")
+    live("compute the root of 4", eng,
+         title="5. Bare Imperative Math (no Q:/A: needed -> <i32.sqrt>)")
+    live("Q: the quick fox jumped over twice per day, how many times did he jump in a week? A:", eng,
+         title="6. Zero-Shot Verbal Grounding (('twice', 'week') held out from training!)")
+    live("Q: Maya buys 12 books at 15 each and 8 pens at 4 each. Total cost? A:", eng,
+         title="7. Two <exec> Blocks Sharing Persistent Scratchpad (locals[0])")
+    live("Q: Share 24 apples among 0 friends. How many each? A:", eng,
+         title="8. Prose + Fault Recovery (reads '=ERR:div0;' -> 'Cannot divide by zero.')")
+
+    # 5) Mode-switching contrast: free English stays in TEXT mode (zero spurious <exec>)
+    print("\n=== 9. Prose Retention (stays in TEXT mode, 0 <exec>) ===")
+    for p in ("the quick fox jumped over", "Once upon a time"):
+        rp = eng.generate(p, GreedyController(), max_new=24)
+        print(f"   {p!r} -> {rp.text!r}  (blocks={rp.blocks}, out={rp.output})")
+
+    # 6) Summary of additional capabilities (lossless tool override, clamp, controllers)
+    print("\n=== 10. Quick Capability Checks ===")
+    checks = [
+        ("expr: 837 * 946 =>", None, "exact 3-digit mul (791,802)"),
+        ("expr: mix(72) * 5 =>", None, "held-out OOD mix(a)*b"),
+        ("compute 2 to the power of 10", None, "<i32.pow> -> 1024"),
+        ("subtract 7 from 25", None, "<swap><i32.sub> -> 18"),
+        ("compute the root of -9", None, "negative sqrt -> '=ERR:neg;'"),
+        ("Q: What is sq(sq(500))? A:", None, "signed i32 overflow -> '=ERR:ovf;'"),
+        ("adapt: mix(72) + 5 =>", {"mix": lambda x: -50}, "lossless <dup> with negative override (-50)"),
+        ("clamp: 95 10 80 =>", None, "nested <if>/<else> + 3 locals"),
+        ("sort2: 74 50 =>", None, "scratchpad locals + <if>/<else>"),
+    ]
+    for prompt, tools, note in checks:
+        g = eng.generate(prompt, GreedyController(), tools=tools)
+        s = eng.generate(prompt, SamplingController(), seed=1, tools=tools)
+        print(f"   {prompt:<26} greedy={g.output!s:<14} sample={s.output!s:<14} ({note})")
+
+    guard = MustPrintGuard(GoalGreedyController([ACTION_ID["<end>"]], M=6))
+    r = eng.generate("expr: 3 + 4 =>", guard)
+    print(f"   MustPrintGuard hook        output={r.output}  transcript={r.full_text}")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 """Token-picking policies. A controller implements next_token(logits, new, mask) -> token id.
 
-The engine also accepts an optional boolean mask (valid tokens for the ISA interpreter); any
-controller can use it or ignore it. Plug in anything: greedy, sampling, goal-aware, MPC, ...
+The engine also accepts an optional boolean mask (structurally valid tokens from the ISA);
+any controller can use it or ignore it. Plug in anything: greedy, sampling, guards, MPC, ...
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ def _apply_mask(logits: torch.Tensor, mask):
 
 
 class GreedyController:
-    """argmax over the (optionally masked) logits."""
+    """Argmax over the (optionally masked) logits."""
 
     def bind(self, engine, seed: int = 0):
         self.engine = engine
@@ -28,7 +28,7 @@ class GreedyController:
 
 
 class SamplingController:
-    """temperature + top-k + optional top-p + repetition penalty."""
+    """Temperature + top-k + optional top-p + repetition penalty."""
 
     def __init__(self, temp: float = 0.8, top_k: int = 50, top_p: float | None = None,
                  repetition_penalty: float = 1.0):
@@ -57,9 +57,9 @@ class SamplingController:
 
 
 class MustPrintGuard:
-    """Goal-aware guard wrapping any controller: it may not emit <end> until the interpreter has
-    printed at least one value (the goal is enforced by masking). Reads engine.interp (the live
-    interpreter of the current stream) — an example of the controller using engine state."""
+    """Goal-aware guard wrapping any controller: inside <exec>, blocks top-level <end> until
+    the interpreter has printed at least one value (or recorded a runtime fault).
+    Reads engine.interp — demonstrating controller access to live execution state."""
 
     def __init__(self, inner=None):
         self.inner = inner or GreedyController()
@@ -70,15 +70,16 @@ class MustPrintGuard:
 
     def next_token(self, logits: torch.Tensor, new: list[int], mask=None) -> int:
         interp = self.engine.interp
-        if interp is not None and not interp.out and not interp.frames:   # goal not reached, and <end> would terminate
+        if (interp is not None and interp.in_exec and not interp.out
+                and not interp.faults and not interp.frames):
             logits = logits.clone()
-            logits[ACTION_ID["<end>"]] = float("-inf")     # (inside an <if>, <end> closes the block — allowed)
+            logits[ACTION_ID["<end>"]] = float("-inf")     # inside <if>, <end> closes the block (allowed)
         return self.inner.next_token(logits, new, mask)
 
 
 class GoalGreedyController:
-    """H=1 goal-aware controller (the MPC hook): if the next needed goal token is in the top-M of
-    the (masked) distribution, take it; otherwise take argmax. Goal = a token sequence."""
+    """H=1 goal-aware controller (MPC hook): if the next needed goal token is in the top-M of
+    the (masked) distribution, take it; otherwise take argmax."""
 
     def __init__(self, goal, M: int = 6):
         self.goal = list(goal)

@@ -1,30 +1,43 @@
-"""Train the function-calling model (weights/fc.pt) from the TinyStories base checkpoint.
+"""Train the inline action-token model (weights/fc.pt) from the TinyStories base checkpoint.
 
-    python train.py                  # 3000 steps, auto device, ~1-3M tokens of synthetic tasks
-    python train.py --steps 500 --device cpu
+    python train.py                           # default: 75k compute + 20k base.pt prose replay, 4000 steps
+    python train.py --n_prose 0               # ablation: no prose replay (catastrophic forgetting)
+    python train.py --scratch --n_prose 0     # ablation: random init instead of TinyStories base
+    python train.py --no-obs-mask             # ablation: unmasked loss on prompts & observations
 
-* loads weights/base.pt (vocab 1024), builds a model with vocab 1042 (+18 action tokens),
-  copies the old embedding rows, initialises the 18 new rows ~ N(0, 0.02)
-* generates synthetic tasks on the fly from tinyserve.tasks (11 families; prompt + program in
-  action tokens + observation text after every <print> + <|endoftext|>)
-* next-token cross-entropy, AdamW, warmup + cosine, saves weights/fc.pt
+Key training principles (v3):
+  1. Example-aligned padded batches: every example starts cleanly at position 0 (matching
+     inference) with zero cross-document attention leakage across <|endoftext|>.
+  2. Exact loss masking (ignore_index = -100): on compute tasks, gradients apply ONLY to
+     model-emitted tokens (reasoning prose, action tokens, digits, EOS) — NEVER to prompt
+     tokens or injected observations ("=v;", "=ERR:div0;"). Following Toolformer / ToRA.
+  3. Zero-download Generative Replay (Shin et al. 2017): samples diverse prose stories from
+     the frozen weights/base.pt checkpoint (both full stories and mid-story word-boundary
+     slices, ~24% of the mix) with zero <exec> tokens. Minimizing cross-entropy on x ~ p_base
+     minimizes KL(p_base || p_theta), preserving general English fluency and teaching the
+     model *when NOT to emit <exec>*.
 """
 from __future__ import annotations
 
 import argparse
 import math
+import random
 import time
 
 import torch
 import torch.nn.functional as F
 
 from tinyserve.isa import ACTION_NAMES, BASE, VOCAB_SIZE
-from tinyserve.model import Config, Transformer
-from tinyserve.tasks import make_stream
+from tinyserve.model import Config, Transformer, apply_rope
+from tinyserve.tasks import EOS_ID, make_dataset
 from tinyserve.tokenizer import BPETokenizer
 
 
-def build_model(base_path: str, device: str):
+def build_model(base_path: str | None, device: str, scratch: bool = False):
+    if scratch or base_path is None:
+        cfg = Config(vocab_size=VOCAB_SIZE)
+        model = Transformer(cfg).to(device)
+        return model, cfg
     ck = torch.load(base_path, map_location="cpu", weights_only=False)
     old = Config(**{k: v for k, v in ck["config"].items() if k in Config.__dataclass_fields__})
     cfg = Config(**{**old.__dict__, "vocab_size": VOCAB_SIZE})
@@ -32,48 +45,147 @@ def build_model(base_path: str, device: str):
     sd = model.state_dict()
     for k, v in ck["model"].items():
         if k in ("model.embed_tokens.weight", "lm_head.weight"):
-            sd[k][:BASE] = v.to(device)                # rows 0..1023 copied; new rows keep the N(0,0.02) init
+            sd[k][:BASE] = v.to(device)         # rows 0..1023 copied; 23 new action rows keep N(0, 0.02)
         elif k in sd:
             sd[k] = v.to(device)
     model.load_state_dict(sd)
     return model, cfg
 
 
-def get_batch(arr: torch.Tensor, batch: int, block: int, gen: torch.Generator):
-    starts = torch.randint(len(arr) - block - 1, (batch,), generator=gen).tolist()
-    rows = [arr[s:s + block + 1] for s in starts]
-    t = torch.stack(rows)
-    return t[:, :-1], t[:, 1:]
+@torch.no_grad()
+def sample_base_prose(base_path: str, tok: BPETokenizer, n_examples: int, device: str = "cpu",
+                      seed: int = 42, n_unique: int = 3072, seq_len: int = 96) -> list[dict]:
+    """Generate zero-download prose replay examples directly from frozen weights/base.pt.
+
+    Uses batched KV-cached sampling at temp=0.95 (top_k=80) to draw stories from p_base,
+    then constructs both full-story starts and random word-boundary slices so lowercase
+    free-text prompts (e.g. 'the quick fox jumped over') stay in TEXT mode.
+    """
+    if n_examples <= 0:
+        return []
+    ck = torch.load(base_path, map_location=device, weights_only=False)
+    cfg = Config(**{k: v for k, v in ck["config"].items() if k in Config.__dataclass_fields__})
+    base = Transformer(cfg).to(device)
+    base.load_state_dict(ck["model"])
+    base.eval()
+
+    g = torch.Generator(device=device).manual_seed(seed)
+    mm = base.model
+    H, D, C = cfg.n_heads, cfg.d_model // cfg.n_heads, cfg.d_model
+    batch_sz = 256
+    n_unique = min(n_unique, max(batch_sz, n_examples))
+    stories: list[list[int]] = []
+
+    while len(stories) < n_unique:
+        B = min(batch_sz, n_unique - len(stories))
+        ks = [torch.empty(B, H, seq_len, D, device=device) for _ in range(cfg.n_layers)]
+        vs = [torch.empty(B, H, seq_len, D, device=device) for _ in range(cfg.n_layers)]
+        cur = torch.full((B, 1), tok.special_id, dtype=torch.long, device=device)
+        out = torch.empty(B, seq_len, dtype=torch.long, device=device)
+        for pos in range(seq_len):
+            x = mm.embed_tokens(cur)
+            cos, sin = mm.rope_cos[pos:pos + 1], mm.rope_sin[pos:pos + 1]
+            for li, layer in enumerate(mm.layers):
+                xn = layer.input_layernorm(x)
+                a = layer.self_attn
+                q = apply_rope(a.q_proj(xn).view(B, 1, H, D).transpose(1, 2), cos, sin)
+                kn = apply_rope(a.k_proj(xn).view(B, 1, H, D).transpose(1, 2), cos, sin)
+                vn = a.v_proj(xn).view(B, 1, H, D).transpose(1, 2)
+                ks[li][:, :, pos:pos + 1] = kn
+                vs[li][:, :, pos:pos + 1] = vn
+                K, V = ks[li][:, :, :pos + 1], vs[li][:, :, :pos + 1]
+                probs = F.softmax((q @ K.transpose(-2, -1)) / math.sqrt(D), dim=-1)
+                x = x + a.o_proj((probs @ V).transpose(1, 2).contiguous().view(B, 1, C))
+                x = x + layer.mlp(layer.post_attention_layernorm(x))
+            logits = base.lm_head(mm.norm(x))[:, 0] / 0.95
+            v, idx = torch.topk(logits, 80, dim=-1)
+            nxt = idx.gather(-1, torch.multinomial(F.softmax(v, dim=-1), 1, generator=g))
+            out[:, pos] = nxt[:, 0]
+            cur = nxt
+        for row in out.cpu().tolist():
+            if EOS_ID in row:
+                row = row[:row.index(EOS_ID) + 1]
+            if len(row) >= 16:
+                stories.append(row)
+
+    # Expand stories into full-start + random word-boundary slices (covers lowercase continuations)
+    rng = random.Random(seed + 1)
+    examples: list[dict] = []
+    for _ in range(n_examples):
+        s = rng.choice(stories)
+        if rng.random() < 0.45 or len(s) < 32:
+            seq = s
+        else:
+            # Slice at a random space-prefixed token so the continuation starts cleanly on a word
+            hi = len(s) - 16
+            starts = [i for i in range(4, hi) if tok.decode([s[i]]).startswith(" ")]
+            st = rng.choice(starts) if starts else rng.randrange(4, hi)
+            chunk = tok.decode(s[st:]).lstrip(" ")
+            seq = tok.encode(chunk)
+            if s[-1] == EOS_ID:
+                seq = seq + [EOS_ID]
+            if len(seq) < 12:
+                seq = s
+        examples.append({"fam": "prose", "ids": seq, "loss_mask": [1] * len(seq)})
+    return examples
+
+
+def make_batch(examples: list[dict], indices: list[int], mask_obs: bool = True, max_seq_len: int = 256):
+    """Build an example-aligned padded (x, y) batch with -100 on prompt/observation/pad targets."""
+    seqs = [examples[i]["ids"][:max_seq_len] for i in indices]
+    masks = [examples[i]["loss_mask"][:max_seq_len] for i in indices]
+    max_len = max(len(s) for s in seqs)
+    B = len(seqs)
+    x = torch.full((B, max_len - 1), EOS_ID, dtype=torch.long)
+    y = torch.full((B, max_len - 1), -100, dtype=torch.long)
+    for b, (s, m) in enumerate(zip(seqs, masks)):
+        L = len(s) - 1
+        x[b, :L] = torch.tensor(s[:-1], dtype=torch.long)
+        tgt = torch.tensor(s[1:], dtype=torch.long)
+        if mask_obs:
+            keep = torch.tensor(m[1:], dtype=torch.bool)
+            tgt = tgt.masked_fill(~keep, -100)
+        y[b, :L] = tgt
+    return x, y
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="weights/base.pt")
     ap.add_argument("--out", default="weights/fc.pt")
-    ap.add_argument("--steps", type=int, default=3000)
-    ap.add_argument("--batch", type=int, default=16)
-    ap.add_argument("--block", type=int, default=128)
-    ap.add_argument("--lr", type=float, default=1.5e-3)
-    ap.add_argument("--n_train", type=int, default=60000)
-    ap.add_argument("--n_val", type=int, default=3000)
+    ap.add_argument("--steps", type=int, default=4000)
+    ap.add_argument("--batch", type=int, default=32)
+    ap.add_argument("--lr", type=float, default=2.0e-3)
+    ap.add_argument("--n_train", type=int, default=75000)
+    ap.add_argument("--n_val", type=int, default=2500)
+    ap.add_argument("--n_prose", type=int, default=20000, help="generative prose replay samples from base.pt")
     ap.add_argument("--device", default="auto")
     ap.add_argument("--seed", type=int, default=1337)
+    ap.add_argument("--scratch", action="store_true", help="ablation: train from random init")
+    ap.add_argument("--no-obs-mask", action="store_true", help="ablation: unmasked loss on prompts & observations")
     a = ap.parse_args()
 
     device = a.device
     if device == "auto":
-        device = "mps" if torch.backends.mps.is_available() else "cpu"
+        device = "mps" if torch.backends.mps.is_available() else ("cuda" if torch.cuda.is_available() else "cpu")
     torch.manual_seed(a.seed)
     tok = BPETokenizer.load("weights/tokenizer.json")
-    model, cfg = build_model(a.base, device)
-    print(f"device {device} | model vocab {cfg.vocab_size}, params {sum(p.numel() for p in model.parameters()):,}")
+    model, cfg = build_model(a.base, device, scratch=a.scratch)
+    mask_obs = not a.no_obs_mask
+    print(f"device {device} | vocab {cfg.vocab_size} | params {sum(p.numel() for p in model.parameters()):,} | "
+          f"init={'scratch' if a.scratch else 'base.pt'} | loss_mask={'policy_only' if mask_obs else 'full_stream'} | "
+          f"prose_replay={a.n_prose:,}")
 
     t0 = time.time()
-    tr_list, _ = make_stream(tok, a.n_train, seed=1)
-    va_list, _ = make_stream(tok, a.n_val, seed=2)
-    tr = torch.tensor(tr_list, dtype=torch.long)
-    va = torch.tensor(va_list, dtype=torch.long)
-    print(f"data: train {len(tr):,} tokens, val {len(va):,} tokens  ({time.time() - t0:.1f}s)")
+    tr_compute = make_dataset(tok, a.n_train, seed=1, split="train")
+    va_compute = make_dataset(tok, a.n_val, seed=2, split="train")
+    tr_prose = sample_base_prose(a.base, tok, a.n_prose, device=device, seed=42) if a.n_prose > 0 else []
+    va_prose = sample_base_prose(a.base, tok, 256, device=device, seed=999, n_unique=256) if a.n_prose > 0 else []
+    tr = tr_compute + tr_prose
+    tr_toks = sum(len(ex["ids"]) for ex in tr)
+    tr_act = sum(sum(ex["loss_mask"]) for ex in tr)
+    print(f"data: {len(tr_compute):,} compute + {len(tr_prose):,} prose = {len(tr):,} train "
+          f"({tr_toks:,} tok, {tr_act:,} supervised) | {len(va_compute):,} val  ({time.time() - t0:.1f}s)")
 
     decay = [p for p in model.parameters() if p.dim() >= 2]
     no_decay = [p for p in model.parameters() if p.dim() < 2]
@@ -81,49 +193,65 @@ def main():
                              {"params": no_decay, "weight_decay": 0.0}],
                             lr=a.lr, betas=(0.9, 0.95), eps=1e-8)
     gen = torch.Generator().manual_seed(a.seed)
-    vg = torch.Generator().manual_seed(99)
 
     @torch.no_grad()
-    def val_loss():
+    def eval_loss(dataset, n_max=640):
         model.eval()
         ls = []
-        for _ in range(10):
-            x, y = get_batch(va, a.batch, a.block, vg)
-            ls.append(F.cross_entropy(model(x.to(device)).reshape(-1, cfg.vocab_size), y.to(device).reshape(-1)).item())
+        for s in range(0, min(len(dataset), n_max), a.batch):
+            idx = list(range(s, min(s + a.batch, len(dataset))))
+            x, y = make_batch(dataset, idx, mask_obs=True, max_seq_len=cfg.max_seq_len)
+            ls.append(F.cross_entropy(model(x.to(device)).reshape(-1, cfg.vocab_size),
+                                      y.to(device).reshape(-1), ignore_index=-100).item())
         model.train()
-        return sum(ls) / len(ls)
+        return sum(ls) / max(1, len(ls))
 
-    warmup = 100
+    warmup = min(150, max(10, a.steps // 15))
     t0 = time.time()
     best = float("inf")
+    seen_tokens = 0
     model.train()
     for step in range(a.steps):
         if step < warmup:
             lr = a.lr * (step + 1) / warmup
         else:
             prog = (step - warmup) / max(1, a.steps - warmup)
-            lr = a.lr * 0.1 + 0.9 * a.lr * 0.5 * (1 + math.cos(math.pi * prog))
+            lr = a.lr * 0.05 + 0.95 * a.lr * 0.5 * (1 + math.cos(math.pi * prog))
         for g_ in opt.param_groups:
             g_["lr"] = lr
-        x, y = get_batch(tr, a.batch, a.block, gen)
+        idx = torch.randint(len(tr), (a.batch,), generator=gen).tolist()
+        x, y = make_batch(tr, idx, mask_obs=mask_obs, max_seq_len=cfg.max_seq_len)
+        seen_tokens += int(x.numel())
         x, y = x.to(device), y.to(device)
-        loss = F.cross_entropy(model(x).reshape(-1, cfg.vocab_size), y.reshape(-1))
+        loss = F.cross_entropy(model(x).reshape(-1, cfg.vocab_size), y.reshape(-1), ignore_index=-100)
         opt.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         opt.step()
-        if step % 200 == 0:
-            tps = (step + 1) * a.batch * a.block / max(1e-9, time.time() - t0)
-            print(f"step {step:5d}  lr {lr:.2e}  loss {loss.item():.4f}  ({tps:,.0f} tok/s)", flush=True)
+
+        if step % 250 == 0 or step == a.steps - 1:
+            tps = seen_tokens / max(1e-9, time.time() - t0)
+            print(f"step {step:5d}  lr {lr:.2e}  train_loss {loss.item():.4f}  ({tps:,.0f} tok/s)", flush=True)
         if (step + 1) % 500 == 0 or step == a.steps - 1:
-            vl = val_loss()
-            print(f"   val loss {vl:.4f}", flush=True)
+            vl = eval_loss(va_compute)
+            pl = eval_loss(va_prose, n_max=256) if va_prose else float("nan")
+            print(f"   val policy_loss {vl:.4f}  |  val prose_loss {pl:.4f}", flush=True)
             if vl < best:
                 best = vl
-                torch.save({"model": model.state_dict(), "config": cfg.__dict__, "step": step,
-                            "val_loss": vl, "action_names": ACTION_NAMES, "base_vocab": BASE}, a.out)
+                torch.save({
+                    "model": model.state_dict(),
+                    "config": cfg.__dict__,
+                    "step": step,
+                    "val_loss": vl,
+                    "val_prose_loss": pl,
+                    "action_names": ACTION_NAMES,
+                    "base_vocab": BASE,
+                    "init": "scratch" if a.scratch else "base.pt",
+                    "loss_mask": "policy_only" if mask_obs else "full_stream",
+                    "n_prose": a.n_prose,
+                }, a.out)
                 print(f"   saved {a.out}", flush=True)
-    print(f"done in {time.time() - t0:.0f}s, best val {best:.4f}")
+    print(f"done in {time.time() - t0:.1f}s, best val policy_loss {best:.4f}")
 
 
 if __name__ == "__main__":

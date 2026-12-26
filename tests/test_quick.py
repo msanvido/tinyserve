@@ -1,4 +1,4 @@
-"""Quick sanity checks: python tests/test_quick.py (run from the repo root)."""
+"""Sanity & invariant test suite: python tests/test_quick.py (run from repo root)."""
 import os
 import sys
 
@@ -6,14 +6,17 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import torch
 
-from tinyserve import (TinyEngine, GreedyController, SamplingController, MustPrintGuard,
-                       GoalGreedyController, Interpreter, ACTION_ID, ACTION_NAMES, VOCAB_SIZE)
+from tinyserve import (
+    TinyEngine, GreedyController, SamplingController, MustPrintGuard,
+    GoalGreedyController, Interpreter, ACTION_ID, make_probe_oracle,
+)
+from tinyserve.isa import _trunc_div
 
 eng = TinyEngine("weights")
 tok = eng.tok
 
 # 1. KV cache == full forward
-ids = tok.encode("calc: 3 + 4 =>")
+ids = tok.encode("expr: 837 * 946 =>")
 lg_cached, cache = eng._prefill(ids)
 with torch.no_grad():
     lg_full = eng.model(torch.tensor([ids]))[0, -1]
@@ -25,50 +28,158 @@ with torch.no_grad():
     lg_f = eng.model(torch.tensor([ids + [t]]))[0, -1]
 diff2 = (lg_c - lg_f).abs().max().item()
 assert diff2 < 1e-4, diff2
-print(f"kv cache vs full forward: {diff:.2e} / {diff2:.2e}  OK")
+print(f"1. kv cache vs full forward: {diff:.2e} / {diff2:.2e}  OK")
 
-# 2. known tasks: action tokens executed by the engine while decoding, observation injected
-r = eng.generate("calc: 3 + 4 =>", GreedyController(), max_new=64)
-assert r.success and r.output == [7] and r.trace == ["print 7"] and r.observations == ["=7;"], r
-r = eng.generate("div: 25 / 3 =>", GreedyController(), max_new=64)
-assert r.success and r.output == [8], r
-r = eng.generate("bigger: 17 13 =>", GreedyController(), max_new=64)
-assert r.success and r.output == [17] and "<if>" in r.text and "<else>" in r.text, r
-print("tasks: calc -> [7], div -> [8], bigger (if/else) -> [17]  OK")
+# 2. Compositional expressions: 3-digit mul, negative numbers, remainder, nested parens
+r = eng.generate("expr: 837 * 946 =>", GreedyController())
+assert r.success and r.output == [791802] and r.observations == ["=791802;"], r
+r = eng.generate("expr: -17 + 42 =>", GreedyController())
+assert r.success and r.output == [25], r
+r = eng.generate("expr: 25 % 4 =>", GreedyController())
+assert r.success and r.output == [1], r
+r = eng.generate("expr: (12 + 34) * (9 - 4) =>", GreedyController())
+assert r.success and r.output == [230], r
+print("2. compositional expressions (837*946=791802, -17+42=25, 25%4=1, depth-3 parens)  OK")
 
-# 3. feedback loop: echo prints mix(a) and then re-reads the injected observation
-r = eng.generate("echo: mix(72) =>", GreedyController(), max_new=64)
-assert r.success and r.output == [22, 22] and r.observations == ["=22;", "=22;"], r
-print("feedback: echo: mix(72) -> prints 22, reads injected '=22;', prints 22 again  OK")
+# 3. Observable runtime faults (no silent mutation of div-by-zero into <i32.lt>!)
+r = eng.generate("expr: 10 / 0 =>", GreedyController())
+assert r.success and r.output == [] and r.faults == ["div0"] and r.observations == ["=ERR:div0;"], r
+print("3. observable runtime fault: 10 / 0 -> '=ERR:div0;' cleanly trapped  OK")
 
-# 4. constrained decoding: validator masks invalid tokens (no interpreter error even at temp 1.5)
-r_hot = eng.generate("sum: 7 + 8 then sq =>", SamplingController(temp=1.5, top_k=200), max_new=64, seed=4)
-assert r_hot.error is None and r_hot.success, r_hot
-it = Interpreter(tok)
-allowed = set(it.valid_ids())
-assert ACTION_ID["<print>"] not in allowed       # nothing on stack -> print invalid
-assert ACTION_ID["<i32.const>"] in allowed
-assert not (allowed & set(range(48, 58)))         # no digits before an immediate is expected
-it.feed(ACTION_ID["<i32.const>"])
-allowed = set(it.valid_ids())
-assert set(range(48, 58)) <= allowed              # digits allowed after <i32.const>
-print("constrained decoding: invalid tokens masked, no interpreter errors at temp 1.5  OK")
+# 4. Zero speculative tool side effects during constrained decoding
+tool_calls = 0
+def tracked_mix(x):
+    global tool_calls
+    tool_calls += 1
+    return (7 * x + 3) % 97
 
-# 5. determinism
-a = eng.generate("calc: 9 * 9 =>", SamplingController(), max_new=64, seed=3)
-b = eng.generate("calc: 9 * 9 =>", SamplingController(), max_new=64, seed=3)
+eng_track = TinyEngine("weights", tools={"mix": tracked_mix})
+r = eng_track.generate("expr: 837 * 946 =>", GreedyController(), constrained=True)
+assert r.success and tool_calls == 0, f"speculative tool call bug! calls={tool_calls}"
+print("4. static validator: 0 speculative tool calls during unrelated program  OK")
+
+# 5. ISA safety invariants: exact int div, i32 overflow fault, skipped-branch depth, local bounds, ctx overflow
+assert _trunc_div(10**20 + 1, 1) == 10**20 + 1
+it = Interpreter(tok, start_in_exec=True)
+it.feed(ACTION_ID["<i32.const>"]); it.feed(ord("0")); it.feed(ACTION_ID["<if>"])
+for _ in range(10):
+    it.feed(ACTION_ID["<if>"])
+assert it.error == "if: depth limit", it.error
+
+it_loc = Interpreter(tok, start_in_exec=True)
+it_loc.feed(ACTION_ID["<local.get>"])
+assert ord("8") not in set(it_loc.valid_ids()) and ord("7") in set(it_loc.valid_ids())
+
+it_ovf = Interpreter(tok, start_in_exec=True)
+it_ovf.stack = [100000, 100000]
+it_ovf.feed(ACTION_ID["<i32.mul>"])
+assert it_ovf.faults == ["ovf"] and it_ovf.observations == ["=ERR:ovf;"], it_ovf.result()
+
+# Context overflow guard: long prompt near max_seq_len must truncate cleanly, never crash
+long_prompt = [32] * (eng.cfg.max_seq_len - 4)
+r_trunc = eng.generate(long_prompt, GreedyController(), max_new=32, constrained=True, stop_on_eos=False)
+assert r_trunc.truncated and r_trunc.error is None, r_trunc
+print("5. ISA safety (exact div, i32 ovf trap, skipped-branch depth, local bounds, ctx guard)  OK")
+
+# 6. Lossless <dup> tool tracing: works even for negative and >999 custom tool overrides
+for custom_val in (-50, 123456):
+    r = eng.generate("adapt: mix(72) + 5 =>", GreedyController(), tools={"mix": lambda x, v=custom_val: v})
+    assert r.success and r.output == [custom_val, custom_val + 5], (custom_val, r)
+print("6. lossless <dup> tool override: mix -> -50 and 123456 both exact  OK")
+
+# 7. Causal multi-turn interactive binary search on held-out secrets (never seen returning =1; in train)
+for secret in (1, 17, 41, 61):
+    r = eng.generate("search: 0..63 =>", GreedyController(), tools={"probe": make_probe_oracle(secret)})
+    assert r.success and r.output and r.output[-1] == secret, (secret, r)
+print("7. interactive binary search (held-out secrets 1, 17, 41, 61)  OK")
+
+# 8. Mode-switched natural language + inline <exec>...<end>
+r = eng.generate("Q: What is 837 times 946? A:", GreedyController())
+assert r.success and r.output == [791802] and "791802" in r.text, r
+r = eng.generate("Q: Share 24 apples among 0 friends. How many each? A:", GreedyController())
+assert r.success and r.faults == ["div0"] and "Cannot divide by zero" in r.text, r
+print("8. mode-switched prose + inline <exec>...<end> (incl. div0 recovery)  OK")
+
+# 9. Hot sampling constrained safety, determinism, and controller guard hook
+r_hot = eng.generate("expr: (12 + 34) * 5 =>", SamplingController(temp=1.5, top_k=200), seed=4)
+assert r_hot.error is None, r_hot
+a = eng.generate("expr: 9 * 9 =>", SamplingController(), seed=3)
+b = eng.generate("expr: 9 * 9 =>", SamplingController(), seed=3)
 assert a.new_ids == b.new_ids
-print("determinism  OK")
+r_guard = eng.generate("expr: 3 + 4 =>", MustPrintGuard(GoalGreedyController([ACTION_ID["<end>"]], M=6)))
+assert r_guard.success and r_guard.output == [7], r_guard
+print("9. constrained temp=1.5, determinism, MustPrintGuard controller hook  OK")
 
-# 6. external tool registry: override the <call:mix> tool
-eng2 = TinyEngine("weights", tools={"mix": lambda x: 0})
-r = eng2.generate("echo: mix(5) =>", GreedyController(), max_new=64)
-assert r.success and r.output == [0, 0] and r.observations == ["=0;", "=0;"], r
-print("tool registry: overriding mix() changes what the model sees and prints  OK")
+# 10. Prose retention (generative replay prevents catastrophic forgetting & spurious <exec>)
+for prose_prompt in ("the quick fox jumped over", "Once upon a time"):
+    r_p = eng.generate(prose_prompt, GreedyController(), max_new=24)
+    assert r_p.error is None and r_p.blocks == 0 and r_p.output == [] and "<exec>" not in r_p.text, (prose_prompt, r_p)
+print("10. prose retention: free English stays in TEXT mode (0 spurious <exec>)  OK")
 
-# 7. controller hook: goal-aware guard (no <end> before a value was printed)
-r = eng.generate("calc: 3 + 4 =>", MustPrintGuard(GoalGreedyController([ACTION_ID["<end>"]], M=6)), max_new=64)
-assert r.success and r.output == [7], r
-print("controller hook: MustPrintGuard(GoalGreedyController(...))  OK")
+# 11. Zero-shot verbal grounding (('twice', 'week') NEVER paired in training!), multi-exec, and i32 overflow
+r_v = eng.generate("Q: the quick fox jumped over twice per day, how many times did he jump in a week? A:", GreedyController())
+assert r_v.success and r_v.output == [14] and "14" in r_v.text, r_v
 
-print("all quick tests passed")
+r_m = eng.generate("Q: Maya buys 12 books at 15 each and 8 pens at 4 each. Total cost? A:", GreedyController())
+assert r_m.success and r_m.blocks == 2 and r_m.output == [180, 212] and "212" in r_m.text, r_m
+
+r_o = eng.generate("Q: What is sq(sq(500))? A:", GreedyController())
+assert r_o.success and r_o.faults == ["ovf"] and "Overflow error." in r_o.text, r_o
+print("11. verbal OOD (twice/day in a week=14), 2-block persistent scratchpad, i32 overflow recovery  OK")
+
+# 12. Clean math/stack bundle + bare imperative prompts (<i32.sqrt>, <i32.pow>, <i32.abs>, <swap>, =ERR:neg;)
+r_rt = eng.generate("compute the root of 4", GreedyController())
+assert r_rt.success and r_rt.output == [2] and "2" in r_rt.text, r_rt
+r_rn = eng.generate("compute the root of -9", GreedyController())
+assert r_rn.success and r_rn.faults == ["neg"] and "Negative input error." in r_rn.text, r_rn
+r_pw = eng.generate("compute 2 to the power of 10", GreedyController())
+assert r_pw.success and r_pw.output == [1024], r_pw
+r_sw = eng.generate("subtract 7 from 25", GreedyController())
+assert r_sw.success and r_sw.output == [18] and "<swap>" in r_sw.text, r_sw
+r_ab = eng.generate("compute abs(-42)", GreedyController())
+assert r_ab.success and r_ab.output == [42], r_ab
+print("12. imperative math/stack bundle (root of 4=2, root of -9=ERR:neg, 2^10=1024, <swap>, abs)  OK")
+
+# 13. Zero-shot dynamic pluggable <call>name ('test', 'gizmo', 'zork', 'magic' NEVER seen in training!)
+dyn_calls = 0
+def my_test_fn():
+    global dyn_calls
+    dyn_calls += 1
+    return 10
+
+r_d1 = eng.generate(
+    "<call:test>this function is called when a test value is requested</call>ad 4 to the test value",
+    GreedyController(),
+    tools={"test": my_test_fn},
+)
+assert r_d1.success and r_d1.output == [14] and dyn_calls == 1 and "14" in r_d1.text, (dyn_calls, r_d1)
+
+r_d2 = eng.generate(
+    "<call:test>returns the test value</call><call:magic>returns the magic value</call> add the test value and the magic value",
+    GreedyController(),
+    tools={"test": lambda: 12, "magic": lambda: 23},
+)
+assert r_d2.success and r_d2.output == [35], r_d2
+
+r_d3 = eng.generate(
+    "<call:gizmo>computes gizmo on x</call> compute gizmo of 10 plus 5",
+    GreedyController(),
+    tools={"gizmo": lambda x: 3 * x + 2},
+)
+assert r_d3.success and r_d3.output == [37], r_d3
+print("13. zero-shot dynamic <call> tools (0-arg 'test' called exactly once, 2-tool, 1-arg 'gizmo')  OK")
+
+# 14. Observation-masked GRPO rollout helper (rl.py): prompt + '=v;' observations strictly masked to 0
+from rl import rollout_with_mask, seq_logprobs
+seq_rl, pmask_rl, res_rl = rollout_with_mask(eng, "expr: 837 * 946 =>", GreedyController())
+p_len = len(eng.tok.encode("expr: 837 * 946 =>"))
+obs_len = len(eng.tok.encode("=791802;"))
+assert res_rl.success and res_rl.output == [791802]
+assert sum(pmask_rl[:p_len]) == 0                                  # prompt masked
+assert sum(pmask_rl) == len(res_rl.new_ids)                        # only model tokens unmasked
+assert len(seq_rl) - p_len - sum(pmask_rl) == obs_len              # '=791802;' observation masked
+lp, m_rl = seq_logprobs(eng.model, [seq_rl], [pmask_rl], eng.device)
+assert int(m_rl.sum().item()) == len(res_rl.new_ids) and torch.isfinite(lp).all()
+print("14. GRPO observation masking (prompt + '=v;' masked to 0, finite log-probs)  OK")
+
+print("\nAll 14 checks passed!")

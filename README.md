@@ -1,183 +1,168 @@
 # tiny-serve
 
-**The smallest inference engine whose tokens can be commands.**
+**A ~550-line LLM inference engine whose tokens execute inline on a scratchpad.**
 
-A 986,496-parameter Llama-style transformer (pretrained on TinyStories, fine-tuned for function
-calling) writes tiny WebAssembly-flavoured programs onto a scratchpad, and `tinyserve` — a ~550-line
-PyTorch inference engine — **executes every action token the moment it is generated**.
+A **987,776-parameter** Llama-style transformer switches cleanly between natural language and a
+28-opcode WebAssembly-flavoured stack ISA (`<exec> ... <end>`), including a generic **`<call> <name>`**
+opcode for calling arbitrary prompt-declared external tools. Every action token is executed **the
+moment it is generated**, and observations (`=v;` or runtime faults `=ERR:div0;` / `=ERR:ovf;` /
+`=ERR:neg;`) are injected directly into the KV cache.
 
 ```text
-   "echo: mix(72) =>"
-        │
-        ▼
-   prefill (KV cache) ──► logits ──► controller picks next token (masked to ISA-valid tokens)
-        ▲                                            │ token id >= 1024 ?  ACTION token
-        │                                            ▼
-        └── decode_one(t), O(T) with the cache ◄── Interpreter.feed(t): <call:mix> runs the tool,
-                                                     <local.set> writes the scratchpad,
-                                                     <print> injects the observation "=22;" into
-                                                     the context (feedback), <end> stops
+  "Q: Share 24 apples among 0 friends. How many each? A:"
+       │
+       ▼
+  prefill (KV cache) ──► logits ──► static ISA mask (TEXT: free prose + <exec>
+       ▲                                             EXEC: valid stack opcodes)
+       │                                      │
+       │                              controller picks t
+       │                                      ▼
+       │                      Interpreter.feed(t) runs INLINE:
+       │                        • <exec>  -> enter stack-machine mode
+       │                        • ops     -> exact i32 ALU / 8 locals / pluggable tools
+       │                        • <print> -> injects "=v;" into KV cache
+       │                        • div0/ovf -> traps cleanly, injects "=ERR:div0;"
+       │                        • <end>   -> exit back to prose mode
+       └─── _decode_one(t) + observation tokens ◄──┘
+
+  output:  Compute <exec><i32.const>24<i32.const>0<i32.div>=ERR:div0;<end> Cannot divide by zero.
 ```
 
 ## Quickstart
 
 ```bash
 pip install -r requirements.txt     # torch only
-python demo.py                      # live demo: token -> engine reaction (incl. feedback)
-python bench.py                     # accuracy + speed
-python -m tinyserve.cli "calc: 3 + 4 =>"
-python tests/test_quick.py          # KV cache == full forward, tasks, feedback, validator, tools
+python demo.py                      # live token-by-token stream across 6 capabilities
+python bench.py                     # ID + compositional OOD + binary search + Iris + speed
+python tests/test_quick.py          # 14 correctness & safety invariant checks
+python rl.py                        # observation-masked GRPO RL (~38s CPU, 7/80 -> 80/80, 0 teacher programs)
+python -m tinyserve.cli "compute the root of 4"
+python -m tinyserve.cli "<call:test>this function is called when a test value is requested</call>ad 4 to the test value" --tool test=10
+python -m tinyserve.cli "expr: (12 + 34) * (20 - 8) =>"
+python -m tinyserve.cli "search: 0..63 =>" --secret 41
 ```
 
-No downloads: `weights/fc.pt` (3.9 MB, vocab 1042), `weights/base.pt` (3.9 MB, vocab 1024,
-TinyStories pretrain) and `weights/tokenizer.json` are in the repo.
+No downloads required: `weights/fc.pt` (3.9 MB, vocab 1052), `weights/base.pt` (3.9 MB, vocab 1024,
+TinyStories base), and `weights/tokenizer.json` are included.
 
-## Example
+## Three Simple Ideas Behind the Engine
+
+1. **Mode-switched execution (`<exec> ... <end>`)**: Outside `<exec>`, the model writes ordinary
+   English freely. The moment it emits `<exec>`, the engine turns on the stack machine and static
+   ISA grammar mask; top-level `<end>` returns cleanly to prose.
+2. **Static grammar constraints + observable faults**: `valid_ids()` validates syntax, stack arity,
+   and budgets purely statically (**0 speculative tool calls**) and intentionally does *not* mask
+   runtime faults like division-by-zero — instead injecting `=ERR:div0;` so the model reacts
+   honestly instead of silently hallucinating a wrong operator.
+3. **Policy-only loss masking + generative prose replay**: `train.py` uses example-aligned batches
+   with `ignore_index = -100` on prompts and injected observations (`=v;`, `=ERR:...;`), mixed with
+   ~24% zero-download prose stories sampled from `weights/base.pt` so the model keeps general
+   English fluency and knows *when NOT to emit `<exec>`*.
+
+## Live Examples
 
 ```text
-$ python -m tinyserve.cli "calc: 3 + 4 =>"
-prompt : 'calc: 3 + 4 =>'
-program: <i32.const>3<i32.const>4<i32.add><print><end>
-output : [7]   success=True  error=None
-trace  : ['print 7']
-observations: ['=7;']        <- injected into the context right after <print>
+# 1. Zero-shot dynamic external tool (<call>test — 'test' was NEVER seen in training!)
+$ python -m tinyserve.cli "<call:test>this function is called when a test value is requested</call>ad 4 to the test value" --tool test=10
+transcript  :  <exec><call>test<i32.const>4<i32.add><print>=14;<end> The answer is 14.
+output      : [14]   trace=['<call:test>() -> 10', 'print 14']   success=True
+
+# 2. Bare imperative math (no Q:/A: or expr: needed)
+$ python -m tinyserve.cli "compute the root of 4"
+transcript  :  <exec><i32.const>4<i32.sqrt><print>=2;<end> The answer is 2.
+output      : [2]   success=True
+
+# 3. Held-out compositional expression (NEVER seen in training!)
+$ python -m tinyserve.cli "expr: (12 + 34) * (20 - 8) =>"
+transcript  : <exec><i32.const>12<i32.const>34<i32.add><i32.const>20<i32.const>8<i32.sub><i32.mul><print>=552;<end>
+output      : [552]   success=True
+
+# 4. Causal observation-driven loop: binary search on a held-out secret (41)
+$ python -m tinyserve.cli "search: 0..63 =>" --secret 41
+transcript  : <exec><i32.const>31<dup><call:probe><print>=0;<drop><i32.const>47<dup><call:probe><print>=2;
+              <drop><i32.const>39<dup><call:probe><print>=0;<drop><i32.const>43<dup><call:probe><print>=2;
+              <drop><i32.const>41<dup><call:probe><print>=1;<print>=41;<end>
+output      : [0, 2, 0, 2, 1, 41]   success=True
+
+# 5. Zero-shot verbal grounding (('twice', 'week') NEVER paired in training!)
+$ python -m tinyserve.cli "Q: the quick fox jumped over twice per day, how many times did he jump in a week? A:"
+transcript  :  Compute <exec><i32.const>2<i32.const>7<i32.mul><print>=14;<end> The answer is 14.
+output      : [14]   success=True
+
+# 6. Two <exec> blocks sharing persistent scratchpad (locals[0]) across English prose
+$ python -m tinyserve.cli "Q: Maya buys 12 books at 15 each and 8 pens at 4 each. Total cost? A:"
+transcript  :  First <exec><i32.const>12<i32.const>15<i32.mul><dup><local.set>0<print>=180;<end> 180.
+               Next <exec><i32.const>8<i32.const>4<i32.mul><local.get>0<i32.add><print>=212;<end> Total is 212.
+output      : [180, 212]   success=True
+
+# 7. Free English stays in TEXT mode (0 spurious <exec>, preserved via base.pt generative replay)
+$ python -m tinyserve.cli "the quick fox jumped over" --max_new 24
+transcript  :  the tree. He was very happy to see the tree and the tree.
+output      : []   faults=[]   error=None
 ```
 
-Two more, from `demo.py`:
+## The Instruction Set (28 action tokens, ids 1024..1051)
 
-```text
-echo: mix(72) =>        <i32.const>72<call:mix><print> .. "=22;" .. <i32.const>22<print><end>
-                        output [22, 22]  - mix() is a hash-like tool the model cannot compute,
-                        so the second 22 can only come from reading the injected observation.
-
-bigger: 17 13 =>        <i32.const>17<local.set>0<i32.const>13<local.set>1<local.get>0<local.get>1
-                        <i32.lt><if><local.get>1<local.set>2<else><local.get>0<local.set>2<end>
-                        <local.get>2<print><end>        output [17]   (if/else + locals -> max)
-```
-
-## How it works
-
-1. **Prefill** the prompt into a KV cache, then one `decode_one` (O(T)) per generated token.
-2. **Constrained decoding**: the interpreter simulates candidate tokens on a copy of its state and
-   `valid_mask()` masks the logits to tokens that cannot error right now (wrong stack depth, print
-   on empty stack, division by zero with the actual values, mismatched else, bad immediate...).
-   Pass `constrained=False` to turn it off.
-3. **Action tokens are executed immediately**: a committed token with id >= 1024 is fed to the
-   `Interpreter` inside the decode loop — `<call:*>` runs the tool, `<local.set>` writes the
-   scratchpad, `<end>` terminates.
-4. **Feedback**: when `<print>` runs, the engine appends the observation text `=v;` to the context
-   (and its KV cache) so the model continues from what it just computed.
-5. **Controllers** only implement `next_token(logits, new, mask)` — greedy, sampling (temp/top-k/
-   top-p/repetition penalty), `GoalGreedyController` (H=1 goal-aware grab, the MPC hook), and
-   `MustPrintGuard` (goal enforced via masking). `engine.stream()` yields token / observation events.
-
-## The instruction set (18 action tokens, ids 1024..1041 on top of the 1024 BPE vocab)
-
-| token | effect on the scratchpad (stack + 8 locals) |
+| tokens | effect on the scratchpad (stack + 8 persistent `i32` locals) |
 |---|---|
-| `<i32.const> <imm>` | push the decimal integer that follows (0..999) |
-| `<i32.add>` `<i32.sub>` `<i32.mul>` `<i32.div>` | pop b, pop a, push a op b (div truncates, div-by-0 errors) |
-| `<i32.eqz>` `<i32.lt>` | comparisons -> 0/1 |
-| `<local.get> <imm>` / `<local.set> <imm>` | scratchpad read / write |
-| `<drop>` | pop and forget |
-| `<call:double>` `<call:inc>` `<call:sq>` `<call:mix>` | tool calls: pop x, push f(x) (pluggable via `TinyEngine(tools=...)`) |
-| `<if>` `<else>` `<end>` | structured conditional; `<end>` closes `<if>` or ends the program |
-| `<print>` | pop x -> output; the engine injects the observation `=x;` into the context |
+| `<exec>` / `<end>` | Enter ISA execution mode; close `<if>` or exit execution mode back to text |
+| `<i32.const> <0..999>` `<i32.neg>` `<i32.abs>` | Push unsigned integer; negate; absolute value |
+| `<i32.add>` `<i32.sub>` `<i32.mul>` `<i32.div>` `<i32.rem>` `<i32.sqrt>` `<i32.pow>` | Exact signed 32-bit arithmetic; faults trap cleanly to `=ERR:div0;` / `=ERR:ovf;` / `=ERR:neg;` |
+| `<i32.eqz>` `<i32.lt>` | Comparisons → `0` / `1` |
+| `<dup>` `<drop>` `<swap>` | Duplicate, discard, or swap top stack items |
+| `<local.get> <0..7>` / `<local.set> <0..7>` | Read / write the 8 scratchpad slots |
+| `<call:double>` `<call:inc>` `<call:sq>` `<call:mix>` `<call:probe>` | Built-in 1-arg tools |
+| **`<call> <name>`** | **Dynamic external tool call**: invokes any tool passed via `tools={"name": fn}` (auto 0-arg or 1-arg, prefix-trie validated) |
+| `<if>` `<else>` `<end>` | Structured conditionals (max depth `3`, enforced even inside skipped branches) |
+| `<print>` | Pop `x` → output and inject observation `=x;` into context & KV cache |
 
-Resource limits enforced by the interpreter: stack 16, calls 32, steps 400, if-nesting 3,
-immediates 3 digits, 8 locals.
+## Benchmark (`python bench.py`, Apple M1 Pro CPU)
 
-## Benchmark (`python bench.py`, this Mac, CPU)
+| evaluation | score | details |
+|---|---:|---|
+| **In-distribution** (240 tasks, 12 families) | **240/240 (100.0%)** | Greedy & `temp=0.8`; at `temp=1.5`: 208/240 (0 err) vs 184/240 (36 err) unconstrained |
+| **Compositional OOD** (3 held-out patterns) | **60/60 (100.0%)** | `mix(a)*b` 20/20, `sq(a-b)` 20/20, `(a+b)*(c-d)` 20/20 |
+| **Verbal OOD grounding** (`twice` + `week`) | **5/5 (100.0%)** | Never paired in training; composes `twice=2` × `week=7` zero-shot |
+| **Zero-shot dynamic `<call>` tools** | **5/5 (100.0%)** | Unseen tool names `test`, `gizmo`, `zork`, `magic` (0-arg, 1-arg, 2-tool) |
+| **Interactive Binary Search** (16 held-out secrets) | **16/16 (100.0%)** | Secrets `s % 4 == 1` never returned `=1;` in train; mean 5.00 probes |
+| **Real Iris dataset** (150 flowers) | **144/150 (96.0%)** | `150/150` exact match to classic petal decision tree |
+| **Prose retention** (10 free English prompts) | **10/10 (100.0%)** | Stays in `TEXT` mode with 0 spurious `<exec>` calls |
+| **GRPO RL post-training** (`python rl.py`, 38s CPU) | **80/80 (100.0%)** | Unseen `fn(a+b) op c` (`7/80 -> 80/80`, 0 teacher programs) + **20/20** zero-shot transfer on `sq(a+b)*c` |
+| **Decode speed** (67–83 steps, identical seq) | **5.0×–6.9× KV** | **4.6×–6.1×** with static ISA masking (~0.08 ms/token overhead) |
 
-280 held-out synthetic tasks (20 per family, 14 families, seed 777):
+**Ablation (600 steps):** removing observation loss masking drops held-out binary search from
+**13/16 (81.2%) → 1/16 (6.2%)**; training from scratch instead of `base.pt` drops it to **5/16
+(31.2%)** with 6.7× higher policy loss.
 
-| controller | correct | interpreter errors | mean cost |
-|---|---:|---:|---:|
-| greedy, constrained | **280/280** | 0 | 32.6 pos |
-| sample (temp 0.8, top-k 50), constrained | **280/280** | 0 | 32.6 pos |
-| hot sample (temp 1.5), constrained | 269/280 | **0** | 32.5 pos |
-| hot sample (temp 1.5), unconstrained | 260/280 | 9 | 32.3 pos |
+## Interactive Visual Demos
 
-per family (greedy): calc 20/20, div 20/20, unary 20/20, chain 20/20, mem 20/20, sum 20/20,
-lt 20/20, zero 20/20, bigger 20/20, junk 20/20, echo 20/20, iris 20/20, sort2 20/20, plan 20/20.
+* `demos/lab.html` — 4 interactive tabs: ① Compositional Expression Compiler (`837 * 946 = 791,802`
+  & held-out OOD trees), ② Interactive Binary Search (live narrowing `[lo, hi]` bar driven by
+  `=0;` / `=1;` / `=2;`), ③ Division-by-Zero Fault Recovery (`=ERR:div0;`), ④ Prose + Inline `<exec>`.
+* `demos/iris.html` — live sliders over the 150 real Iris flowers and the model's nested-`<if>`
+  decision regions.
 
-Speed, 64 greedy tokens (KV-cached engine vs a cacheless loop that recomputes the prefix each token):
-
-| prompt | naive | engine | speedup | forward positions |
-|---|---:|---:|---:|---:|
-| 5 tokens | 92.5 ms (692 tok/s) | 53.9 ms (1188 tok/s) | 1.7x | 2848 -> 80 |
-| 64 tokens | 167.2 ms (383 tok/s) | 52.5 ms (1220 tok/s) | 3.2x | 6112 -> 128 |
-
-## The model and training
-
-* 986,496 params · vocab 1042 · d_model 128 · 4 layers · 4 heads (head_dim 32) · d_ff 384 · context
-  256 · RoPE · RMSNorm · SwiGLU · tied embeddings (3.9 MB fp32)
-* `weights/base.pt`: TinyStories pretrain, vocab 1024, 984,192 params (val loss 1.448)
-* `train.py` (≈2.5 min on this Mac): copies rows 0..1023 of the embedding, adds 18 action-token rows
-  ~N(0,0.02), fine-tunes on 80,000 synthetic tasks from 14 families — 3200 steps × 2048 tokens,
-  AdamW, cosine lr 1.5e-3 -> 1.5e-4 — final val loss **0.3511** -> `weights/fc.pt`
-* see `MODEL_CARD.md`
-
-Task families (`tinyserve/tasks.py`): `calc`, `div`, `unary`, `chain`, `mem`, `sum`, `lt`, `zero`,
-`bigger`, `junk`, `echo`, and `iris` (the classic Iris decision tree over petal length/width in mm:
-if petal length < 25 -> setosa (0), elif petal width < 17 -> versicolor (1), else virginica (2); the
-model writes the nested-if program, the interpreter computes the class - 144/150 on the real iris
-dataset, the same as the classic tree), `sort2` (if/else + scratchpad: prints min(a,b), max(a,b)),
-and `plan: mix(a) + b` (tool call -> prints mix(a) -> the injected observation is read back ->
-prints v + b). `calc` now uses 3-digit numbers (exact 6-digit results). Prompts end with `=>` so a
-digit-ending prompt cannot be continued as a number (the v1 failure mode).
-
-`demos/iris.html` is an interactive visual demo of the iris family: sliders for petal length/width,
-the model's 35-token program with a token-by-token interpreter animation, and a map of the 150 real
-iris flowers over the decision regions produced by executing the model's programs.
-
-`demos/lab.html` is the interactive "action-token lab": (1) an exact 3-digit calculator the 986k
-model cannot do (it emits <i32.add>/<i32.mul>, the interpreter computes 837 x 946 = 792,102),
-(2) a scratchpad + if/else demo sorting two numbers with locals, (3) the tool feedback loop
-mix(a) + b where the model must read the injected observation back.
-
-## Layout
+## Repository Map
 
 ```text
 tinyserve/
-  model.py        Config + Transformer forward (also the naive speed baseline)
-  tokenizer.py    byte-level BPE encode / decode
-  isa.py          action tokens, Interpreter (stack machine), validator, limits, tools
-  engine.py       KVCache, prefill/decode_one, stream()/generate(): decode loop + action runtime
-  controllers.py  Greedy, Sampling (top-k/top-p/repetition), GoalGreedy, MustPrintGuard
-  tasks.py        synthetic task generator, 14 families
-  cli.py          python -m tinyserve.cli "calc: 3 + 4 =>"
-weights/          fc.pt (fine-tuned), base.pt (TinyStories base), tokenizer.json
-train.py          rebuilds weights/fc.pt from weights/base.pt
-demo.py           live stream demo (tokens, actions, observations, controllers)
-demos/iris.html   interactive visual demo: iris classification by action-token program
-demos/lab.html    interactive action-token lab: calculator, scratchpad sort, tool feedback
-bench.py          accuracy + speed benchmark
+  model.py        Config + Llama-style Transformer forward
+  tokenizer.py    51-line byte-level BPE encode/decode
+  isa.py          23 action tokens, signed i32 Interpreter, static validator, observable faults
+  engine.py       Pre-allocated KVCache, device-safe prefill/decode, mode-switched stream()/generate()
+  controllers.py  Greedy, Sampling (top-k/top-p/rep-penalty), GoalGreedy, MustPrintGuard
+  tasks.py        8 compositional/interactive/prose task families + OOD splits + loss masks
+  cli.py          One-shot CLI (supports --secret, --sample, --unconstrained, --device)
+weights/          fc.pt (v3, vocab 1047), base.pt (TinyStories, vocab 1024), tokenizer.json
+train.py          Loss-masked example-aligned SFT + base.pt prose replay (+ ablations)
+rl.py             Observation-masked GRPO RL post-training (verifiable interpreter reward + SFT anchor)
+demo.py           Live token-by-token CLI showcase
+bench.py          ID + OOD + binary search + real Iris + fair KV speed benchmark
 tests/test_quick.py
-MODEL_CARD.md
-REPORT.md         technical report for an external reviewer: what is built + how it is trained + evaluation
-RELATED.md        related work: zero-gradient circuit grafting, executing arithmetic, looped transformers, universal LMs
+demos/{lab.html, iris.html}
+REPORT.md         Full technical report & ablations
+RELATED.md        Literature connections (PAL, Toolformer, ToRA, CodeAct, XGrammar, Outlines, ...)
+MODEL_CARD.md     Model card
 ```
-
-## Scope of this proof of concept
-
-**In scope (the point):** action tokens interpreted by the engine at generation time, constrained
-decoding from the ISA validator, observation feedback into the context, tool registry, controller
-hook, a tiny model trained for it.
-
-**Deliberately out of scope (not needed for the PoC):**
-
-* KV caching optimizations, batching / paged attention / continuous batching, quantization, GPU
-  kernels — the engine is batch = 1 on CPU. (A KV cache *is* used and correct — see bench — it is
-  just not optimised further.)
-* **HF export** (HuggingFace `transformers` format: `config.json` + `model.safetensors` +
-  tokenizer files, loadable by `AutoModelForCausalLM.from_pretrained`, vLLM, llama.cpp). It would
-  export the weights only — a standard server does not know the action-token runtime (the
-  interpreter), which is where the semantics live. Easy to add later; not needed here.
-* **Loops in the ISA** — iteration is the autoregressive / outer loop: the harness can run another
-  program or re-prompt with the interpreter state (observations, scratchpad) in the context,
-  instead of `<loop>/<br>` opcodes. Inside one program only `<if>/<else>` is needed.
-* semantic self-correction retry (feedback is the printed observation; there is no "got X want Y"
-  retry loop); ISA has integers only, non-negative immediates, 8 locals; 11 task templates.
 
 MIT license.
