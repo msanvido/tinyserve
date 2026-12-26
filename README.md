@@ -6,24 +6,25 @@ A **987,776-parameter** Llama-style transformer switches cleanly between natural
 28-opcode WebAssembly-flavoured stack ISA (`<exec> ... <end>`), including a generic **`<call> <name>`**
 opcode for calling arbitrary prompt-declared external tools. Every action token is executed **the
 moment it is generated**, and observations (`=v;` or runtime faults `=ERR:div0;` / `=ERR:ovf;` /
-`=ERR:neg;`) are injected directly into the KV cache.
+`=ERR:neg;`) are injected directly back into the context so the next tokens condition on what was
+just computed.
 
 ```text
   "Q: Share 24 apples among 0 friends. How many each? A:"
        │
        ▼
-  prefill (KV cache) ──► logits ──► static ISA mask (TEXT: free prose + <exec>
-       ▲                                             EXEC: valid stack opcodes)
-       │                                      │
-       │                              controller picks t
-       │                                      ▼
-       │                      Interpreter.feed(t) runs INLINE:
-       │                        • <exec>  -> enter stack-machine mode
-       │                        • ops     -> exact i32 ALU / 8 locals / pluggable tools
-       │                        • <print> -> injects "=v;" into KV cache
-       │                        • div0/ovf -> traps cleanly, injects "=ERR:div0;"
-       │                        • <end>   -> exit back to prose mode
-       └─── _decode_one(t) + observation tokens ◄──┘
+  transformer ──► logits ──► static ISA mask (TEXT: free prose + <exec>
+       ▲                                      EXEC: valid stack opcodes)
+       │                                │
+       │                        controller picks t
+       │                                ▼
+       │                Interpreter.feed(t) runs INLINE:
+       │                  • <exec>  -> enter stack-machine mode
+       │                  • ops     -> exact i32 ALU / 8 locals / pluggable tools
+       │                  • <print> -> injects "=v;" into context
+       │                  • div0/ovf/neg -> traps cleanly, injects "=ERR:...;"
+       │                  • <end>   -> exit back to prose mode
+       └─── append token + observation tokens ◄──┘
 
   output:  Compute <exec><i32.const>24<i32.const>0<i32.div>=ERR:div0;<end> Cannot divide by zero.
 ```
@@ -114,7 +115,7 @@ output      : []   faults=[]   error=None
 | `<call:double>` `<call:inc>` `<call:sq>` `<call:mix>` `<call:probe>` | Built-in 1-arg tools |
 | **`<call> <name>`** | **Dynamic external tool call**: invokes any tool passed via `tools={"name": fn}` (auto 0-arg or 1-arg, prefix-trie validated) |
 | `<if>` `<else>` `<end>` | Structured conditionals (max depth `3`, enforced even inside skipped branches) |
-| `<print>` | Pop `x` → output and inject observation `=x;` into context & KV cache |
+| `<print>` | Pop `x` → output and inject observation `=x;` into context |
 
 ## Benchmark (`python bench.py`, Apple M1 Pro CPU)
 
@@ -128,7 +129,6 @@ output      : []   faults=[]   error=None
 | **Real Iris dataset** (150 flowers) | **144/150 (96.0%)** | `150/150` exact match to classic petal decision tree |
 | **Prose retention** (10 free English prompts) | **10/10 (100.0%)** | Stays in `TEXT` mode with 0 spurious `<exec>` calls |
 | **GRPO RL post-training** (`python rl.py`, 38s CPU) | **80/80 (100.0%)** | Unseen `fn(a+b) op c` (`7/80 -> 80/80`, 0 teacher programs) + **20/20** zero-shot transfer on `sq(a+b)*c` |
-| **Decode speed** (67–83 steps, identical seq) | **5.0×–6.9× KV** | **4.6×–6.1×** with static ISA masking (~0.08 ms/token overhead) |
 
 **Ablation (600 steps):** removing observation loss masking drops held-out binary search from
 **13/16 (81.2%) → 1/16 (6.2%)**; training from scratch instead of `base.pt` drops it to **5/16
@@ -149,7 +149,7 @@ tinyserve/
   model.py        Config + Llama-style Transformer forward
   tokenizer.py    51-line byte-level BPE encode/decode
   isa.py          23 action tokens, signed i32 Interpreter, static validator, observable faults
-  engine.py       Pre-allocated KVCache, device-safe prefill/decode, mode-switched stream()/generate()
+  engine.py       Inline decode loop, observation injection, mode-switched stream()/generate()
   controllers.py  Greedy, Sampling (top-k/top-p/rep-penalty), GoalGreedy, MustPrintGuard
   tasks.py        8 compositional/interactive/prose task families + OOD splits + loss masks
   cli.py          One-shot CLI (supports --secret, --sample, --unconstrained, --device)
@@ -157,7 +157,7 @@ weights/          fc.pt (v3, vocab 1047), base.pt (TinyStories, vocab 1024), tok
 train.py          Loss-masked example-aligned SFT + base.pt prose replay (+ ablations)
 rl.py             Observation-masked GRPO RL post-training (verifiable interpreter reward + SFT anchor)
 demo.py           Live token-by-token CLI showcase
-bench.py          ID + OOD + binary search + real Iris + fair KV speed benchmark
+bench.py          ID + OOD + binary search + real Iris + prose retention benchmark
 tests/test_quick.py
 demos/{lab.html, iris.html}
 REPORT.md         Full technical report & ablations

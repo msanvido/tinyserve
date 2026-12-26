@@ -11,7 +11,7 @@ calling arbitrary prompt-declared external tools.
 The model alternates freely between prose (`TEXT` mode) and inline bytecode (`<exec> ... <end>`,
 `EXEC` mode), executing exact signed 32-bit arithmetic (`+`, `-`, `*`, `/`, `%`, `sqrt`, `pow`,
 `abs`), scratchpad locals, conditionals, and dynamic external tools while reading engine-injected
-observations (`=v;`, `=ERR:div0;`, `=ERR:ovf;`, `=ERR:neg;`) from its KV cache.
+observations (`=v;`, `=ERR:div0;`, `=ERR:ovf;`, `=ERR:neg;`) injected back into context.
 
 ## Training (`python train.py`)
 

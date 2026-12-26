@@ -11,7 +11,7 @@ arithmetic including `sqrt`/`pow`/`abs`, `<dup>/<drop>/<swap>`, 8 persistent loc
 `<print>`, 5 built-in tools, and a generic **`<call> <name>`** opcode for arbitrary prompt-declared
 external tools). A compact PyTorch **inference engine** (`tinyserve`) executes every action token
 **the moment it is generated**, injecting observations (`=v;` or runtime faults `=ERR:div0;` /
-`=ERR:ovf;` / `=ERR:neg;`) directly into the KV cache so subsequent tokens condition on what was
+`=ERR:ovf;` / `=ERR:neg;`) directly back into the context so subsequent tokens condition on what was
 just computed.
 
 Three principles make the system simple to explain and reliable in practice:
@@ -53,22 +53,22 @@ On held-out evaluation:
   prompt: "Q: Share 24 apples among 0 friends. How many each? A:"
              │ tokenize (1024 BPE)
              ▼
-          prefill ──► pre-allocated KV cache ──► next-token logits
-             ▲                                          │
-             │                                  static ISA mask
-             │                           (TEXT mode: 0..1023 + <exec>
-             │                            EXEC mode: valid ISA opcodes)
-             │                                          │
-             │                                  controller picks token t
-             │                                          ▼
-             │                           Interpreter.feed(t) executes INLINE:
-             │                             • <exec>  -> enter EXEC mode
-             │                             • ops     -> mutate stack / 8 locals / call tools
-             │                             • <print> -> queue "=v;" observation
-             │                             • div0/ovf -> trap cleanly, queue "=ERR:div0;"
-             │                             • <end>   -> exit EXEC mode back to TEXT
-             │                                          │
-             └─── _decode_one(t) + inject obs tokens ◄──┘
+          transformer ──► next-token logits
+             ▲                     │
+             │             static ISA mask
+             │      (TEXT mode: 0..1023 + <exec>
+             │       EXEC mode: valid ISA opcodes)
+             │                     │
+             │             controller picks token t
+             │                     ▼
+             │      Interpreter.feed(t) executes INLINE:
+             │        • <exec>  -> enter EXEC mode
+             │        • ops     -> mutate stack / 8 locals / call tools
+             │        • <print> -> queue "=v;" observation
+             │        • div0/ovf/neg -> trap cleanly, queue "=ERR:...;"
+             │        • <end>   -> exit EXEC mode back to TEXT
+             │                     │
+             └─── append t + observation tokens ◄──┘
                     (bounded by max_seq_len = 256)
 
   transcript:  Compute <exec><i32.const>24<i32.const>0<i32.div>[=ERR:div0;]<end> Cannot divide by zero.
@@ -100,7 +100,7 @@ on **writing programs, reading observations, and speaking**.
 | Built-in tools | `<call:double>`, `<call:inc>`, `<call:sq>`, `<call:mix>`, `<call:probe>` | 1-arg built-in tools (override via `tools=...`) |
 | **Dynamic external tools** | **`<call> <name>`** | Calls ANY registered external tool in `tools={"test": fn, ...}` (auto 0-arg or 1-arg via `inspect.signature`; prefix-trie validated in `valid_ids()` with 0 speculative calls) |
 | Control flow | `<if>`, `<else>`, `<end>` | Structured conditionals (max depth `3`, enforced even inside skipped branches) |
-| Observation | `<print>` | Pop `x` → `output`; engine injects `=x;` into context and KV cache |
+| Observation | `<print>` | Pop `x` → `output`; engine injects `=x;` into context |
 
 Enforced runtime limits: `MAX_STACK=16`, `MAX_CALLS=32`, `MAX_STEPS=400` (counted even in skipped
 branches), `MAX_DEPTH=3`, `MAX_DIGITS=3`, `N_LOCALS=8`, `I32_MIN..I32_MAX`.
@@ -228,14 +228,12 @@ rewarding exact interpreter execution minus a small conciseness penalty while ma
 | Compositional OOD expr (60) / Verbal OOD (5) / Dynamic `<call>` (5) | 60/60 · 5/5 · 5/5 | **60/60 · 5/5 · 5/5** |
 | Held-out binary search (16) / Prose retention (10) / SFT ID (240) | 16/16 · 10/10 · 240/240 | **16/16 · 10/10 · 238/240** |
 
-### 5.5 Fair Decode Speed Benchmark (CPU, identical token sequences)
+### 5.5 Runtime Overhead Note
 
-| prompt | steps | naive full recompute | pre-allocated KV cache | KV cache + static ISA mask |
-|---|---:|---:|---:|---:|
-| short prompt (10 tok) | 83 | 250.8 ms (4,897 pos) | **50.2 ms** (100 pos, **5.0×**) | **53.9 ms** (101 pos, **4.6×**) |
-| long prompt (64 tok) | 67 | 296.8 ms (6,499 pos) | **42.9 ms** (130 pos, **6.9×**) | **48.6 ms** (131 pos, **6.1×**) |
-
-Static ISA masking adds only ~5–6 ms over 64–72 tokens (~0.08 ms/token) with zero tool invocations.
+At 987K parameters and `max_seq_len = 256`, inference takes ~45–55 ms per 64-token program on a
+single CPU (`tinyserve/engine.py` uses a standard incremental KV cache internally so injected
+observations don't trigger full re-prefill). Static ISA grammar masking adds ~0.08 ms/token with
+zero tool invocations.
 
 ---
 
