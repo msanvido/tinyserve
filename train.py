@@ -280,16 +280,21 @@ def main():
     va_compute = make_dataset(tok, a.n_val, seed=2, split="train")
     va_algos = [make_algo_task(tok, random.Random(22 + i), ALGO_FAMILIES[i % len(ALGO_FAMILIES)], split="train") for i in range(400)] if a.n_algos > 0 else []
     va_all = va_algos[:160] + va_compute[:480]
+    tr_nc = []
     if compact_exec:
+        # keep ~25% non-compacted copies so the model also behaves in compact_exec=False mode
+        # (rl.py rollouts use non-compacted sequences)
+        rng_nc = random.Random(5)
+        tr_nc = [ex for ex in tr_compute if rng_nc.random() < 0.25] + [ex for ex in tr_algos if rng_nc.random() < 0.25]
         tr_compute = expand_compacted_examples(tr_compute)
         tr_algos = expand_compacted_examples(tr_algos)
         va_all = expand_compacted_examples(va_all)
     tr_prose = sample_base_prose(a.prose_base, tok, a.n_prose, device=device, seed=42) if a.n_prose > 0 else []
     va_prose = sample_base_prose(a.prose_base, tok, 256, device=device, seed=999, n_unique=256) if a.n_prose > 0 else []
-    tr = tr_compute + tr_algos + tr_prose
+    tr = tr_compute + tr_algos + tr_nc + tr_prose
     tr_toks = sum(len(ex["ids"]) for ex in tr)
     tr_act = sum(sum(ex["loss_mask"]) for ex in tr)
-    print(f"data: {len(tr_compute):,} compute + {len(tr_algos):,} algos + {len(tr_prose):,} prose = {len(tr):,} train "
+    print(f"data: {len(tr_compute):,} compute + {len(tr_algos):,} algos + {len(tr_nc):,} non-compacted + {len(tr_prose):,} prose = {len(tr):,} train "
           f"({tr_toks:,} tok, {tr_act:,} supervised) | {len(va_all):,} val  ({time.time() - t0:.1f}s)")
 
     decay = [p for p in model.parameters() if p.dim() >= 2]

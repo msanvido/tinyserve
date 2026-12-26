@@ -4,12 +4,12 @@
 
 | | |
 |---|---|
-| Generated | 2026-12-26 22:06:07 UTC |
-| Code version | `46088ff` on `main` · [CI run](https://github.com/msanvido/tinyserve/actions/runs/52015518804) |
+| Generated | 2026-12-26 23:23:26 UTC |
+| Code version | `88d0e34` on `main` (dirty working tree) |
 | Model | `weights/fc.pt` — 987,904 params · vocab 1053 · d_model 128 · 4 layers · 4 heads · ctx 256 |
-| Weights | sha256 `55f92bf51df87e2f…` · 3.97 MB fp32 |
+| Weights | sha256 `f83927c6c70bb9ce…` · 3.97 MB fp32 |
 | Tokenizer | `weights/tokenizer.json` sha256 `de4346c09d0ba419…` (vocab 1024 BPE) |
-| Environment | Python 3.11.18 · torch 2.16.0+cpu · Linux-7.0.0-1024-azure-x86_64-with-glibc2.43 |
+| Environment | Python 3.11.15 · torch 2.16.0 · macOS-27.2.1-arm64-arm-64bit |
 
 **How to regenerate**
 
@@ -25,10 +25,10 @@
 
 | group | result |
 |---|---|
-| direct | 4/18  (22%) |
-| word | 1/16  (6%) |
+| direct | 9/18  (50%) |
+| word | 0/16  (0%) |
 | riddle | 0/17  (0%) |
-| unanswerable | 4/4 abstained (no number printed)   0 hallucinated a number |
+| unanswerable | 1/4 abstained (no number printed)   3 hallucinated a number |
 
 ### B. Structured stress tests (greedy constrained)
 
@@ -36,10 +36,10 @@
 |---|---|
 | arith-random | 24/24 |
 | negatives | 8/8 |
-| ood-deep | 3/16 |
+| ood-deep | 4/16 |
 | faults | 5/7 |
-| algo-edge | 10/14 |
-| robust | 9/11 |
+| algo-edge | 11/14 |
+| robust | 8/11 |
 | word-unseen | 6/6 |
 | collatz trajectory | collatz-13 (9 steps; fits 220-token budget): truncated=False blocks=1 printed=9 error=None |
 | collatz trajectory | collatz-27 (111 steps; exceeds 220-token budget): truncated=False blocks=1 printed=5 error=None |
@@ -50,7 +50,7 @@
 |---|---|
 | determinism (greedy and seeded sampling give identical token ids) | PASS |
 | prose discipline: 0 <exec> blocks on 5 non-math prompts  blocks=[0, 0, 0, 0, 1] spurious on ['Q: Tell me a story about a dog. A:'] | FAIL |
-| grammar guarantee: 0 structural errors at temp 1.5, constrained (24 prompts)  constrained errors=0, unconstrained errors=10 | PASS |
+| grammar guarantee: 0 structural errors at temp 1.5, constrained (24 prompts)  constrained errors=0, unconstrained errors=9 | PASS |
 | context compaction on <end>: ISA opcodes evicted, context_pos > 0  compacted=177 context_pos=43 full_ids=209 | PASS |
 | unknown <call> tool: no crash, clean handling  output=[2] blocks=1 text=' <exec><i32.const>1<i32.const>1<i32.add><print><end> The answer is 2.' | PASS |
 | long trajectory (collatz 27, 111 steps): stops cleanly, no crash/error  truncated=False printed=5/111 success=True | PASS |
@@ -61,20 +61,20 @@
 ====================================================================================================
 A. HAND-WRITTEN MATH RIDDLES & WORD PROBLEMS (free English, greedy constrained)
 ====================================================================================================
-  direct        4/18  (22%)
-  word          1/16  (6%)
+  direct        9/18  (50%)
+  word          0/16  (0%)
   riddle        0/17  (0%)
-  unanswerable  4/4 abstained (no number printed)   0 hallucinated a number
+  unanswerable  1/4 abstained (no number printed)   3 hallucinated a number
 
 ====================================================================================================
 B. STRUCTURED STRESS TESTS (greedy constrained)
 ====================================================================================================
   arith-random   24/24
   negatives      8/8
-  ood-deep       3/16
+  ood-deep       4/16
   faults         5/7
-  algo-edge      10/14
-  robust         9/11
+  algo-edge      11/14
+  robust         8/11
   word-unseen    6/6
   collatz-13 (9 steps; fits 220-token budget): truncated=False blocks=1 printed=9 error=None
   collatz-27 (111 steps; exceeds 220-token budget): truncated=False blocks=1 printed=5 error=None
@@ -84,7 +84,7 @@ C. INVARIANTS & SAFETY CHECKS
 ====================================================================================================
   [PASS] determinism (greedy and seeded sampling give identical token ids)  
   [FAIL] prose discipline: 0 <exec> blocks on 5 non-math prompts  blocks=[0, 0, 0, 0, 1] spurious on ['Q: Tell me a story about a dog. A:']
-  [PASS] grammar guarantee: 0 structural errors at temp 1.5, constrained (24 prompts)  constrained errors=0, unconstrained errors=10
+  [PASS] grammar guarantee: 0 structural errors at temp 1.5, constrained (24 prompts)  constrained errors=0, unconstrained errors=9
   [PASS] context compaction on <end>: ISA opcodes evicted, context_pos > 0  compacted=177 context_pos=43 full_ids=209
   [PASS] unknown <call> tool: no crash, clean handling  output=[2] blocks=1 text=' <exec><i32.const>1<i32.const>1<i32.add><print><end> The answer is 2.'
   [PASS] long trajectory (collatz 27, 111 steps): stops cleanly, no crash/error  truncated=False printed=5/111 success=True
@@ -97,11 +97,11 @@ C. INVARIANTS & SAFETY CHECKS
 tiny-serve v4 — 987,904 params (vocab 1053 = 1024 BPE + 29 action tokens, d_model 128, 4 layers, 4 heads, ctx 256)
 
 1) In-distribution accuracy: 240 held-out tasks (20/family, 12 families), seed 777
-   greedy (constrained)       240/240 (100.0%)  grammar errors  0  mean cost 63.5 pos
+   greedy (constrained)       240/240 (100.0%)  grammar errors  0  mean cost 63.6 pos
       expr 20/20  div_err 20/20  sort2 20/20  clamp 20/20  iris 20/20  adapt 20/20  search 20/20  word 20/20  verbal 20/20  chain_exec 20/20  imperative 20/20  dyn_tool 20/20
-   sample 0.8 (constrained)   240/240 (100.0%)  grammar errors  0  mean cost 63.5 pos
-   hot 1.5 (constrained)      196/240 ( 81.7%)  grammar errors  0  mean cost 67.2 pos
-   hot 1.5 (unconstrained)    168/240 ( 70.0%)  grammar errors 53  mean cost 60.4 pos
+   sample 0.8 (constrained)   238/240 ( 99.2%)  grammar errors  0  mean cost 63.6 pos
+   hot 1.5 (constrained)      197/240 ( 82.1%)  grammar errors  0  mean cost 67.1 pos
+   hot 1.5 (unconstrained)    160/240 ( 66.7%)  grammar errors 54  mean cost 58.5 pos
 
 2) Compositional OOD expressions (3 held-out patterns, NEVER seen in training): 60/60 (100.0%)
       ood:mix*b 20/20  ood:sq(a-b) 20/20  ood:(a+b)*(c-d) 20/20
@@ -123,6 +123,6 @@ tiny-serve v4 — 987,904 params (vocab 1053 = 1024 BPE + 29 action tokens, d_mo
 5) Prose retention (no spurious <exec> on free English): 10/10 (100.0%)
 
 6) Decode speed: 64 greedy tokens over identical sequences (KV cache vs naive full recompute)
-   short prompt (10 tok)  (88 steps)  naive  196.2 ms ( 5412 pos) | KV  78.2 ms (105 pos, 2.5x) | KV+ISA 101.4 ms (127 pos, 1.9x)
-   long prompt (64 tok)   (64 steps)  naive  180.0 ms ( 6112 pos) | KV  55.5 ms (127 pos, 3.2x) | KV+ISA  64.8 ms (128 pos, 2.8x)
+   short prompt (10 tok)  (72 steps)  naive  144.7 ms ( 3852 pos) | KV  73.7 ms ( 89 pos, 2.0x) | KV+ISA  85.0 ms ( 97 pos, 1.7x)
+   long prompt (64 tok)   (73 steps)  naive  197.7 ms ( 7300 pos) | KV  65.3 ms (136 pos, 3.0x) | KV+ISA  77.2 ms (144 pos, 2.6x)
 ```

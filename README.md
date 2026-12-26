@@ -117,7 +117,7 @@ output      : []   faults=[]   error=None
 | tokens | effect on the scratchpad (stack + 8 persistent `i32` locals) |
 |---|---|
 | `<exec>` / `<end>` | Enter ISA execution mode; close `<if>` or exit execution mode back to text |
-| `<i32.const> <0..999>` `<i32.neg>` `<i32.abs>` | Push unsigned integer; negate; absolute value |
+| `<i32.const> <0..99999>` `<i32.neg>` `<i32.abs>` | Push non-negative integer (up to 5 digits); negate; absolute value |
 | `<i32.add>` `<i32.sub>` `<i32.mul>` `<i32.div>` `<i32.rem>` `<i32.sqrt>` `<i32.pow>` | Exact signed 32-bit arithmetic; faults trap cleanly to `=ERR:div0;` / `=ERR:ovf;` / `=ERR:neg;` |
 | `<i32.eqz>` `<i32.lt>` | Comparisons → `0` / `1` |
 | `<dup>` `<drop>` `<swap>` | Duplicate, discard, or swap top stack items |
@@ -157,16 +157,16 @@ A hand-written riddle set (55 items) + structured stress tests + safety invarian
 
 | section | score | what it shows |
 |---|---:|---|
-| direct spoken arithmetic ("What is 7 plus 5?") | 4/18 | only phrasings matching trained templates (plus/times) fire `<exec>` |
-| simple word problems, freely worded | 1/16 | prose continuation, no computation (off-template) |
+| direct spoken arithmetic ("What is 7 plus 5?") | 9/18 | plus/minus/times and 3-op parenthesised phrasings now route to `<exec>` |
+| simple word problems, freely worded | 0/16 | off-template wording still stays in prose |
 | classic riddles / tricks | 0/17 | needs language/world reasoning the 988K model does not have |
-| unanswerable / ambiguous | 4/4 abstained | no hallucinated numbers (it just continues prose) |
+| unanswerable / ambiguous | 1/4 abstained | 3/4 now hallucinate a number (more eager to compute after the data addition) |
 | structured `expr:` arithmetic, 3-digit OOD | 24/24 | exact within the trained grammar |
 | negative operands | 8/8 | |
-| deep OOD compositions (depth 4 / precedence) | 3/16 | only shapes isomorphic to training work |
+| deep OOD compositions (depth 4 / precedence) | 4/16 | only shapes isomorphic to training work (BBH-style depth-4 now trained, see public bench) |
 | observable faults (div0 / ovf / neg) | 5/7 | traps cleanly where the shape was trained; OOD shapes fail |
-| algorithm edge cases (sort3/quad/gcd/collatz) | 10/14 | quad/gcd edges pass; 3-digit sort3, collatz(1) fail |
-| prompt-format robustness (12 + 34) | 9/11 | breaks on no-space, uppercase, leading space |
+| algorithm edge cases (sort3/quad/gcd/collatz) | 11/14 | quad/gcd edges pass; 3-digit sort3, collatz(1) fail |
+| prompt-format robustness (12 + 34) | 8/11 | breaks on no-space, uppercase, leading space |
 | word problems, exact template + unseen nouns/names | 6/6 | template generalises over new words |
 | invariants (determinism, grammar, compaction, tools, limits) | 5/6 | 1/5 non-math prompts ('story about a dog') spuriously emits `<exec>`; collatz(27) self-terminates after 5 of 111 steps |
 
@@ -189,17 +189,20 @@ these datasets). Full protocol, notes and code version: [`PUBLIC_BENCH.md`](PUBL
 | benchmark | result (n) |
 |---|---:|
 | lm-eval `arithmetic` 2da / 2ds / 2dm — two-digit +, −, × | **50/50** each |
-| lm-eval `arithmetic` 3da / 3ds — three-digit +, − | 48/50 each |
-| lm-eval `arithmetic` 1dc — single-digit three-op (`(9 + 8) * 2`) | 2/50 |
-| lm-eval `arithmetic` 4da / 4ds / 5ds — 4–5 digit operands | 0/50 each (beyond the 3-digit immediate limit) |
-| GSM8K · SVAMP word problems | 0/50 · 0/50 |
-| BBH `multistep_arithmetic_two` | 0/100 |
-| BFCL v3 simple — correct tool named via `<call>` | 6/30 |
+| lm-eval `arithmetic` 3da / 3ds — three-digit +, − | **50/50** each |
+| lm-eval `arithmetic` 1dc — single-digit three-op (`(9 + 8) * 2`) | **50/50** |
+| lm-eval `arithmetic` 4da / 4ds — four-digit +, − | **50/50** · 45/50 |
+| lm-eval `arithmetic` 5ds — five-digit subtraction | 13/50 |
+| GSM8K · SVAMP word problems | 2/50 · 0/50 |
+| BBH `multistep_arithmetic_two` | **64/100** |
+| BFCL v3 simple — correct tool named via `<call>` | **29/30** |
 
-Reading: exact for arithmetic up to the ISA's 3-digit immediates and its own `Q: What is a plus b? A:`
-template; it routes almost every math prompt into `<exec>` but fails at word-problem parsing, deep
-nested expressions (BBH) and >3-digit literals; the dynamic `<call>` tool path fires zero-shot on
-20% of BFCL simple.
+Reading: after adding Q/A-template training data for parenthesised 3-op expressions, 4–5 digit
+operands (ISA immediates raised to 5 digits), BBH-shaped depth-4 expressions, and
+declared-tool questions, the model is exact on public arithmetic through 4 digits (5-digit
+subtraction still digit-copy limited), solves 64/100 zero-shot BBH multistep expressions and names
+the right BFCL tool 29/30; free-form word problems (GSM8K/SVAMP) and unrelated riddles remain out
+of reach for a 988K model.
 
 ## Interactive Web Demos
 

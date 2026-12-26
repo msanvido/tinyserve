@@ -122,7 +122,8 @@ def main():
         for it in items:
             res = eng.generate(it["context"], GreedyController(), max_new=100)
             exec_ += int(res.blocks > 0)
-            ok += int(num_eq(last_number(res.full_text), float(it["completion"].strip())))
+            pred = float(res.output[-1]) if res.output else last_number(res.full_text)
+            ok += int(num_eq(pred, float(it["completion"].strip())))
         arith.append((task, fname, len(items), ok, exec_))
         print(f"   {task:<15} {ok:>3}/{len(items)} exact   (<exec> on {exec_}/{len(items)})   [{fname}]")
     rows["arith"] = arith
@@ -137,7 +138,8 @@ def main():
         res = eng.generate("Q: " + g["question"] + " A:", GreedyController(), max_new=200)
         exec_ += int(res.blocks > 0)
         gold = float(g["answer"].split("####")[-1].replace(",", "").strip().strip("$"))
-        ok += int(num_eq(last_number(res.full_text), gold))
+        pred = float(res.output[-1]) if res.output else last_number(res.full_text)
+        ok += int(num_eq(pred, gold))
     print(f"   GSM8K            {ok:>3}/{len(gsmp)} exact   (<exec> on {exec_}/{len(gsmp)})")
     word = [("GSM8K", len(gsmp), ok, exec_)]
 
@@ -148,7 +150,8 @@ def main():
     for s in svp:
         res = eng.generate("Q: " + s["Body"] + " " + s["Question"] + " A:", GreedyController(), max_new=200)
         exec_ += int(res.blocks > 0)
-        ok += int(num_eq(last_number(res.full_text), float(s["Answer"])))
+        pred = float(res.output[-1]) if res.output else last_number(res.full_text)
+        ok += int(num_eq(pred, float(s["Answer"])))
     print(f"   SVAMP            {ok:>3}/{len(svp)} exact   (<exec> on {exec_}/{len(svp)})")
     word.append(("SVAMP", len(svp), ok, exec_))
 

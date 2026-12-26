@@ -70,7 +70,7 @@ on **writing programs, reading observations, and speaking**.
 | group | tokens (ids 1024..1051) | semantics |
 |---|---|---|
 | Mode switch | `<exec>`, `<end>` | Enter ISA execution mode; top-level `<end>` exits back to text mode (nested `<end>` closes `<if>`) |
-| Constants & stack | `<i32.const> <0..999>`, `<i32.neg>`, `<i32.abs>`, `<dup>`, `<drop>`, `<swap>` | Push unsigned decimal immediate (`0..999`), negate, abs, duplicate, pop, or swap top two items |
+| Constants & stack | `<i32.const> <0..99999>`, `<i32.neg>`, `<i32.abs>`, `<dup>`, `<drop>`, `<swap>` | Push non-negative decimal immediate (`0..99999`, up to 5 digits), negate, abs, duplicate, pop, or swap top two items |
 | Exact `i32` ALU | `<i32.add>`, `<i32.sub>`, `<i32.mul>`, `<i32.div>`, `<i32.rem>`, `<i32.sqrt>`, `<i32.pow>` | Signed 32-bit `[-2^31, 2^31-1]`, exact integer truncating div/rem, `isqrt`, O(1)-guarded `pow`; faults inject `=ERR:div0;` / `=ERR:ovf;` / `=ERR:neg;` |
 | Comparisons | `<i32.eqz>`, `<i32.lt>` | Push `1` or `0` |
 | Scratchpad | `<local.get> <0..7>`, `<local.set> <0..7>` | 8 persistent `i32` slots (indices strictly validated to `0..7`) |
