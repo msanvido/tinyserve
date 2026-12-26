@@ -1,0 +1,266 @@
+/**
+ * Comprehensive JS interpreter, engine, and web-demo test suite for tiny-serve v4.
+ * Mirrors tests/test_quick.py so both Python and JavaScript interpreters are verified identically.
+ *
+ * Run from repo root:
+ *   node tests/test_js.mjs
+ */
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+import {
+  ACTION_ID,
+  BPETokenizer,
+  Interpreter,
+  TinyEngine,
+  TinyModel,
+  makeProbeOracle,
+} from "../docs/tinyserve.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, "..");
+const docsDir = path.join(repoRoot, "docs");
+
+const meta = JSON.parse(fs.readFileSync(path.join(docsDir, "model.json"), "utf8"));
+const binBuf = fs.readFileSync(path.join(docsDir, "model.bin"));
+const bin = binBuf.buffer.slice(binBuf.byteOffset, binBuf.byteOffset + binBuf.byteLength);
+const tokData = JSON.parse(fs.readFileSync(path.join(docsDir, "tokenizer.json"), "utf8"));
+
+const tok = new BPETokenizer(tokData.merges, tokData.vocab_size);
+const model = new TinyModel(meta, bin);
+const eng = new TinyEngine(model, tok, { compactExec: Boolean(meta.compact_exec) });
+
+// 1. Model metadata & compaction enabled
+assert.equal(meta.config.vocab_size, 1052);
+assert.equal(eng.compactExec, true);
+console.log("1. fp16 web model load & compactExec metadata  OK");
+
+// 2. Compositional expressions: 3-digit mul, negative numbers, remainder, nested parens, OOD
+for (const [prompt, expected] of [
+  ["expr: 837 * 946 =>", [791802]],
+  ["expr: -17 + 42 =>", [25]],
+  ["expr: 25 % 4 =>", [1]],
+  ["expr: (12 + 34) * (9 - 4) =>", [230]],
+  ["expr: (12 + 34) * (20 - 8) =>", [552]],
+  ["expr: mix(72) * 5 =>", [110]],
+]) {
+  const r = eng.generate(prompt);
+  assert.ok(r.success, `${prompt} failed: ${JSON.stringify(r)}`);
+  assert.deepEqual(r.output, expected, `${prompt} output mismatch`);
+}
+console.log("2. compositional & OOD expressions (837*946=791802, -17+42=25, (12+34)*(20-8)=552)  OK");
+
+// 3. Observable runtime faults (div0, neg, ovf)
+{
+  const r = eng.generate("expr: 10 / 0 =>");
+  assert.ok(r.success && r.output.length === 0);
+  assert.deepEqual(r.faults, ["div0"]);
+  assert.deepEqual(r.observations, ["=ERR:div0;"]);
+
+  const rNeg = eng.generate("compute the root of -9");
+  assert.ok(rNeg.success && rNeg.faults.includes("neg"));
+
+  const rOvf = eng.generate("Q: What is sq(sq(500))? A:");
+  assert.ok(rOvf.success && rOvf.faults.includes("ovf") && rOvf.text.includes("Overflow error."));
+}
+console.log("3. observable runtime faults (=ERR:div0;, =ERR:neg;, =ERR:ovf;)  OK");
+
+// 4. Zero speculative tool calls during constrained decoding
+{
+  let calls = 0;
+  const r = eng.generate("expr: 837 * 946 =>", {
+    constrained: true,
+    tools: { mix: (x) => { calls++; return (((7 * x + 3) % 97) + 97) % 97; } },
+  });
+  assert.ok(r.success && calls === 0, `speculative tool call bug! calls=${calls}`);
+}
+console.log("4. static validator: 0 speculative tool calls during unrelated program  OK");
+
+// 5. ISA safety invariants (skipped-branch depth/digits, local bounds, i32 ovf trap, ctx overflow)
+{
+  // Depth limit inside skipped branch
+  const it = new Interpreter(tok, null, true);
+  it.feed(ACTION_ID["<i32.const>"]);
+  it.feed("0".charCodeAt(0));
+  it.feed(ACTION_ID["<if>"]);
+  for (let i = 0; i < 10; i++) it.feed(ACTION_ID["<if>"]);
+  assert.equal(it.error, "if: depth limit");
+
+  // Local index bounds 0..7
+  const itLoc = new Interpreter(tok, null, true);
+  itLoc.feed(ACTION_ID["<local.get>"]);
+  const validLoc = new Set(itLoc.validIds());
+  assert.ok(!validLoc.has("8".charCodeAt(0)) && validLoc.has("7".charCodeAt(0)));
+
+  // Exact i32 overflow trap
+  const itOvf = new Interpreter(tok, null, true);
+  itOvf.stack = [100000, 100000];
+  itOvf.feed(ACTION_ID["<i32.mul>"]);
+  assert.deepEqual(itOvf.faults, ["ovf"]);
+  assert.deepEqual(itOvf.observations, ["=ERR:ovf;"]);
+
+  // Tightened skipped-branch digit rule (no stray digit after <if> or <print>)
+  const itSkip = new Interpreter(tok, null, true);
+  itSkip.feed(ACTION_ID["<i32.const>"]);
+  itSkip.feed("0".charCodeAt(0));
+  itSkip.feed(ACTION_ID["<if>"]);
+  assert.ok(!new Set(itSkip.validIds()).has("3".charCodeAt(0)), "stray digit allowed in skipped branch");
+  itSkip.feed(ACTION_ID["<i32.const>"]);
+  assert.ok(new Set(itSkip.validIds()).has("3".charCodeAt(0)), "digit blocked after <i32.const> in skipped branch");
+  itSkip.feed("3".charCodeAt(0));
+  itSkip.feed(ACTION_ID["<print>"]);
+  assert.ok(!new Set(itSkip.validIds()).has("3".charCodeAt(0)), "stray digit allowed after <print> in skipped branch");
+
+  // Context overflow truncation guard
+  const longPrompt = " ".repeat(meta.config.max_seq_len - 4);
+  const rTrunc = eng.generate(longPrompt, { maxNew: 32, constrained: true });
+  assert.equal(rTrunc.error, null);
+}
+console.log("5. ISA safety invariants (depth, locals, i32 ovf, skipped-branch digits, ctx guard)  OK");
+
+// 6. Lossless <dup> tool override (negative & 6-digit values)
+for (const customVal of [-50, 123456]) {
+  const r = eng.generate("adapt: mix(72) + 5 =>", { tools: { mix: () => customVal } });
+  assert.ok(r.success, `adapt override ${customVal} failed`);
+  assert.deepEqual(r.output, [customVal, customVal + 5]);
+}
+console.log("6. lossless <dup> tool override (-50 and 123456)  OK");
+
+// 7. Interactive binary search on held-out secrets (s % 4 == 1)
+for (const secret of [1, 17, 41, 61]) {
+  const r = eng.generate("search: 0..63 =>", { tools: { probe: makeProbeOracle(secret) } });
+  assert.ok(r.success && r.output[r.output.length - 1] === secret, `search secret ${secret} failed: ${JSON.stringify(r)}`);
+}
+console.log("7. interactive binary search (held-out secrets 1, 17, 41, 61)  OK");
+
+// 8. Mode-switched prose + inline <exec>...<end> + verbal OOD + 2-block locals + imperative math
+{
+  const rWord = eng.generate("Q: Maya buys 12 and 34 apples at 5 each. Total cost? A:");
+  assert.ok(rWord.success && rWord.output[0] === 230 && rWord.text.includes("230"));
+
+  const rDiv0 = eng.generate("Q: Share 24 apples among 0 friends. How many each? A:");
+  assert.ok(rDiv0.success && rDiv0.faults[0] === "div0" && rDiv0.text.includes("Cannot divide by zero"));
+
+  const rFox = eng.generate("Q: the quick fox jumped over twice per day, how many times did he jump in a week? A:");
+  assert.ok(rFox.success && rFox.output[0] === 14 && rFox.text.includes("14"));
+
+  const r2b = eng.generate("Q: Maya buys 12 books at 15 each and 8 pens at 4 each. Total cost? A:");
+  assert.ok(r2b.success && r2b.blocks === 2);
+  assert.deepEqual(r2b.output, [180, 212]);
+
+  const rRt = eng.generate("compute the root of 4");
+  assert.ok(rRt.success && rRt.output[0] === 2);
+
+  const rPow = eng.generate("compute 2 to the power of 10");
+  assert.ok(rPow.success && rPow.output[0] === 1024);
+
+  const rSw = eng.generate("subtract 7 from 25");
+  assert.ok(rSw.success && rSw.output[0] === 18 && rSw.text.includes("<swap>"));
+
+  const rAbs = eng.generate("compute abs(-42)");
+  assert.ok(rAbs.success && rAbs.output[0] === 42);
+}
+console.log("8. prose + inline <exec>, verbal OOD, 2-block locals, imperative math  OK");
+
+// 9. Zero-shot dynamic <call> tools (0-arg, 2-tool, 1-arg; exact call count = 1)
+{
+  let testCalls = 0;
+  const r1 = eng.generate(
+    "<call:test>this function is called when a test value is requested</call>ad 4 to the test value",
+    { tools: { test: () => { testCalls++; return 10; } } },
+  );
+  assert.ok(r1.success && r1.output[0] === 14 && testCalls === 1, `testCalls=${testCalls}`);
+
+  const r2 = eng.generate(
+    "<call:test>returns the test value</call><call:magic>returns the magic value</call> add the test value and the magic value",
+    { tools: { test: () => 12, magic: () => 23 } },
+  );
+  assert.ok(r2.success && r2.output[0] === 35);
+
+  const r3 = eng.generate(
+    "<call:gizmo>computes gizmo on x</call> compute gizmo of 10 plus 5",
+    { tools: { gizmo: (x) => 3 * x + 2 } },
+  );
+  assert.ok(r3.success && r3.output[0] === 37);
+}
+console.log("9. zero-shot dynamic <call> tools (test, magic, gizmo; 0 speculative calls)  OK");
+
+// 10. Modular stack algorithms + length generalization + natural phrasing + without '=>'
+{
+  const rG1 = eng.generate("gcd: 89 55 =>");
+  assert.ok(rG1.success);
+  assert.deepEqual(rG1.output, [34, 21, 13, 8, 5, 3, 2, 1, 0, 1]);
+
+  const rGNoArrow = eng.generate("gcd: 89 55");
+  assert.ok(rGNoArrow.success);
+  assert.deepEqual(rGNoArrow.output, [34, 21, 13, 8, 5, 3, 2, 1, 0, 1]);
+
+  const rGNat = eng.generate("compute the greatest common denominator of 10 and 20");
+  assert.ok(rGNat.success && rGNat.output[rGNat.output.length - 1] === 10 && rGNat.text.includes("The gcd is 10."));
+
+  const rQ1 = eng.generate("quad: 1 -5 6 =>");
+  assert.ok(rQ1.success);
+  assert.deepEqual(rQ1.output, [2, 3]);
+
+  const rQ2 = eng.generate("quad: 1 0 4 =>");
+  assert.ok(rQ2.success && rQ2.faults[0] === "neg" && rQ2.text.includes("No real roots."));
+
+  const rS3 = eng.generate("sort3: 74 12 50 =>");
+  assert.ok(rS3.success);
+  assert.deepEqual(rS3.output, [12, 50, 74]);
+
+  const rCol = eng.generate("collatz: 13 =>");
+  assert.ok(rCol.success);
+  assert.deepEqual(rCol.output, [40, 20, 10, 5, 16, 8, 4, 2, 1]);
+}
+console.log("10. modular stack algorithms (gcd, gcd without '=>', quad, sort3, collatz)  OK");
+
+// 11. Prose retention + empty prompt guard
+{
+  for (const p of ["the quick fox jumped over", "Once upon a time"]) {
+    const rp = eng.generate(p, { maxNew: 24 });
+    assert.equal(rp.error, null);
+    assert.equal(rp.blocks, 0);
+    assert.deepEqual(rp.output, []);
+    assert.ok(!rp.text.includes("<exec>"));
+  }
+  const rEmpty = eng.generate("", { maxNew: 8 });
+  assert.equal(rEmpty.error, null);
+}
+console.log("11. prose retention (0 spurious <exec>) & empty prompt guard  OK");
+
+// 12. Ephemeral <exec> context compaction + streaming top-5 & compact events
+{
+  let sawCompact = false;
+  let tokCount = 0;
+  let finalRes = null;
+  for (const ev of eng.stream("collatz: 13 =>")) {
+    if (ev.type === "token") {
+      tokCount++;
+      assert.ok(ev.top5 && ev.top5.length >= 1 && ev.top5[0].id === ev.id);
+    } else if (ev.type === "compact") {
+      sawCompact = true;
+      assert.ok(ev.evicted >= 150 && ev.contextPos < 60);
+    } else if (ev.type === "done") {
+      finalRes = ev.result;
+    }
+  }
+  assert.ok(sawCompact && tokCount > 0 && finalRes);
+  assert.ok(!finalRes.contextText.includes("<exec>") && !finalRes.contextText.includes("<i32."));
+  assert.ok(finalRes.contextText.includes("=40;") && finalRes.contextText.includes("=1;"));
+}
+console.log("12. ephemeral <exec> compaction + stream top-5 / compact events  OK");
+
+// 13. Web demo HTML inline module syntax check (docs/index.html & docs/chat.html)
+for (const file of ["index.html", "chat.html"]) {
+  const html = fs.readFileSync(path.join(docsDir, file), "utf8");
+  const m = html.match(/<script type="module">([\s\S]*?)<\/script>/);
+  assert.ok(m, `missing inline module script in docs/${file}`);
+  execFileSync(process.execPath, ["--input-type=module", "--check"], { input: m[1], stdio: ["pipe", "inherit", "inherit"] });
+}
+console.log("13. web demo HTML inline ES-module syntax (docs/index.html, docs/chat.html)  OK");
+
+console.log("\nAll 13 JS checks passed!");

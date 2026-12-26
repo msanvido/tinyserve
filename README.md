@@ -21,7 +21,9 @@ just computed.
 pip install -r requirements.txt     # torch only
 python demo.py                      # live token-by-token stream across 6 capabilities
 python bench.py                     # ID + compositional OOD + binary search + Iris + speed
-python tests/test_quick.py          # 18 correctness, safety, algorithm & compaction checks
+python tests/test_quick.py          # 18 Python correctness, safety, algorithm & compaction checks
+node tests/test_js.mjs              # 13 JS interpreter, engine & web-demo checks
+python tests/test_parity.py         # 22 exact Python <-> JS transcript & compaction parity checks
 python rl.py                        # observation-masked GRPO RL (~38s CPU, 7/80 -> 80/80, 0 teacher programs)
 python -m tinyserve.cli "gcd: 89 55 =>"
 python -m tinyserve.cli "quad: 1 0 4 =>"
@@ -181,8 +183,8 @@ assets/           Training loss, ablation, and GRPO RL SVG charts
 demo.py           Live token-by-token CLI showcase
 bench.py          ID + OOD + binary search + real Iris + prose retention benchmark
 export_web.py     Export weights/fc.pt -> docs/{model.bin,model.json,tokenizer.json} (fp16, 1.88 MB)
-docs/             GitHub Pages live in-browser inference app (index.html, tinyserve.js, fp16 weights)
-tests/test_quick.py
+docs/             GitHub Pages live in-browser inference app (chat.html, index.html, tinyserve.js, fp16 weights)
+tests/{test_quick.py, test_js.mjs, test_parity.py}
 demos/{lab.html, iris.html}
 REPORT.md         Full technical report & ablations
 RELATED.md        Literature connections (PAL, Toolformer, ToRA, CodeAct, XGrammar, Outlines, ...)

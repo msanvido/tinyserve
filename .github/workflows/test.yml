@@ -12,12 +12,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - name: Install (CPU torch)
         run: |
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -e .
-      - name: Quick tests
+      - name: Python quick tests
         run: python tests/test_quick.py
+      - name: JS interpreter tests
+        run: node tests/test_js.mjs
+      - name: Python <-> JS exact parity tests
+        run: python tests/test_parity.py
       - name: Demo
         run: python demo.py
       - name: Bench
