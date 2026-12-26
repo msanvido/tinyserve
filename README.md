@@ -2,7 +2,8 @@
 
 **A ~550-line LLM inference engine whose tokens execute inline on a scratchpad.**
 
-**[▶ Live In-Browser Demo (GitHub Pages)](https://msanvido.github.io/tinyserve/)** — runs the actual
+**[▶ Live Chat Studio](https://msanvido.github.io/tinyserve/chat.html)** ·
+**[⏭ Token-by-Token Inspector](https://msanvido.github.io/tinyserve/)** — runs the actual
 987,776-parameter transformer locally in your browser (`1.88 MB` fp16 weights, pure JS, zero server).
 
 A **987,776-parameter** Llama-style transformer switches cleanly between natural language and a
@@ -144,12 +145,16 @@ output      : []   faults=[]   error=None
 
 ## Interactive Web Demos
 
-* **[Live In-Browser Inference (`docs/index.html` · GitHub Pages)](https://msanvido.github.io/tinyserve/)** —
+* **[Live Chat Studio (`docs/chat.html` · GitHub Pages)](https://msanvido.github.io/tinyserve/chat.html)** —
+  AI Studio–style 3-pane chat workbench with collapsible Logic Head execution drawers, live context
+  compaction meter, tool declarations prefix, sampling/tool settings rail, and one-click jump into
+  the token-by-token inspector.
+* **[Live Token Inspector (`docs/index.html` · GitHub Pages)](https://msanvido.github.io/tinyserve/)** —
   real client-side JavaScript inference on the exported `1.88 MB` fp16 weights (`docs/model.bin`)
-  with exact PyTorch parity (`15/15` verified). Type any prompt, toggle the static ISA grammar
-  mask, adjust temperature, change the binary search secret, define custom `<call>` external tools,
-  and inspect the live stack, locals, and top-5 next-token probabilities step-by-step. To run
-  locally: `python3 -m http.server -d docs 8080`.
+  with exact PyTorch parity (`15/15` verified). Type any prompt, step token-by-token (`⏭ Step`),
+  toggle the static ISA grammar mask or `<exec>` compaction, adjust temperature, change the binary
+  search secret, define custom `<call>` external tools, and inspect the live stack, locals, and
+  top-5 next-token probabilities. To run locally: `python3 -m http.server -d docs 8080`.
 * `demos/lab.html` — static explorer of pre-recorded model traces across 4 tabs (Compositional OOD,
   Binary Search, Division-by-Zero Fault Recovery, Prose + Inline `<exec>`).
 * `demos/iris.html` — static live-slider explorer over the 150 real Iris flowers and the model's

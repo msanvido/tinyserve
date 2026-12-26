@@ -1,0 +1,1773 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>tiny-serve Studio — Chat</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #ffffff;
+      --bg-subtle: #f8f9fa;
+      --surface: #ffffff;
+      --surface-2: #f1f3f4;
+      --surface-hover: #e8eaed;
+      --border: #dadce0;
+      --border-soft: #e8eaed;
+      --text: #1f1f1f;
+      --muted: #5f6368;
+      --accent: #1a73e8;
+      --accent-hover: #1557b0;
+      --accent-soft: #e8f0fe;
+      --accent-ink: #174ea6;
+      --exec-bg: #eef2ff;
+      --exec-border: #818cf8;
+      --exec-ink: #3730a3;
+      --op-bg: #e0f2fe;
+      --op-border: #7dd3fc;
+      --op-ink: #075985;
+      --call-bg: #f3e8ff;
+      --call-border: #c084fc;
+      --call-ink: #6b21a8;
+      --obs-bg: #fef3c7;
+      --obs-border: #f59e0b;
+      --obs-ink: #92400e;
+      --err-bg: #fce8e6;
+      --err-border: #f28b82;
+      --err-ink: #a50e0e;
+      --ok-bg: #e6f4ea;
+      --ok-border: #81c995;
+      --ok-ink: #137333;
+      --user-bg: #f1f3f4;
+      --shadow: 0 1px 3px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.08);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: "Google Sans", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #131314;
+        --bg-subtle: #18191b;
+        --surface: #1e1f20;
+        --surface-2: #282a2c;
+        --surface-hover: #333537;
+        --border: #3c4043;
+        --border-soft: #2d2f31;
+        --text: #e3e3e3;
+        --muted: #9aa0a6;
+        --accent: #8ab4f8;
+        --accent-hover: #aecbfa;
+        --accent-soft: #1d2b44;
+        --accent-ink: #d2e3fc;
+        --exec-bg: #1e1b4b;
+        --exec-border: #6366f1;
+        --exec-ink: #c7d2fe;
+        --op-bg: #0c2d48;
+        --op-border: #38bdf8;
+        --op-ink: #bae6fd;
+        --call-bg: #2e1065;
+        --call-border: #a855f7;
+        --call-ink: #e9d5ff;
+        --obs-bg: #3b1e06;
+        --obs-border: #f59e0b;
+        --obs-ink: #fde68a;
+        --err-bg: #3c1414;
+        --err-border: #f28b82;
+        --err-ink: #f6aea9;
+        --ok-bg: #0f2e1c;
+        --ok-border: #34a853;
+        --ok-ink: #a8dab5;
+        --user-bg: #282a2c;
+        --shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+      }
+    }
+
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #131314;
+      --bg-subtle: #18191b;
+      --surface: #1e1f20;
+      --surface-2: #282a2c;
+      --surface-hover: #333537;
+      --border: #3c4043;
+      --border-soft: #2d2f31;
+      --text: #e3e3e3;
+      --muted: #9aa0a6;
+      --accent: #8ab4f8;
+      --accent-hover: #aecbfa;
+      --accent-soft: #1d2b44;
+      --accent-ink: #d2e3fc;
+      --exec-bg: #1e1b4b;
+      --exec-border: #6366f1;
+      --exec-ink: #c7d2fe;
+      --op-bg: #0c2d48;
+      --op-border: #38bdf8;
+      --op-ink: #bae6fd;
+      --call-bg: #2e1065;
+      --call-border: #a855f7;
+      --call-ink: #e9d5ff;
+      --obs-bg: #3b1e06;
+      --obs-border: #f59e0b;
+      --obs-ink: #fde68a;
+      --err-bg: #3c1414;
+      --err-border: #f28b82;
+      --err-ink: #f6aea9;
+      --ok-bg: #0f2e1c;
+      --ok-border: #34a853;
+      --ok-ink: #a8dab5;
+      --user-bg: #282a2c;
+      --shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    }
+
+    :root[data-theme="light"] {
+      color-scheme: light;
+    }
+
+    @supports (color: light-dark(white, black)) {
+      :root {
+        --bg: light-dark(#ffffff, #131314);
+        --bg-subtle: light-dark(#f8f9fa, #18191b);
+        --surface: light-dark(#ffffff, #1e1f20);
+        --surface-2: light-dark(#f1f3f4, #282a2c);
+        --surface-hover: light-dark(#e8eaed, #333537);
+        --border: light-dark(#dadce0, #3c4043);
+        --border-soft: light-dark(#e8eaed, #2d2f31);
+        --text: light-dark(#1f1f1f, #e3e3e3);
+        --muted: light-dark(#5f6368, #9aa0a6);
+        --accent: light-dark(#1a73e8, #8ab4f8);
+        --accent-soft: light-dark(#e8f0fe, #1d2b44);
+        --accent-ink: light-dark(#174ea6, #d2e3fc);
+      }
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      height: 100%;
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      accent-color: var(--accent);
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* 3-pane AI Studio shell */
+    .studio {
+      display: grid;
+      grid-template-columns: 244px minmax(0, 1fr) 296px;
+      height: 100dvh;
+      overflow: hidden;
+    }
+
+    .studio.hide-left { grid-template-columns: 0 minmax(0, 1fr) 296px; }
+    .studio.hide-right { grid-template-columns: 244px minmax(0, 1fr) 0; }
+    .studio.hide-left.hide-right { grid-template-columns: 0 minmax(0, 1fr) 0; }
+
+    /* Left sidebar */
+    .sidebar {
+      background: var(--bg-subtle);
+      border-right: 1px solid var(--border-soft);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      min-width: 0;
+    }
+
+    .sidebar-head {
+      padding: 14px 14px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .studio-brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 0.96rem;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+    }
+
+    .spark {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      background: linear-gradient(135deg, #4285f4, #8b5cf6);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.78rem;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .new-chat-btn {
+      margin: 2px 12px 10px;
+      padding: 9px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    }
+
+    .new-chat-btn:hover { background: var(--surface-hover); }
+
+    .nav-group {
+      padding: 4px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .nav-label {
+      padding: 8px 10px 4px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 7px 11px;
+      border-radius: 999px;
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      font-size: 0.84rem;
+      cursor: pointer;
+      text-align: left;
+      width: 100%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-decoration: none;
+    }
+
+    .nav-item:hover { background: var(--surface-hover); text-decoration: none; }
+    .nav-item.active { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
+
+    .sidebar-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding-bottom: 12px;
+    }
+
+    .sidebar-foot {
+      padding: 10px 14px;
+      border-top: 1px solid var(--border-soft);
+      font-size: 0.76rem;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    /* Center workspace */
+    .main {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      height: 100%;
+      background: var(--bg);
+    }
+
+    .topbar {
+      height: 54px;
+      padding: 0 16px;
+      border-bottom: 1px solid var(--border-soft);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .topbar-left, .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .icon-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1rem;
+    }
+
+    .icon-btn:hover { background: var(--surface-2); color: var(--text); }
+
+    .chat-title {
+      font-size: 0.94rem;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 260px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      font-family: var(--mono);
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .pill.ready { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-ink); }
+    .pill.loading { background: var(--obs-bg); border-color: var(--obs-border); color: var(--obs-ink); }
+    .pill.err { background: var(--err-bg); border-color: var(--err-border); color: var(--err-ink); }
+    .pill.exec { background: var(--exec-bg); border-color: var(--exec-border); color: var(--exec-ink); }
+
+    .theme-group {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      overflow: hidden;
+      background: var(--surface-2);
+    }
+
+    .theme-group button {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      padding: 4px 8px;
+      font-size: 0.74rem;
+      cursor: pointer;
+    }
+
+    .theme-group button[aria-pressed="true"] {
+      background: var(--surface);
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    /* System / Tool Header Bar (AI Studio style) */
+    .sys-bar {
+      max-width: 820px;
+      width: calc(100% - 32px);
+      margin: 12px auto 0;
+      border: 1px solid var(--border-soft);
+      border-radius: 12px;
+      background: var(--bg-subtle);
+      padding: 7px 12px;
+      flex-shrink: 0;
+    }
+
+    .sys-bar summary {
+      cursor: pointer;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      user-select: none;
+    }
+
+    .sys-bar textarea {
+      width: 100%;
+      margin-top: 8px;
+      min-height: 46px;
+      resize: vertical;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      padding: 7px 9px;
+    }
+
+    /* Chat messages */
+    .thread {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 16px 24px;
+    }
+
+    .thread-inner {
+      max-width: 820px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    /* Empty state */
+    .welcome {
+      margin: auto;
+      max-width: 720px;
+      padding: 36px 8px 12px;
+      text-align: center;
+    }
+
+    .welcome h1 {
+      margin: 0;
+      font-size: 1.85rem;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      background: linear-gradient(90deg, var(--accent), #8b5cf6);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .welcome p {
+      margin: 10px auto 24px;
+      color: var(--muted);
+      font-size: 0.92rem;
+      max-width: 560px;
+      line-height: 1.55;
+    }
+
+    .starter-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      text-align: left;
+    }
+
+    @media (max-width: 640px) {
+      .starter-grid { grid-template-columns: 1fr; }
+    }
+
+    .starter-card {
+      border: 1px solid var(--border-soft);
+      background: var(--bg-subtle);
+      border-radius: 14px;
+      padding: 13px 14px;
+      cursor: pointer;
+      transition: border-color 0.12s ease, background 0.12s ease;
+    }
+
+    .starter-card:hover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .starter-card .st-title {
+      font-size: 0.84rem;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .starter-card .st-prompt {
+      font-family: var(--mono);
+      font-size: 0.77rem;
+      color: var(--muted);
+      word-break: break-word;
+    }
+
+    /* Message turns */
+    .turn {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+    }
+
+    .turn.user {
+      justify-content: flex-end;
+    }
+
+    .turn.user .bubble {
+      background: var(--user-bg);
+      border: 1px solid var(--border-soft);
+      border-radius: 18px 18px 4px 18px;
+      padding: 11px 15px;
+      max-width: 82%;
+      font-size: 0.93rem;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .avatar {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #4285f4, #8b5cf6);
+      color: #fff;
+      font-size: 0.74rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .model-body {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    /* Collapsible Logic Head / Execution Thoughts (AI Studio Thinking Accordion!) */
+    details.thought-box {
+      border: 1px solid var(--border-soft);
+      border-radius: 12px;
+      background: var(--bg-subtle);
+      overflow: hidden;
+    }
+
+    details.thought-box summary {
+      padding: 8px 12px;
+      cursor: pointer;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      user-select: none;
+    }
+
+    details.thought-box summary:hover { background: var(--surface-2); }
+
+    .thought-content {
+      padding: 10px 12px;
+      border-top: 1px solid var(--border-soft);
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      line-height: 1.8;
+      word-break: break-word;
+    }
+
+    .thought-meta {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--border-soft);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 0.74rem;
+      color: var(--muted);
+    }
+
+    .answer-text {
+      font-size: 0.96rem;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--text);
+    }
+
+    .answer-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-family: var(--mono);
+      font-size: 0.9rem;
+      font-weight: 700;
+      background: var(--ok-bg);
+      border: 1px solid var(--ok-border);
+      color: var(--ok-ink);
+    }
+
+    .answer-chip.err {
+      background: var(--err-bg);
+      border-color: var(--err-border);
+      color: var(--err-ink);
+    }
+
+    .turn-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.75rem;
+      color: var(--muted);
+      font-family: var(--mono);
+    }
+
+    .act-btn {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      padding: 3px 7px;
+      border-radius: 6px;
+      font-size: 0.74rem;
+      font-family: var(--sans);
+      cursor: pointer;
+    }
+
+    .act-btn:hover {
+      background: var(--surface-2);
+      color: var(--text);
+      text-decoration: none;
+    }
+
+    /* Token chips inside Logic Head drawer */
+    .tok { display: inline; white-space: pre-wrap; }
+    .tok.exec-bound {
+      display: inline-block; margin: 1px 2px; padding: 0 5px; border-radius: 4px;
+      background: var(--exec-bg); border: 1px solid var(--exec-border); color: var(--exec-ink); font-weight: 700;
+    }
+    .tok.op {
+      display: inline-block; margin: 1px 2px; padding: 0 5px; border-radius: 4px;
+      background: var(--op-bg); border: 1px solid var(--op-border); color: var(--op-ink);
+    }
+    .tok.call {
+      display: inline-block; margin: 1px 2px; padding: 0 5px; border-radius: 4px;
+      background: var(--call-bg); border: 1px solid var(--call-border); color: var(--call-ink); font-weight: 600;
+    }
+    .tok.imm {
+      font-weight: 700; color: var(--accent-ink); background: var(--accent-soft); padding: 0 3px; border-radius: 3px;
+    }
+    .tok.obs {
+      display: inline-block; margin: 1px 2px; padding: 0 5px; border-radius: 4px;
+      background: var(--obs-bg); border: 1px solid var(--obs-border); color: var(--obs-ink); font-weight: 700;
+    }
+    .tok.err {
+      display: inline-block; margin: 1px 2px; padding: 0 5px; border-radius: 4px;
+      background: var(--err-bg); border: 1px solid var(--err-border); color: var(--err-ink); font-weight: 700;
+    }
+    .tok.evicted {
+      opacity: 0.45;
+      text-decoration: line-through;
+      filter: saturate(0.45);
+    }
+
+    /* Bottom AI Studio Composer */
+    .composer-wrap {
+      padding: 10px 16px 16px;
+      background: var(--bg);
+      flex-shrink: 0;
+    }
+
+    .composer {
+      max-width: 820px;
+      margin: 0 auto;
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+      padding: 10px 12px 8px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .composer:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent-soft);
+    }
+
+    .composer textarea {
+      width: 100%;
+      border: 0;
+      outline: 0;
+      resize: none;
+      background: transparent;
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 0.94rem;
+      line-height: 1.45;
+      min-height: 28px;
+      max-height: 160px;
+    }
+
+    .composer-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .composer-hint {
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    .run-btn {
+      border: 0;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #ffffff;
+      padding: 7px 16px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .run-btn:hover:not(:disabled) { background: var(--accent-hover); }
+    .run-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .run-btn.stop { background: var(--err-ink); color: #fff; }
+
+    /* Right Run Settings rail */
+    .settings {
+      background: var(--bg-subtle);
+      border-left: 1px solid var(--border-soft);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      min-width: 0;
+    }
+
+    .settings-head {
+      height: 54px;
+      padding: 0 16px;
+      border-bottom: 1px solid var(--border-soft);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.86rem;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .settings-body {
+      padding: 14px 16px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .model-card {
+      border: 1px solid var(--border-soft);
+      border-radius: 12px;
+      background: var(--surface);
+      padding: 11px 12px;
+    }
+
+    .model-card .mc-name {
+      font-size: 0.88rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .model-card .mc-sub {
+      margin-top: 4px;
+      font-size: 0.76rem;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .ctx-meter {
+      margin-top: 10px;
+    }
+
+    .ctx-meter-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.74rem;
+      font-family: var(--mono);
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    .ctx-bar {
+      height: 6px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      overflow: hidden;
+    }
+
+    .ctx-bar-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: var(--accent);
+      transition: width 0.15s ease;
+    }
+
+    .sec-title {
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      margin-bottom: 10px;
+    }
+
+    .field-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.82rem;
+    }
+
+    .field-row output {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: var(--surface);
+      border: 1px solid var(--border-soft);
+    }
+
+    .field input[type="range"] { width: 100%; cursor: pointer; }
+
+    .toggle-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 0;
+      font-size: 0.82rem;
+      cursor: pointer;
+    }
+
+    .toggle-row input[type="checkbox"] { width: 16px; height: 16px; cursor: pointer; }
+
+    .tools-box textarea {
+      width: 100%;
+      min-height: 76px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      padding: 7px 8px;
+      resize: vertical;
+    }
+
+    .tool-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 6px;
+    }
+
+    .note {
+      font-size: 0.75rem;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    @media (max-width: 1040px) {
+      .studio { grid-template-columns: 0 minmax(0, 1fr) 280px; }
+      .studio.show-left { grid-template-columns: 240px minmax(0, 1fr) 0; }
+    }
+
+    @media (max-width: 760px) {
+      .studio { grid-template-columns: 0 minmax(0, 1fr) 0; }
+      .studio.show-left { grid-template-columns: 240px minmax(0, 1fr) 0; }
+      .studio.show-right { grid-template-columns: 0 minmax(0, 1fr) 280px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="studio" class="studio">
+    <!-- Left Rail -->
+    <aside class="sidebar" aria-label="Workspace navigation">
+      <div class="sidebar-head">
+        <div class="studio-brand">
+          <span class="spark" aria-hidden="true">ts</span>
+          <span>tiny-serve Studio</span>
+        </div>
+      </div>
+
+      <button id="btn-new-chat" type="button" class="new-chat-btn">＋ New chat</button>
+
+      <div class="sidebar-scroll">
+        <div class="nav-group">
+          <div class="nav-label">Workbench</div>
+          <a href="./chat.html" class="nav-item active" aria-current="page">💬 Chat</a>
+          <a href="./index.html" class="nav-item">⏭ Token Inspector</a>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-label">Try Examples</div>
+          <div id="sidebar-examples"></div>
+        </div>
+
+        <div class="nav-group" id="history-wrap" style="display:none;">
+          <div class="nav-label">Recent Chats</div>
+          <div id="sidebar-history"></div>
+        </div>
+      </div>
+
+      <div class="sidebar-foot">
+        <a href="https://github.com/msanvido/tinyserve" target="_blank" rel="noopener">GitHub</a>
+        <span>·</span>
+        <a href="https://github.com/msanvido/tinyserve/blob/main/REPORT.md" target="_blank" rel="noopener">Report</a>
+        <span>·</span>
+        <a href="https://github.com/msanvido/tinyserve/blob/main/RELATED.md" target="_blank" rel="noopener">Literature</a>
+      </div>
+    </aside>
+
+    <!-- Center Chat Area -->
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="btn-toggle-left" type="button" class="icon-btn" title="Toggle navigation sidebar" aria-label="Toggle navigation sidebar">☰</button>
+          <span id="chat-title" class="chat-title">Untitled chat</span>
+          <span id="status-pill" class="pill loading" role="status" aria-live="polite">Loading 1.88 MB fp16…</span>
+        </div>
+        <div class="topbar-right">
+          <div class="theme-group" role="group" aria-label="Color theme">
+            <button type="button" data-theme-btn="auto" aria-pressed="true">Auto</button>
+            <button type="button" data-theme-btn="light" aria-pressed="false">Light</button>
+            <button type="button" data-theme-btn="dark" aria-pressed="false">Dark</button>
+          </div>
+          <button id="btn-toggle-right" type="button" class="icon-btn" title="Toggle Run settings" aria-label="Toggle Run settings">⚙</button>
+        </div>
+      </header>
+
+      <details class="sys-bar" id="sys-bar">
+        <summary>
+          <span>Tool Declarations / Prompt Prefix <span style="font-weight:400;">(optional — prepended to each message)</span></span>
+          <span id="sys-badge" class="pill">off</span>
+        </summary>
+        <textarea id="sys-prefix" spellcheck="false" placeholder="Optional: e.g. <call:test>this function is called when a test value is requested</call>"></textarea>
+      </details>
+
+      <section id="thread" class="thread" aria-label="Chat conversation">
+        <div id="thread-inner" class="thread-inner"></div>
+      </section>
+
+      <div class="composer-wrap">
+        <div class="composer">
+          <textarea id="chat-input" rows="1" placeholder="Type a prompt… e.g. compute the root of 4, gcd: 89 55 =>, or Q: Maya buys 12 and 34 apples at 5 each. Total cost? A:" aria-label="Message input"></textarea>
+          <div class="composer-bar">
+            <span class="composer-hint">Enter to run · Shift+Enter for newline · 100% local in-browser fp16</span>
+            <button id="btn-run" type="button" class="run-btn" disabled>Run ↵</button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Right Settings Rail ("Run settings") -->
+    <aside class="settings" aria-label="Run settings">
+      <div class="settings-head">
+        <span>Run settings</span>
+        <span class="pill exec">Logic Head</span>
+      </div>
+
+      <div class="settings-body">
+        <div class="model-card">
+          <div class="mc-name">
+            <span>tiny-serve v4</span>
+            <span class="pill ready">987K</span>
+          </div>
+          <div class="mc-sub">
+            4-layer Llama + 28-opcode deterministic stack ALU. Runs locally on 1.88 MB IEEE-754 fp16 weights.
+          </div>
+          <div class="ctx-meter">
+            <div class="ctx-meter-row">
+              <span>Active context</span>
+              <span id="ctx-readout">0 / 256</span>
+            </div>
+            <div class="ctx-bar"><div id="ctx-bar-fill" class="ctx-bar-fill"></div></div>
+          </div>
+        </div>
+
+        <div>
+          <div class="sec-title">Sampling</div>
+          <label class="field">
+            <div class="field-row"><span>Temperature</span><output id="out-temp" for="rng-temp">0.00</output></div>
+            <input id="rng-temp" type="range" min="0" max="1.5" step="0.05" value="0">
+          </label>
+          <label class="field">
+            <div class="field-row"><span>Max output tokens</span><output id="out-max" for="rng-max">200</output></div>
+            <input id="rng-max" type="range" min="24" max="220" step="4" value="200">
+          </label>
+          <label class="field">
+            <div class="field-row"><span>Top-K</span><output id="out-topk" for="rng-topk">50</output></div>
+            <input id="rng-topk" type="range" min="1" max="100" step="1" value="50">
+          </label>
+          <label class="field">
+            <div class="field-row"><span>Stream delay</span><output id="out-delay" for="rng-delay">18ms</output></div>
+            <input id="rng-delay" type="range" min="0" max="100" step="2" value="18">
+          </label>
+        </div>
+
+        <div>
+          <div class="sec-title">Logic Head &amp; Compaction</div>
+          <label class="toggle-row" title="Enforce stack arity, immediate syntax, and branch depth statically with zero speculative tool calls">
+            <span>Static ISA grammar mask</span>
+            <input id="chk-constrained" type="checkbox" checked>
+          </label>
+          <label class="toggle-row" title="Evict transient <exec>...<end> opcodes on exit, keeping only injected =v; / =ERR:...; observations">
+            <span>Compact &lt;exec&gt; on &lt;end&gt;</span>
+            <input id="chk-compact" type="checkbox" checked>
+          </label>
+          <label class="toggle-row" title="Expand the collapsible Logic Head trace drawer automatically on each turn">
+            <span>Auto-expand Logic Head</span>
+            <input id="chk-expand" type="checkbox" checked>
+          </label>
+        </div>
+
+        <div class="tools-box">
+          <div class="sec-title">External Tools (&lt;call&gt;)</div>
+          <label class="field">
+            <div class="field-row">
+              <span><code>probe</code> secret</span>
+              <output id="out-secret" for="rng-secret">41</output>
+            </div>
+            <input id="rng-secret" type="range" min="0" max="63" step="1" value="41">
+          </label>
+          <textarea id="tools-input" spellcheck="false" aria-label="Dynamic external tools">test = 10
+magic = 23
+gizmo(x) = 3 * x + 2
+zork(x) = x * x - 1</textarea>
+          <div id="tool-badges" class="tool-badges"></div>
+        </div>
+
+        <p class="note">
+          Each turn runs fresh inside the 256-token window (with any Tool Declarations prefix prepended).
+          Click <strong>Step in Inspector</strong> on any reply to inspect its stack &amp; top-5 probabilities token-by-token.
+        </p>
+      </div>
+    </aside>
+  </div>
+
+  <script type="module">
+    import { TinyEngine, BASE, makeProbeOracle } from "./tinyserve.js";
+
+    // ------------------------------------------------------------------ Theme
+    const root = document.documentElement;
+    const themeBtns = document.querySelectorAll("[data-theme-btn]");
+    function setTheme(mode) {
+      if (mode === "auto") root.removeAttribute("data-theme");
+      else root.setAttribute("data-theme", mode);
+      themeBtns.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.themeBtn === mode)));
+    }
+    themeBtns.forEach((b) => b.addEventListener("click", () => setTheme(b.dataset.themeBtn)));
+
+    // ------------------------------------------------------------------ Safe arithmetic parser (no eval!)
+    function compileSafeExpr(exprSrc) {
+      const tokens = [];
+      let i = 0;
+      while (i < exprSrc.length) {
+        const ch = exprSrc[i];
+        if (/\s/.test(ch)) { i++; continue; }
+        if (/[0-9]/.test(ch)) {
+          let j = i;
+          while (j < exprSrc.length && /[0-9]/.test(exprSrc[j])) j++;
+          tokens.push({ t: "num", v: parseInt(exprSrc.slice(i, j), 10) });
+          i = j; continue;
+        }
+        if (ch === "x" || ch === "X") { tokens.push({ t: "x" }); i++; continue; }
+        if ("+-*/%()".includes(ch)) { tokens.push({ t: ch }); i++; continue; }
+        throw new Error(`unsupported char '${ch}'`);
+      }
+      let pos = 0;
+      const peek = () => tokens[pos];
+      const next = () => tokens[pos++];
+      function parseExpr() {
+        let left = parseTerm();
+        while (peek() && (peek().t === "+" || peek().t === "-")) {
+          const op = next().t;
+          const right = parseTerm();
+          const l = left, r = right;
+          left = op === "+" ? (x) => l(x) + r(x) : (x) => l(x) - r(x);
+        }
+        return left;
+      }
+      function parseTerm() {
+        let left = parseUnary();
+        while (peek() && (peek().t === "*" || peek().t === "/" || peek().t === "%")) {
+          const op = next().t;
+          const right = parseUnary();
+          const l = left, r = right;
+          if (op === "*") left = (x) => l(x) * r(x);
+          else if (op === "/") left = (x) => { const d = r(x); if (d === 0) throw new Error("div0"); return Math.trunc(l(x) / d); };
+          else left = (x) => { const d = r(x); if (d === 0) throw new Error("div0"); return l(x) % d; };
+        }
+        return left;
+      }
+      function parseUnary() {
+        if (peek() && peek().t === "-") { next(); const f = parseUnary(); return (x) => -f(x); }
+        if (peek() && peek().t === "+") { next(); return parseUnary(); }
+        if (peek() && peek().t === "(") {
+          next();
+          const f = parseExpr();
+          if (!peek() || peek().t !== ")") throw new Error("missing ')'");
+          next();
+          return f;
+        }
+        const tok = next();
+        if (!tok) throw new Error("unexpected end");
+        if (tok.t === "num") return () => tok.v;
+        if (tok.t === "x") return (x) => x;
+        throw new Error(`unexpected token '${tok.t}'`);
+      }
+      const fn = parseExpr();
+      if (pos !== tokens.length) throw new Error("trailing tokens");
+      return fn;
+    }
+
+    function parseToolsText(src, secret) {
+      const tools = { probe: makeProbeOracle(secret) };
+      const summary = [];
+      for (const rawLine of src.split("\n")) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith("#")) continue;
+        const m = line.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*(?:\(\s*x\s*\))?\s*=\s*(.+)$/);
+        if (!m) { summary.push({ label: `invalid: ${line}`, ok: false }); continue; }
+        const name = m[1], rhs = m[2].trim();
+        const hasArg = /\(\s*x\s*\)/.test(line.split("=")[0]);
+        try {
+          const exprFn = compileSafeExpr(rhs);
+          if (hasArg) {
+            tools[name] = (x) => exprFn(x);
+            summary.push({ label: `${name}(x)=${rhs}`, ok: true });
+          } else {
+            const val = exprFn(0);
+            tools[name] = val;
+            summary.push({ label: `${name}=${val}`, ok: true });
+          }
+        } catch (e) {
+          summary.push({ label: `${name}: ${e.message}`, ok: false });
+        }
+      }
+      return { tools, summary };
+    }
+
+    // ------------------------------------------------------------------ Examples
+    const EXAMPLES = [
+      {
+        title: "Word Problem",
+        tag: "Stack ALU",
+        prompt: "Q: Maya buys 12 and 34 apples at 5 each. Total cost? A:",
+      },
+      {
+        title: "Zero-Shot External Tool",
+        tag: "<call:gizmo>",
+        prompt: "<call:gizmo>computes gizmo on x</call> compute gizmo of 10 plus 5",
+      },
+      {
+        title: "9-Step Collatz Compaction",
+        tag: "-177 ISA tok",
+        prompt: "collatz: 13 =>",
+      },
+      {
+        title: "Division-by-Zero Fault",
+        tag: "=ERR:div0;",
+        prompt: "Q: Share 24 apples among 0 friends. How many each? A:",
+      },
+      {
+        title: "9-Step Fibonacci GCD",
+        tag: "Length OOD",
+        prompt: "gcd: 89 55 =>",
+      },
+      {
+        title: "Interactive Binary Search",
+        tag: "Secret 41",
+        prompt: "search: 0..63 =>",
+      },
+      {
+        title: "Quadratic No Real Roots",
+        tag: "=ERR:neg;",
+        prompt: "quad: 1 0 4 =>",
+      },
+      {
+        title: "Verbal OOD (twice × week)",
+        tag: "Zero-shot",
+        prompt: "Q: the quick fox jumped over twice per day, how many times did he jump in a week? A:",
+      },
+      {
+        title: "Two-Block Locals",
+        tag: "locals[0]",
+        prompt: "Q: Maya buys 12 books at 15 each and 8 pens at 4 each. Total cost? A:",
+      },
+      {
+        title: "Free Story Prose",
+        tag: "Pure TEXT",
+        prompt: "the quick fox jumped over",
+        maxNew: 36,
+      },
+    ];
+
+    // ------------------------------------------------------------------ DOM refs
+    const elStudio = document.getElementById("studio");
+    const elStatus = document.getElementById("status-pill");
+    const elTitle = document.getElementById("chat-title");
+    const elSidebarExamples = document.getElementById("sidebar-examples");
+    const elHistoryWrap = document.getElementById("history-wrap");
+    const elSidebarHistory = document.getElementById("sidebar-history");
+    const elThread = document.getElementById("thread");
+    const elThreadInner = document.getElementById("thread-inner");
+    const elInput = document.getElementById("chat-input");
+    const elSysPrefix = document.getElementById("sys-prefix");
+    const elSysBadge = document.getElementById("sys-badge");
+    const btnRun = document.getElementById("btn-run");
+    const btnNewChat = document.getElementById("btn-new-chat");
+    const btnToggleLeft = document.getElementById("btn-toggle-left");
+    const btnToggleRight = document.getElementById("btn-toggle-right");
+
+    const rngTemp = document.getElementById("rng-temp");
+    const outTemp = document.getElementById("out-temp");
+    const rngMax = document.getElementById("rng-max");
+    const outMax = document.getElementById("out-max");
+    const rngTopK = document.getElementById("rng-topk");
+    const outTopK = document.getElementById("out-topk");
+    const rngDelay = document.getElementById("rng-delay");
+    const outDelay = document.getElementById("out-delay");
+    const chkConstrained = document.getElementById("chk-constrained");
+    const chkCompact = document.getElementById("chk-compact");
+    const chkExpand = document.getElementById("chk-expand");
+    const rngSecret = document.getElementById("rng-secret");
+    const outSecret = document.getElementById("out-secret");
+    const elToolsInput = document.getElementById("tools-input");
+    const elToolBadges = document.getElementById("tool-badges");
+    const elCtxReadout = document.getElementById("ctx-readout");
+    const elCtxBarFill = document.getElementById("ctx-bar-fill");
+
+    let engine = null;
+    let activeRun = 0;
+    let isRunning = false;
+    let sessions = []; // [{ id, title, turns: [...] }]
+    let currentSession = null;
+
+    // ------------------------------------------------------------------ Layout toggles
+    btnToggleLeft.addEventListener("click", () => {
+      if (window.innerWidth <= 1040) {
+        elStudio.classList.toggle("show-left");
+        elStudio.classList.remove("show-right");
+      } else {
+        elStudio.classList.toggle("hide-left");
+      }
+    });
+
+    btnToggleRight.addEventListener("click", () => {
+      if (window.innerWidth <= 760) {
+        elStudio.classList.toggle("show-right");
+        elStudio.classList.remove("show-left");
+      } else {
+        elStudio.classList.toggle("hide-right");
+      }
+    });
+
+    // ------------------------------------------------------------------ Helpers
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    function escapeHtml(s) {
+      return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function autoResizeInput() {
+      elInput.style.height = "auto";
+      elInput.style.height = Math.min(160, Math.max(28, elInput.scrollHeight)) + "px";
+    }
+
+    function updateSysBadge() {
+      const has = elSysPrefix.value.trim().length > 0;
+      elSysBadge.textContent = has ? "active" : "off";
+      elSysBadge.className = "pill " + (has ? "exec" : "");
+    }
+
+    function refreshTools() {
+      const secret = parseInt(rngSecret.value, 10);
+      outSecret.textContent = String(secret);
+      const { summary } = parseToolsText(elToolsInput.value, secret);
+      elToolBadges.innerHTML = "";
+      for (const s of summary) {
+        const b = document.createElement("span");
+        b.className = "pill " + (s.ok ? "ready" : "err");
+        b.textContent = s.label;
+        elToolBadges.appendChild(b);
+      }
+    }
+
+    function updateContextMeter(pos, evicted = 0) {
+      const pct = Math.min(100, (pos / 256) * 100);
+      elCtxReadout.textContent = evicted > 0 ? `${pos} / 256 (-${evicted} ISA)` : `${pos} / 256`;
+      elCtxBarFill.style.width = `${pct}%`;
+    }
+
+    function tokenClass(ev) {
+      if (ev.type === "observation") return ev.isErr ? "tok err" : "tok obs";
+      if (ev.piece === "<exec>" || ev.piece === "<end>") return "tok exec-bound";
+      if (ev.piece.startsWith("<call")) return "tok call";
+      if (ev.id >= BASE) return "tok op";
+      if (ev.wasExec) return "tok imm";
+      return "tok";
+    }
+
+    // ------------------------------------------------------------------ Sessions & Welcome UI
+    function renderHistory() {
+      if (sessions.length <= 1 && (!currentSession || currentSession.turns.length === 0)) {
+        elHistoryWrap.style.display = "none";
+        return;
+      }
+      elHistoryWrap.style.display = "block";
+      elSidebarHistory.innerHTML = "";
+      for (const s of sessions) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "nav-item" + (currentSession && s.id === currentSession.id ? " active" : "");
+        btn.textContent = `💬 ${s.title}`;
+        btn.addEventListener("click", () => {
+          if (isRunning) stopGeneration();
+          currentSession = s;
+          renderSession();
+        });
+        elSidebarHistory.appendChild(btn);
+      }
+    }
+
+    function renderWelcome() {
+      elThreadInner.innerHTML = "";
+      const box = document.createElement("div");
+      box.className = "welcome";
+      box.innerHTML = `
+        <h1>tiny-serve Studio</h1>
+        <p>
+          Chat directly with a <strong>987,776-parameter</strong> transformer paired with a deterministic
+          <strong>28-opcode Logic Head</strong> running 100% locally in your browser.
+          Expand the Logic Head drawer on any reply to inspect its inline execution and context compaction.
+        </p>
+        <div class="starter-grid"></div>
+      `;
+      const grid = box.querySelector(".starter-grid");
+      for (const ex of EXAMPLES.slice(0, 4)) {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = "starter-card";
+        card.innerHTML = `
+          <div class="st-title">
+            <span>${escapeHtml(ex.title)}</span>
+            <span class="pill exec">${escapeHtml(ex.tag)}</span>
+          </div>
+          <div class="st-prompt">${escapeHtml(ex.prompt)}</div>
+        `;
+        card.addEventListener("click", () => sendMessage(ex.prompt, ex.maxNew));
+        grid.appendChild(card);
+      }
+      elThreadInner.appendChild(box);
+    }
+
+    function startNewChat() {
+      if (isRunning) stopGeneration();
+      currentSession = { id: Date.now(), title: "Untitled chat", turns: [] };
+      sessions.unshift(currentSession);
+      if (sessions.length > 12) sessions.pop();
+      elTitle.textContent = currentSession.title;
+      updateContextMeter(0, 0);
+      renderWelcome();
+      renderHistory();
+      elInput.focus();
+    }
+
+    function buildTurnDOM(turn) {
+      // User bubble
+      const uRow = document.createElement("div");
+      uRow.className = "turn user";
+      const uBub = document.createElement("div");
+      uBub.className = "bubble";
+      uBub.textContent = turn.userText;
+      uRow.appendChild(uBub);
+      elThreadInner.appendChild(uRow);
+
+      // Model turn
+      const mRow = document.createElement("div");
+      mRow.className = "turn model";
+      const av = document.createElement("div");
+      av.className = "avatar";
+      av.textContent = "ts";
+      const body = document.createElement("div");
+      body.className = "model-body";
+
+      // Collapsible Logic Head execution accordion (hidden if pure TEXT with 0 <exec>)
+      const thought = document.createElement("details");
+      thought.className = "thought-box";
+      thought.open = chkExpand.checked;
+      thought.style.display = "none";
+      thought.innerHTML = `
+        <summary>
+          <span class="thought-label">⚡ Logic Head · running…</span>
+          <span class="thought-badge pill exec">EXEC</span>
+        </summary>
+        <div class="thought-content">
+          <div class="thought-tokens"></div>
+          <div class="thought-meta"></div>
+        </div>
+      `;
+
+      const answer = document.createElement("div");
+      answer.className = "answer-text";
+
+      const actions = document.createElement("div");
+      actions.className = "turn-actions";
+
+      body.appendChild(thought);
+      body.appendChild(answer);
+      body.appendChild(actions);
+      mRow.appendChild(av);
+      mRow.appendChild(body);
+      elThreadInner.appendChild(mRow);
+
+      return {
+        thought,
+        thoughtLabel: thought.querySelector(".thought-label"),
+        thoughtBadge: thought.querySelector(".thought-badge"),
+        thoughtTokens: thought.querySelector(".thought-tokens"),
+        thoughtMeta: thought.querySelector(".thought-meta"),
+        answer,
+        actions,
+      };
+    }
+
+    function populateCompletedTurn(dom, turn) {
+      if (turn.events && turn.events.length) {
+        let sawExec = false;
+        for (const ev of turn.events) {
+          if (ev.type === "compact") {
+            markDrawerEvicted(dom.thoughtTokens);
+            continue;
+          }
+          if (ev.wasExec || ev.inExec || ev.type === "observation" || ev.piece === "<exec>" || ev.piece === "<end>") {
+            sawExec = true;
+            const sp = document.createElement("span");
+            sp.className = tokenClass(ev);
+            sp.textContent = ev.type === "observation" ? ev.text : ev.piece;
+            dom.thoughtTokens.appendChild(sp);
+          }
+        }
+        if (sawExec) {
+          dom.thought.style.display = "block";
+          finalizeThoughtHeader(dom, turn.result);
+        }
+      }
+      renderFinalAnswer(dom.answer, turn.proseText, turn.result);
+      renderTurnActions(dom.actions, turn);
+    }
+
+    function renderSession() {
+      elTitle.textContent = currentSession.title;
+      renderHistory();
+      if (!currentSession.turns.length) {
+        renderWelcome();
+        updateContextMeter(0, 0);
+        return;
+      }
+      elThreadInner.innerHTML = "";
+      for (const turn of currentSession.turns) {
+        const dom = buildTurnDOM(turn);
+        populateCompletedTurn(dom, turn);
+      }
+      const last = currentSession.turns[currentSession.turns.length - 1];
+      if (last && last.result) updateContextMeter(last.result.contextPos, last.result.compactedTokens);
+      elThread.scrollTop = elThread.scrollHeight;
+    }
+
+    function markDrawerEvicted(container) {
+      const spans = Array.from(container.querySelectorAll(".tok"));
+      let startIdx = -1;
+      for (let i = spans.length - 1; i >= 0; i--) {
+        if (spans[i].textContent === "<exec>" && !spans[i].classList.contains("evicted")) {
+          startIdx = i;
+          break;
+        }
+      }
+      if (startIdx < 0) return;
+      for (let i = startIdx; i < spans.length; i++) {
+        const sp = spans[i];
+        if (!sp.classList.contains("obs") && !sp.classList.contains("err")) {
+          sp.classList.add("evicted");
+        }
+      }
+    }
+
+    function finalizeThoughtHeader(dom, res) {
+      if (!res) return;
+      const evStr = res.compactedTokens > 0 ? ` · evicted ${res.compactedTokens} ISA tok` : "";
+      dom.thoughtLabel.textContent = `⚡ Logic Head · ${res.blocks} <exec> block${res.blocks === 1 ? "" : "s"}${evStr}`;
+      if (res.faults.length) {
+        dom.thoughtBadge.textContent = `ERR:${res.faults.join(",")}`;
+        dom.thoughtBadge.className = "thought-badge pill err";
+      } else {
+        dom.thoughtBadge.textContent = res.output.length ? `out ${JSON.stringify(res.output)}` : "done";
+        dom.thoughtBadge.className = "thought-badge pill ready";
+      }
+      const parts = [];
+      if (res.trace.length) parts.push(`<span><strong>Trace:</strong> ${escapeHtml(res.trace.join(" · "))}</span>`);
+      parts.push(`<span><strong>Active context:</strong> ${res.contextPos} pos</span>`);
+      dom.thoughtMeta.innerHTML = parts.join("");
+    }
+
+    function renderFinalAnswer(elAnswer, proseText, res) {
+      let cleanProse = proseText.replace(/\s{2,}/g, " ").trim();
+      if (res && res.blocks > 0 && /^Compute\b\s*/.test(cleanProse)) {
+        cleanProse = cleanProse.replace(/^Compute\b\s*/, "").trim();
+      }
+      if (cleanProse) {
+        elAnswer.textContent = cleanProse;
+        return;
+      }
+      if (!res) return;
+      if (res.faults.length) {
+        elAnswer.innerHTML = `<span class="answer-chip err">Runtime fault: =ERR:${escapeHtml(res.faults.join(", "))};</span>`;
+      } else if (res.output.length) {
+        const display = res.output.length === 1 ? String(res.output[0]) : JSON.stringify(res.output);
+        elAnswer.innerHTML = `<span class="answer-chip">= ${escapeHtml(display)}</span>`;
+      } else if (res.error) {
+        elAnswer.innerHTML = `<span class="answer-chip err">Error: ${escapeHtml(res.error)}</span>`;
+      } else {
+        elAnswer.textContent = "(no output)";
+      }
+    }
+
+    function renderTurnActions(elActions, turn) {
+      const res = turn.result;
+      if (!res) return;
+      const tokPerSec = turn.computeMs > 0 ? Math.round((res.positions / turn.computeMs) * 1000) : 0;
+      elActions.innerHTML = "";
+
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "act-btn";
+      copyBtn.textContent = "Copy";
+      copyBtn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(turn.proseText.trim() || res.fullText);
+          copyBtn.textContent = "Copied";
+          setTimeout(() => { copyBtn.textContent = "Copy"; }, 1000);
+        } catch {}
+      });
+
+      const rerunBtn = document.createElement("button");
+      rerunBtn.type = "button";
+      rerunBtn.className = "act-btn";
+      rerunBtn.textContent = "Re-run";
+      rerunBtn.addEventListener("click", () => sendMessage(turn.userText));
+
+      const inspectLink = document.createElement("a");
+      inspectLink.className = "act-btn";
+      inspectLink.href = `./index.html?prompt=${encodeURIComponent(turn.fullPrompt)}`;
+      inspectLink.textContent = "⏭ Step in Inspector";
+
+      const meta = document.createElement("span");
+      meta.textContent = `${turn.computeMs.toFixed(0)}ms · ${tokPerSec} tok/s · ctx ${res.contextPos}/256`;
+
+      elActions.appendChild(copyBtn);
+      elActions.appendChild(rerunBtn);
+      elActions.appendChild(inspectLink);
+      elActions.appendChild(meta);
+    }
+
+    // ------------------------------------------------------------------ Run inference
+    function setRunningUI(running) {
+      isRunning = running;
+      if (running) {
+        btnRun.textContent = "■ Stop";
+        btnRun.classList.add("stop");
+        btnRun.disabled = false;
+      } else {
+        btnRun.textContent = "Run ↵";
+        btnRun.classList.remove("stop");
+        btnRun.disabled = !engine;
+      }
+    }
+
+    function stopGeneration() {
+      activeRun++;
+      setRunningUI(false);
+    }
+
+    async function sendMessage(rawText, overrideMaxNew = null) {
+      if (!engine) return;
+      const userText = rawText.trim();
+      if (!userText) return;
+
+      if (isRunning) stopGeneration();
+      const myRun = ++activeRun;
+      setRunningUI(true);
+
+      if (!currentSession) startNewChat();
+      if (currentSession.turns.length === 0) {
+        elThreadInner.innerHTML = "";
+        currentSession.title = userText.length > 36 ? userText.slice(0, 36) + "…" : userText;
+        elTitle.textContent = currentSession.title;
+        renderHistory();
+      }
+
+      const prefix = elSysPrefix.value.trim();
+      const fullPrompt = prefix ? `${prefix} ${userText}` : userText;
+      const constrained = chkConstrained.checked;
+      const compactExec = chkCompact.checked;
+      const temp = parseFloat(rngTemp.value);
+      const topK = parseInt(rngTopK.value, 10);
+      const maxNew = overrideMaxNew || parseInt(rngMax.value, 10);
+      const delayMs = parseInt(rngDelay.value, 10);
+      const secret = parseInt(rngSecret.value, 10);
+      const { tools } = parseToolsText(elToolsInput.value, secret);
+
+      const turn = { userText, fullPrompt, proseText: "", events: [], result: null, computeMs: 0 };
+      currentSession.turns.push(turn);
+      const dom = buildTurnDOM(turn);
+      elThread.scrollTop = elThread.scrollHeight;
+
+      const gen = engine.stream(fullPrompt, { maxNew, constrained, compactExec, temp, topK, tools });
+      let sawExec = false;
+
+      while (true) {
+        if (myRun !== activeRun) break;
+        const s0 = performance.now();
+        const { value: ev, done } = gen.next();
+        turn.computeMs += performance.now() - s0;
+        if (done) break;
+
+        if (ev.type === "done") {
+          turn.result = ev.result;
+          break;
+        }
+
+        turn.events.push(ev);
+
+        if (ev.type === "compact") {
+          markDrawerEvicted(dom.thoughtTokens);
+          updateContextMeter(ev.contextPos, ev.evicted);
+          continue;
+        }
+
+        if (ev.piece === "<|endoftext|>") continue;
+
+        const isLogicEvent = ev.type === "observation" || ev.wasExec || ev.inExec || ev.piece === "<exec>" || ev.piece === "<end>";
+        if (isLogicEvent) {
+          if (!sawExec) {
+            sawExec = true;
+            dom.thought.style.display = "block";
+          }
+          const sp = document.createElement("span");
+          sp.className = tokenClass(ev);
+          sp.textContent = ev.type === "observation" ? ev.text : ev.piece;
+          dom.thoughtTokens.appendChild(sp);
+        } else {
+          turn.proseText += ev.piece;
+          let preview = turn.proseText.replace(/\s{2,}/g, " ").trim();
+          if (sawExec) preview = preview.replace(/^Compute\b\s*/, "").trim();
+          dom.answer.textContent = preview;
+        }
+
+        elThread.scrollTop = elThread.scrollHeight;
+        if (delayMs > 0) await sleep(delayMs);
+      }
+
+      if (myRun === activeRun) {
+        if (sawExec) finalizeThoughtHeader(dom, turn.result);
+        renderFinalAnswer(dom.answer, turn.proseText, turn.result);
+        renderTurnActions(dom.actions, turn);
+        if (turn.result) updateContextMeter(turn.result.contextPos, turn.result.compactedTokens);
+        elThread.scrollTop = elThread.scrollHeight;
+        setRunningUI(false);
+      }
+    }
+
+    // ------------------------------------------------------------------ Populate sidebar examples & listeners
+    for (const ex of EXAMPLES) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "nav-item";
+      btn.textContent = ex.title;
+      btn.title = ex.prompt;
+      btn.addEventListener("click", () => {
+        if (window.innerWidth <= 1040) elStudio.classList.remove("show-left");
+        sendMessage(ex.prompt, ex.maxNew);
+      });
+      elSidebarExamples.appendChild(btn);
+    }
+
+    btnNewChat.addEventListener("click", startNewChat);
+    btnRun.addEventListener("click", () => {
+      if (isRunning) { stopGeneration(); return; }
+      const text = elInput.value;
+      elInput.value = "";
+      autoResizeInput();
+      sendMessage(text);
+    });
+
+    elInput.addEventListener("input", autoResizeInput);
+    elInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        if (!isRunning && engine && elInput.value.trim()) {
+          const text = elInput.value;
+          elInput.value = "";
+          autoResizeInput();
+          sendMessage(text);
+        }
+      }
+    });
+
+    rngTemp.addEventListener("input", () => { outTemp.textContent = Number(rngTemp.value).toFixed(2); });
+    rngMax.addEventListener("input", () => { outMax.textContent = rngMax.value; });
+    rngTopK.addEventListener("input", () => { outTopK.textContent = rngTopK.value; });
+    rngDelay.addEventListener("input", () => { outDelay.textContent = `${rngDelay.value}ms`; });
+    rngSecret.addEventListener("input", refreshTools);
+    elToolsInput.addEventListener("input", refreshTools);
+    elSysPrefix.addEventListener("input", updateSysBadge);
+
+    refreshTools();
+    updateSysBadge();
+    startNewChat();
+
+    // ------------------------------------------------------------------ Boot model
+    (async () => {
+      try {
+        const t0 = performance.now();
+        engine = await TinyEngine.load(".");
+        const dt = (performance.now() - t0).toFixed(0);
+        elStatus.textContent = `Ready · ${dt}ms`;
+        elStatus.className = "pill ready";
+        chkCompact.checked = engine.compactExec;
+        btnRun.disabled = false;
+      } catch (err) {
+        elStatus.textContent = `Load failed`;
+        elStatus.className = "pill err";
+        elThreadInner.innerHTML = `<div class="welcome"><p style="color:var(--err-ink);">Could not load fp16 model weights (${escapeHtml(err.message)}). Serve <code>docs/</code> over HTTP (e.g. <code>python3 -m http.server -d docs 8080</code>).</p></div>`;
+      }
+    })();
+  </script>
+</body>
+</html>
