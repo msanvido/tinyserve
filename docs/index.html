@@ -1268,10 +1268,17 @@ zork(x) = x * x - 1</textarea>
           rngMax.value = "200";
           outMax.textContent = "200";
         }
-        if (engine) {
-          session = null;
-          runInference(true);
-        }
+        runId++;
+        session = null;
+        btnStop.disabled = true;
+        updateStreamButtonLabel();
+        elStreamBox.innerHTML = `<span class="tok-prompt">${escapeHtml(p.prompt)}</span>`;
+        elModePill.textContent = "IDLE";
+        elModePill.className = "pill";
+        elStStatus.textContent = "ready — click Stream, Step, or Instant";
+        renderStack([]);
+        renderLocals(new Array(8).fill(0));
+        renderTrace([]);
       });
       elPresets.appendChild(btn);
     });
@@ -1555,8 +1562,8 @@ zork(x) = x * x - 1</textarea>
           elPrompt.value = urlPrompt;
           elPresets.querySelectorAll(".chip").forEach((c) => c.classList.remove("active"));
         }
-        // Run the default flagship prompt immediately so visitors see live neural inference right away!
-        runInference(true);
+        elStreamBox.innerHTML = `<span class="tok-prompt">${escapeHtml(elPrompt.value)}</span>`;
+        elStStatus.textContent = "ready — click Stream, Step, or Instant";
       } catch (err) {
         elStatus.textContent = `Load failed: ${err.message}`;
         elStatus.className = "pill err";
