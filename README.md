@@ -141,13 +141,25 @@ tests/test_quick.py
 MODEL_CARD.md
 ```
 
-## Limitations / next steps
+## Scope of this proof of concept
 
-* toy task distribution (small ints, 11 templates); no learned error recovery when a *semantic*
-  result is wrong (feedback is the printed observation; there is no retry loop)
-* ISA: no loops (only `<if>/<else>`), integers only, non-negative immediates, 8 locals
-* engine: batch = 1, one contiguous KV cache (no paging / continuous batching), plain PyTorch CPU,
-  no KV-cached block verification (the research MPC controllers lived outside this repo)
-* weights are fp32; no HF-format export, no quantization yet
+**In scope (the point):** action tokens interpreted by the engine at generation time, constrained
+decoding from the ISA validator, observation feedback into the context, tool registry, controller
+hook, a tiny model trained for it.
+
+**Deliberately out of scope (not needed for the PoC):**
+
+* KV caching optimizations, batching / paged attention / continuous batching, quantization, GPU
+  kernels — the engine is batch = 1 on CPU. (A KV cache *is* used and correct — see bench — it is
+  just not optimised further.)
+* **HF export** (HuggingFace `transformers` format: `config.json` + `model.safetensors` +
+  tokenizer files, loadable by `AutoModelForCausalLM.from_pretrained`, vLLM, llama.cpp). It would
+  export the weights only — a standard server does not know the action-token runtime (the
+  interpreter), which is where the semantics live. Easy to add later; not needed here.
+* **Loops in the ISA** — iteration is the autoregressive / outer loop: the harness can run another
+  program or re-prompt with the interpreter state (observations, scratchpad) in the context,
+  instead of `<loop>/<br>` opcodes. Inside one program only `<if>/<else>` is needed.
+* semantic self-correction retry (feedback is the printed observation; there is no "got X want Y"
+  retry loop); ISA has integers only, non-negative immediates, 8 locals; 11 task templates.
 
 MIT license.
