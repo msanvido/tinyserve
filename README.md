@@ -134,6 +134,10 @@ output      : []   faults=[]   error=None
 **13/16 (81.2%) → 1/16 (6.2%)**; training from scratch instead of `base.pt` drops it to **5/16
 (31.2%)** with 6.7× higher policy loss.
 
+![SFT training curves](assets/sft_loss.svg)
+
+![Observation-masked GRPO RL curves](assets/grpo_rl.svg)
+
 ## Interactive Visual Demos
 
 * `demos/lab.html` — 4 interactive tabs: ① Compositional Expression Compiler (`837 * 946 = 791,802`
@@ -153,9 +157,11 @@ tinyserve/
   controllers.py  Greedy, Sampling (top-k/top-p/rep-penalty), GoalGreedy, MustPrintGuard
   tasks.py        8 compositional/interactive/prose task families + OOD splits + loss masks
   cli.py          One-shot CLI (supports --secret, --sample, --unconstrained, --device)
-weights/          fc.pt (v3, vocab 1047), base.pt (TinyStories, vocab 1024), tokenizer.json
+weights/          fc.pt (v4, vocab 1052), base.pt (TinyStories, vocab 1024), tokenizer.json, *_log.json
 train.py          Loss-masked example-aligned SFT + base.pt prose replay (+ ablations)
 rl.py             Observation-masked GRPO RL post-training (verifiable interpreter reward + SFT anchor)
+plot_curves.py    Zero-dependency SVG chart generator -> assets/{sft_loss,ablation,grpo_rl}.svg
+assets/           Training loss, ablation, and GRPO RL SVG charts
 demo.py           Live token-by-token CLI showcase
 bench.py          ID + OOD + binary search + real Iris + prose retention benchmark
 tests/test_quick.py

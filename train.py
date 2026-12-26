@@ -20,6 +20,7 @@ Key training principles (v3):
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import random
 import time
@@ -153,6 +154,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="weights/base.pt")
     ap.add_argument("--out", default="weights/fc.pt")
+    ap.add_argument("--log", default="weights/train_log.json", help="JSON metrics log path")
     ap.add_argument("--steps", type=int, default=4000)
     ap.add_argument("--batch", type=int, default=32)
     ap.add_argument("--lr", type=float, default=2.0e-3)
@@ -210,6 +212,10 @@ def main():
     t0 = time.time()
     best = float("inf")
     seen_tokens = 0
+    history = {"train": [], "val": [], "meta": {"steps": a.steps, "batch": a.batch, "lr": a.lr,
+                                                 "n_train": a.n_train, "n_prose": a.n_prose,
+                                                 "init": "scratch" if a.scratch else "base.pt",
+                                                 "loss_mask": "policy_only" if mask_obs else "full_stream"}}
     model.train()
     for step in range(a.steps):
         if step < warmup:
@@ -231,10 +237,13 @@ def main():
 
         if step % 250 == 0 or step == a.steps - 1:
             tps = seen_tokens / max(1e-9, time.time() - t0)
+            history["train"].append({"step": step, "lr": round(lr, 7), "train_loss": round(float(loss.item()), 4)})
             print(f"step {step:5d}  lr {lr:.2e}  train_loss {loss.item():.4f}  ({tps:,.0f} tok/s)", flush=True)
         if (step + 1) % 500 == 0 or step == a.steps - 1:
             vl = eval_loss(va_compute)
             pl = eval_loss(va_prose, n_max=256) if va_prose else float("nan")
+            history["val"].append({"step": step + 1, "policy_loss": round(vl, 4),
+                                   "prose_loss": None if math.isnan(pl) else round(pl, 4)})
             print(f"   val policy_loss {vl:.4f}  |  val prose_loss {pl:.4f}", flush=True)
             if vl < best:
                 best = vl
@@ -251,6 +260,10 @@ def main():
                     "n_prose": a.n_prose,
                 }, a.out)
                 print(f"   saved {a.out}", flush=True)
+    if a.log:
+        with open(a.log, "w") as f:
+            json.dump(history, f, indent=2)
+        print(f"saved metrics log to {a.log}")
     print(f"done in {time.time() - t0:.1f}s, best val policy_loss {best:.4f}")
 
 

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import json
 import random
 import time
 
@@ -105,6 +106,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--weights", default="weights", help="directory with fc.pt & tokenizer.json")
     ap.add_argument("--out", default="weights/fc_rl.pt", help="output checkpoint path")
+    ap.add_argument("--log", default="weights/rl_log.json", help="JSON RL metrics log path")
     ap.add_argument("--save-to-fc", action="store_true", help="also save to weights/fc.pt")
     ap.add_argument("--steps", type=int, default=50, help="GRPO outer steps")
     ap.add_argument("--prompts-per-step", type=int, default=4)
@@ -138,6 +140,11 @@ def main():
     ok0, n_eval, len0, per0 = evaluate_rl(eng, eval_set)
     print(f"GRPO start | SFT baseline on 80 unseen fn(a+b) op c tasks: {ok0}/{n_eval} ({100*ok0/n_eval:.1f}%) "
           f"mean_toks={len0:.1f}  " + " ".join(f"{k}={v[0]}/{v[1]}" for k, v in sorted(per0.items())))
+    rl_hist = {
+        "meta": {"steps": a.steps, "group": a.group, "beta_kl": a.beta_kl, "sft_anchor": a.sft_anchor},
+        "eval": [{"step": 0, "acc": round(100 * ok0 / n_eval, 2), "ok": ok0, "total": n_eval,
+                  "kl": 0.0, "per": {k: v[0] / v[1] for k, v in sorted(per0.items())}}],
+    }
 
     t0 = time.time()
     best_ok = ok0
@@ -213,6 +220,8 @@ def main():
 
         if (step + 1) % 10 == 0 or step == a.steps - 1:
             ok, n_e, mlen, per = evaluate_rl(eng, eval_set)
+            rl_hist["eval"].append({"step": step + 1, "acc": round(100 * ok / n_e, 2), "ok": ok, "total": n_e,
+                                    "kl": round(last_kl, 4), "per": {k: v[0] / v[1] for k, v in sorted(per.items())}})
             print(f"step {step+1:3d}/{a.steps}  rollout={step_hits:2d}/{step_total}  loss={last_loss:+.4f}  kl={last_kl:.4f}  "
                   f"eval={ok}/{n_e} ({100*ok/n_e:5.1f}%)  toks={mlen:.1f}  "
                   + " ".join(f"{k}={v[0]}/{v[1]}" for k, v in sorted(per.items())), flush=True)
@@ -231,6 +240,10 @@ def main():
                 if a.save_to_fc:
                     torch.save(payload, f"{a.weights}/fc.pt")
 
+    if a.log:
+        with open(a.log, "w") as f:
+            json.dump(rl_hist, f, indent=2)
+        print(f"saved RL metrics log to {a.log}")
     print(f"done in {time.time() - t0:.1f}s | SFT {ok0}/{n_eval} ({100*ok0/n_eval:.1f}%) -> "
           f"GRPO best {best_ok}/{n_eval} ({100*best_ok/n_eval:.1f}%) | saved {a.out}")
 

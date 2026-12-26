@@ -155,11 +155,15 @@ emitted as first-class observations (`=ERR:div0;`) so the model can respond hone
 * **Runtime**: `590.9s` on Apple M1 Pro CPU (~21,800 tok/s); final **val policy loss `0.0006`**,
   **val prose loss `1.7922`**.
 
+![SFT training curves](assets/sft_loss.svg)
+
 ### 4.3 Reproducibility
 
 ```bash
 pip install -r requirements.txt
-python train.py                                      # reproduces weights/fc.pt with exact defaults
+python train.py                                      # reproduces weights/fc.pt + weights/train_log.json
+python rl.py                                         # optional: ~38s CPU GRPO post-training + weights/rl_log.json
+python plot_curves.py                                # regenerates assets/{sft_loss,ablation,grpo_rl}.svg
 python tests/test_quick.py                           # 14 invariant & capability checks
 python bench.py                                      # ID + OOD + binary search + Iris + speed
 python rl.py                                         # optional: ~38s CPU GRPO post-training (7/80 -> 80/80)
@@ -199,6 +203,8 @@ Per-family (greedy): `expr 20/20`, `div_err 20/20`, `sort2 20/20`, `clamp 20/20`
 
 ### 5.3 Controlled Ablation Study (600 steps, ~65s CPU each)
 
+![Controlled 3-way ablation](assets/ablation.svg)
+
 | setting | val policy loss | In-Dist (80) | Word (10) | OOD Expr (30) | **OOD Search (16 held-out)** |
 |---|---:|---:|---:|---:|---:|
 | **`base.pt` + policy loss mask (v3)** | **0.0022** | **78/80 (97.5%)** | **10/10** | **27/30** | **13/16 (81.2%)** |
@@ -214,6 +220,8 @@ Two crisp findings:
    basic induction/copying circuits and English token embeddings.
 
 ### 5.4 Observation-Masked GRPO Post-Training (`python rl.py`, ~38s CPU)
+
+![Observation-masked GRPO RL curves](assets/grpo_rl.svg)
 
 To demonstrate verifiable execution-reward RL with **zero teacher programs**, `rl.py` runs 50
 steps of **observation-masked GRPO** (`group=8`, `beta_kl=0.08`, PPO-ptx SFT anchor `0.6`) on

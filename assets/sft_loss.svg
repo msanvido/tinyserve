@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 350" width="900" height="350" style="font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;background:#ffffff;border-radius:10px">
+<rect width="900" height="350" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="24" y="28" font-size="15.5" font-weight="700" fill="#0f172a">tiny-serve v4 SFT Training Curves (987K params · 75k compute + 20k prose replay)</text>
+<text x="64" y="48" font-size="12.5" font-weight="650" fill="#1e293b">Validation Policy Loss (log scale, masked observations)</text>
+<rect x="64" y="58" width="360" height="232" fill="#f8fafc" stroke="#cbd5e1"/>
+<line x1="64" y1="58.0" x2="424" y2="58.0" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="56" y="62.0" text-anchor="end" font-size="10.5" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace">0.1</text>
+<line x1="64" y1="108.6" x2="424" y2="108.6" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="56" y="112.6" text-anchor="end" font-size="10.5" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace">0.03</text>
+<line x1="64" y1="154.7" x2="424" y2="154.7" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="56" y="158.7" text-anchor="end" font-size="10.5" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace">0.01</text>
+<line x1="64" y1="205.3" x2="424" y2="205.3" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="56" y="209.3" text-anchor="end" font-size="10.5" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace">0.003</text>
+<line x1="64" y1="251.5" x2="424" y2="251.5" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="56" y="255.5" text-anchor="end" font-size="10.5" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace">0.001</text>
+<line x1="64.0" y1="58" x2="64.0" y2="290" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="64.0" y="306" text-anchor="middle" font-size="10.5" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace">0</text>
+<line x1="154.0" y1="58" x2="154.0" y2="290" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="154.0" y="306" text-anchor="middle" font-size="10.5" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace">1000</text>
+<line x1="244.0" y1="58" x2="244.0" y2="290" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="244.0" y="306" text-anchor="middle" font-size="10.5" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace">2000</text>
+<line x1="334.0" y1="58" x2="334.0" y2="290" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="334.0" y="306" text-anchor="middle" font-size="10.5" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace">3000</text>
+<line x1="424.0" y1="58" x2="424.0" y2="290" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="424.0" y="306" text-anchor="middle" font-size="10.5" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace">4000</text>
+<text x="244.0" y="326" text-anchor="middle" font-size="11" fill="#475569">training step</text>
+<path d="M109.0,80.8 L154.0,121.4 L199.0,149.2 L244.0,152.7 L289.0,224.5 L334.0,251.5 L379.0,260.9 L424.0,273.0" fill="none" stroke="#2563eb" stroke-width="2.6"/>
+<circle cx="109.0" cy="80.8" r="3.8" fill="#2563eb" stroke="#ffffff" stroke-width="1.2"/>
+<circle cx="154.0" cy="121.4" r="3.8" fill="#2563eb" stroke="#ffffff" stroke-width="1.2"/>
+<circle cx="199.0" cy="149.2" r="3.8" fill="#2563eb" stroke="#ffffff" stroke-width="1.2"/>
+<circle cx="244.0" cy="152.7" r="3.8" fill="#2563eb" stroke="#ffffff" stroke-width="1.2"/>
+<circle cx="289.0" cy="224.5" r="3.8" fill="#2563eb" stroke="#ffffff" stroke-width="1.2"/>
+<circle cx="334.0" cy="251.5" r="3.8" fill="#2563eb" stroke="#ffffff" stroke-width="1.2"/>
+<circle cx="379.0" cy="260.9" r="3.8" fill="#2563eb" stroke="#ffffff" stroke-width="1.2"/>
+<circle cx="424.0" cy="273.0" r="3.8" fill="#2563eb" stroke="#ffffff" stroke-width="1.2"/>
+<text x="117.0" y="74.8" font-size="10.5" font-weight="650" fill="#1d4ed8" font-family="ui-monospace, 'SF Mono', Menlo, monospace">0.0581</text>
+<text x="418.0" y="263.0" text-anchor="end" font-size="11" font-weight="700" fill="#1d4ed8" font-family="ui-monospace, 'SF Mono', Menlo, monospace">0.0006</text>
+<text x="500" y="48" font-size="12.5" font-weight="650" fill="#1e293b">Mixed Train Loss &amp; Held-Out Prose Loss (linear)</text>
+<rect x="500" y="58" width="360" height="232" fill="#f8fafc" stroke="#cbd5e1"/>
+<line x1="500" y1="290.0" x2="860" y2="290.0" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="492" y="294.0" text-anchor="end" font-size="10.5" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace">0.0</text>
+<line x1="500" y1="237.3" x2="860" y2="237.3" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="492" y="241.3" text-anchor="end" font-size="10.5" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace">0.5</text>
+<line x1="500" y1="184.5" x2="860" y2="184.5" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="492" y="188.5" text-anchor="end" font-size="10.5" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace">1.0</text>
+<line x1="500" y1="131.8" x2="860" y2="131.8" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="492" y="135.8" text-anchor="end" font-size="10.5" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace">1.5</text>
+<line x1="500" y1="79.1" x2="860" y2="79.1" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="492" y="83.1" text-anchor="end" font-size="10.5" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace">2.0</text>
+<line x1="500.0" y1="58" x2="500.0" y2="290" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="500.0" y="306" text-anchor="middle" font-size="10.5" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace">0</text>
+<line x1="590.0" y1="58" x2="590.0" y2="290" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="590.0" y="306" text-anchor="middle" font-size="10.5" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace">1000</text>
+<line x1="680.0" y1="58" x2="680.0" y2="290" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="680.0" y="306" text-anchor="middle" font-size="10.5" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace">2000</text>
+<line x1="770.0" y1="58" x2="770.0" y2="290" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="770.0" y="306" text-anchor="middle" font-size="10.5" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace">3000</text>
+<line x1="860.0" y1="58" x2="860.0" y2="290" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+<text x="860.0" y="306" text-anchor="middle" font-size="10.5" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace">4000</text>
+<text x="680.0" y="326" text-anchor="middle" font-size="11" fill="#475569">training step (step 0 train loss 5.58 clipped above 2.2)</text>
+<path d="M522.5,195.1 L545.0,218.7 L567.5,195.6 L590.0,208.8 L612.5,235.4 L635.0,220.7 L657.5,195.4 L680.0,215.1 L702.5,225.0 L725.0,221.2 L747.5,213.5 L770.0,249.6 L792.5,224.0 L815.0,257.8 L837.5,237.1 L859.9,246.8" fill="none" stroke="#10b981" stroke-width="2.2"/>
+<circle cx="522.5" cy="195.1" r="2.8" fill="#10b981"/>
+<circle cx="545.0" cy="218.7" r="2.8" fill="#10b981"/>
+<circle cx="567.5" cy="195.6" r="2.8" fill="#10b981"/>
+<circle cx="590.0" cy="208.8" r="2.8" fill="#10b981"/>
+<circle cx="612.5" cy="235.4" r="2.8" fill="#10b981"/>
+<circle cx="635.0" cy="220.7" r="2.8" fill="#10b981"/>
+<circle cx="657.5" cy="195.4" r="2.8" fill="#10b981"/>
+<circle cx="680.0" cy="215.1" r="2.8" fill="#10b981"/>
+<circle cx="702.5" cy="225.0" r="2.8" fill="#10b981"/>
+<circle cx="725.0" cy="221.2" r="2.8" fill="#10b981"/>
+<circle cx="747.5" cy="213.5" r="2.8" fill="#10b981"/>
+<circle cx="770.0" cy="249.6" r="2.8" fill="#10b981"/>
+<circle cx="792.5" cy="224.0" r="2.8" fill="#10b981"/>
+<circle cx="815.0" cy="257.8" r="2.8" fill="#10b981"/>
+<circle cx="837.5" cy="237.1" r="2.8" fill="#10b981"/>
+<circle cx="859.9" cy="246.8" r="2.8" fill="#10b981"/>
+<path d="M545.0,92.6 L590.0,94.5 L635.0,94.5 L680.0,99.9 L725.0,103.4 L770.0,101.6 L815.0,101.9 L860.0,101.0" fill="none" stroke="#f59e0b" stroke-width="2.5"/>
+<circle cx="545.0" cy="92.6" r="3.6" fill="#f59e0b" stroke="#ffffff" stroke-width="1.1"/>
+<circle cx="590.0" cy="94.5" r="3.6" fill="#f59e0b" stroke="#ffffff" stroke-width="1.1"/>
+<circle cx="635.0" cy="94.5" r="3.6" fill="#f59e0b" stroke="#ffffff" stroke-width="1.1"/>
+<circle cx="680.0" cy="99.9" r="3.6" fill="#f59e0b" stroke="#ffffff" stroke-width="1.1"/>
+<circle cx="725.0" cy="103.4" r="3.6" fill="#f59e0b" stroke="#ffffff" stroke-width="1.1"/>
+<circle cx="770.0" cy="101.6" r="3.6" fill="#f59e0b" stroke="#ffffff" stroke-width="1.1"/>
+<circle cx="815.0" cy="101.9" r="3.6" fill="#f59e0b" stroke="#ffffff" stroke-width="1.1"/>
+<circle cx="860.0" cy="101.0" r="3.6" fill="#f59e0b" stroke="#ffffff" stroke-width="1.1"/>
+<rect x="508" y="64" width="218" height="36" rx="6" fill="#ffffff" fill-opacity="0.92" stroke="#e2e8f0"/>
+<line x1="514" y1="76" x2="532" y2="76" stroke="#f59e0b" stroke-width="2.5"/>
+<text x="538" y="80" font-size="10.5" fill="#334155">val prose loss (1.87 → 1.79)</text>
+<line x1="514" y1="91" x2="532" y2="91" stroke="#10b981" stroke-width="2.2"/>
+<text x="538" y="95" font-size="10.5" fill="#334155">mixed batch train loss (0.90 → 0.41)</text>
+</svg>
