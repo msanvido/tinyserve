@@ -315,7 +315,7 @@
       display: flex;
       flex-direction: column;
       gap: 7px;
-      min-width: 132px;
+      min-width: 196px;
     }
 
     .btn-row {
@@ -737,10 +737,13 @@
         <div class="prompt-row">
           <textarea id="prompt" aria-label="Prompt input" spellcheck="false">Q: Maya buys 12 and 34 apples at 5 each. Total cost? A:</textarea>
           <div class="btn-col">
-            <button id="btn-stream" type="button" class="btn primary" disabled>▶ Stream</button>
+            <div class="btn-row">
+              <button id="btn-stream" type="button" class="btn primary" disabled style="flex:1;">▶ Stream</button>
+              <button id="btn-step" type="button" class="btn" disabled title="Advance one token/observation (shortcut: N)">⏭ Step</button>
+            </div>
             <div class="btn-row">
               <button id="btn-instant" type="button" class="btn" disabled style="flex:1;">⚡ Instant</button>
-              <button id="btn-stop" type="button" class="btn danger" disabled>■</button>
+              <button id="btn-stop" type="button" class="btn danger" disabled title="Stop or reset current session">■</button>
             </div>
           </div>
         </div>
@@ -1068,6 +1071,7 @@ zork(x) = x * x - 1</textarea>
     const elHint = document.getElementById("preset-hint");
     const elPrompt = document.getElementById("prompt");
     const btnStream = document.getElementById("btn-stream");
+    const btnStep = document.getElementById("btn-step");
     const btnInstant = document.getElementById("btn-instant");
     const btnStop = document.getElementById("btn-stop");
     const btnCopy = document.getElementById("btn-copy");
@@ -1099,6 +1103,7 @@ zork(x) = x * x - 1</textarea>
 
     let engine = null;
     let runId = 0;
+    let session = null; // { gen, key, prompt, computeMs, done }
     let lastTranscript = "";
     let stepSnapshots = [];
     let selectedStep = -1;
@@ -1247,7 +1252,10 @@ zork(x) = x * x - 1</textarea>
           rngMax.value = "200";
           outMax.textContent = "200";
         }
-        if (engine) runInference(true);
+        if (engine) {
+          session = null;
+          runInference(true);
+        }
       });
       elPresets.appendChild(btn);
     });
@@ -1280,19 +1288,30 @@ zork(x) = x * x - 1</textarea>
     renderLocals(new Array(8).fill(0));
     refreshToolBadges();
 
-    // ------------------------------------------------------------------ Inference runner
+    // ------------------------------------------------------------------ Inference runner (Stream / Step / Instant)
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-    async function runInference(animated) {
-      if (!engine) return;
-      const myRun = ++runId;
-      btnStop.disabled = false;
+    function currentSessionKey() {
+      return JSON.stringify({
+        prompt: elPrompt.value,
+        constrained: chkConstrained.checked,
+        temp: parseFloat(rngTemp.value),
+        maxNew: parseInt(rngMax.value, 10),
+        secret: parseInt(rngSecret.value, 10),
+        tools: elToolsInput.value,
+      });
+    }
 
+    function updateStreamButtonLabel() {
+      const paused = Boolean(session && !session.done && session.key === currentSessionKey());
+      btnStream.textContent = paused ? "▶ Resume" : "▶ Stream";
+    }
+
+    function startSession() {
       const prompt = elPrompt.value;
       const constrained = chkConstrained.checked;
       const temp = parseFloat(rngTemp.value);
       const maxNew = parseInt(rngMax.value, 10);
-      const delayMs = animated ? parseInt(rngDelay.value, 10) : 0;
       const secret = parseInt(rngSecret.value, 10);
       const { tools } = parseToolsText(elToolsInput.value, secret);
 
@@ -1315,92 +1334,156 @@ zork(x) = x * x - 1</textarea>
       elModePill.textContent = "TEXT MODE";
       elModePill.className = "pill";
 
-      const t0 = performance.now();
-      let computeMs = 0;
+      session = {
+        gen: engine.stream(prompt, { maxNew, constrained, temp, tools }),
+        key: currentSessionKey(),
+        prompt,
+        computeMs: 0,
+        done: false,
+      };
+    }
 
-      const gen = engine.stream(prompt, { maxNew, constrained, temp, tools });
-      let finalRes = null;
+    function finishSession(finalRes) {
+      if (!session) return;
+      session.done = true;
+      btnStop.disabled = true;
+      updateStreamButtonLabel();
+      if (!finalRes) return;
+
+      lastTranscript = session.prompt + finalRes.fullText;
+      const lastIdx = stepSnapshots.length - 1;
+      if (lastIdx >= 0) {
+        inspectStep(lastIdx);
+      }
+      elStOut.textContent = finalRes.output.length ? JSON.stringify(finalRes.output) : "[]";
+      elStFaults.textContent = finalRes.faults.length ? finalRes.faults.join(", ") : "none";
+
+      if (finalRes.error) {
+        elStStatus.textContent = `ERR: ${finalRes.error}`;
+        elModePill.textContent = "ERROR";
+        elModePill.className = "pill err";
+      } else if (finalRes.truncated) {
+        elStStatus.textContent = "truncated (max 256 pos)";
+        elModePill.textContent = "DONE";
+        elModePill.className = "pill";
+      } else {
+        elStStatus.textContent = finalRes.blocks > 0
+          ? `OK (${finalRes.blocks} <exec> block${finalRes.blocks === 1 ? "" : "s"})`
+          : "OK (pure TEXT)";
+        elModePill.textContent = "DONE";
+        elModePill.className = "pill ready";
+      }
+
+      const computeMs = session.computeMs;
+      const tokPerSec = computeMs > 0 ? Math.round((finalRes.positions / computeMs) * 1000) : 0;
+      elStSpeed.textContent = `${finalRes.positions} pos · ${computeMs.toFixed(0)}ms (${tokPerSec} tok/s)`;
+    }
+
+    function advanceOne(renderLive) {
+      if (!session || session.done) return false;
+      const s0 = performance.now();
+      const { value: ev, done } = session.gen.next();
+      session.computeMs += performance.now() - s0;
+      if (done) {
+        finishSession(null);
+        return false;
+      }
+      if (ev.type === "done") {
+        finishSession(ev.result);
+        return false;
+      }
+
+      const idx = stepSnapshots.length;
+      stepSnapshots.push(ev);
+      appendTokenSpan(ev, idx);
+      lastTranscript += ev.type === "observation" ? ev.text : (ev.piece === "<|endoftext|>" ? "" : ev.piece);
+
+      if (ev.inExec) {
+        elModePill.textContent = "EXEC MODE";
+        elModePill.className = "pill exec";
+      } else {
+        elModePill.textContent = "TEXT MODE";
+        elModePill.className = "pill";
+      }
+
+      if (renderLive) {
+        inspectStep(idx);
+        elStOut.textContent = ev.out.length ? JSON.stringify(ev.out) : "—";
+        elStFaults.textContent = ev.faults.length ? ev.faults.join(", ") : "none";
+      }
+
+      // If this was <|endoftext|>, consume the trailing done event immediately so stepping ends cleanly.
+      if (ev.piece === "<|endoftext|>") {
+        const { value: endEv } = session.gen.next();
+        finishSession(endEv && endEv.type === "done" ? endEv.result : null);
+        return false;
+      }
+      return true;
+    }
+
+    async function runInference(animated) {
+      if (!engine) return;
+      const myRun = ++runId;
+      if (!session || session.done || session.key !== currentSessionKey()) {
+        startSession();
+      }
+      btnStop.disabled = false;
+      btnStream.textContent = "▶ Stream";
+      elStStatus.textContent = "running…";
+
+      const delayMs = animated ? parseInt(rngDelay.value, 10) : 0;
 
       while (true) {
         if (myRun !== runId) return;
-        const s0 = performance.now();
-        const { value: ev, done } = gen.next();
-        computeMs += performance.now() - s0;
-        if (done) break;
-
-        if (ev.type === "done") {
-          finalRes = ev.result;
-          break;
-        }
-
-        const idx = stepSnapshots.length;
-        stepSnapshots.push(ev);
-        appendTokenSpan(ev, idx);
-
-        if (ev.inExec) {
-          elModePill.textContent = "EXEC MODE";
-          elModePill.className = "pill exec";
-        } else {
-          elModePill.textContent = "TEXT MODE";
-          elModePill.className = "pill";
-        }
-
-        if (animated) {
-          renderStack(ev.stack);
-          renderLocals(ev.locals);
-          renderTrace(ev.trace);
-          renderTop5(ev.top5, ev.id, idx);
-          elStOut.textContent = ev.out.length ? JSON.stringify(ev.out) : "—";
-          elStFaults.textContent = ev.faults.length ? ev.faults.join(", ") : "none";
-          if (delayMs > 0) await sleep(delayMs);
-        }
+        const hasMore = advanceOne(animated);
+        if (!hasMore) break;
+        if (animated && delayMs > 0) await sleep(delayMs);
       }
+    }
 
-      if (myRun !== runId) return;
-      btnStop.disabled = true;
-
-      if (finalRes) {
-        lastTranscript = prompt + finalRes.fullText;
-        const lastIdx = stepSnapshots.length - 1;
-        if (lastIdx >= 0) {
-          const lastSnap = stepSnapshots[lastIdx];
-          renderStack(lastSnap.stack);
-          renderLocals(lastSnap.locals);
-          renderTrace(lastSnap.trace);
-          renderTop5(lastSnap.top5, lastSnap.id, lastIdx);
-        }
-        elStOut.textContent = finalRes.output.length ? JSON.stringify(finalRes.output) : "[]";
-        elStFaults.textContent = finalRes.faults.length ? finalRes.faults.join(", ") : "none";
-
-        if (finalRes.error) {
-          elStStatus.textContent = `ERR: ${finalRes.error}`;
-          elModePill.textContent = "ERROR";
-          elModePill.className = "pill err";
-        } else if (finalRes.truncated) {
-          elStStatus.textContent = "truncated (max 256 pos)";
-          elModePill.textContent = "DONE";
-          elModePill.className = "pill";
-        } else {
-          elStStatus.textContent = finalRes.blocks > 0
-            ? `OK (${finalRes.blocks} <exec> block${finalRes.blocks === 1 ? "" : "s"})`
-            : "OK (pure TEXT)";
-          elModePill.textContent = "DONE";
-          elModePill.className = "pill ready";
-        }
-
-        const tokPerSec = computeMs > 0 ? Math.round((finalRes.positions / computeMs) * 1000) : 0;
-        elStSpeed.textContent = `${finalRes.positions} pos · ${computeMs.toFixed(0)}ms (${tokPerSec} tok/s)`;
+    function stepOnce() {
+      if (!engine) return;
+      runId++; // pause any active auto-stream
+      if (!session || session.done || session.key !== currentSessionKey()) {
+        startSession();
+      }
+      const hasMore = advanceOne(true);
+      if (hasMore) {
+        btnStop.disabled = false;
+        elStStatus.textContent = `paused · step ${stepSnapshots.length}`;
+        elStSpeed.textContent = `${stepSnapshots.length} step${stepSnapshots.length === 1 ? "" : "s"} · ${session.computeMs.toFixed(0)}ms`;
+        updateStreamButtonLabel();
       }
     }
 
     btnStream.addEventListener("click", () => runInference(true));
+    btnStep.addEventListener("click", stepOnce);
     btnInstant.addEventListener("click", () => runInference(false));
     btnStop.addEventListener("click", () => {
       runId++;
+      session = null;
       btnStop.disabled = true;
+      updateStreamButtonLabel();
       elStStatus.textContent = "stopped";
       elModePill.textContent = "STOPPED";
       elModePill.className = "pill";
+    });
+
+    // Reset paused session label whenever prompt/settings change
+    for (const el of [elPrompt, chkConstrained, rngTemp, rngMax, rngSecret, elToolsInput]) {
+      el.addEventListener("input", updateStreamButtonLabel);
+      el.addEventListener("change", updateStreamButtonLabel);
+    }
+
+    // Keyboard shortcut: press N (outside text fields) to step one token
+    document.addEventListener("keydown", (e) => {
+      if (!engine || e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = document.activeElement && document.activeElement.tagName;
+      if (tag === "TEXTAREA" || tag === "INPUT") return;
+      if (e.key === "n" || e.key === "N") {
+        e.preventDefault();
+        stepOnce();
+      }
     });
 
     // ------------------------------------------------------------------ Boot: load weights
@@ -1412,6 +1495,7 @@ zork(x) = x * x - 1</textarea>
         elStatus.textContent = `Ready · 987,776 params · 1.88 MB fp16 · ${dt}ms`;
         elStatus.className = "pill ready";
         btnStream.disabled = false;
+        btnStep.disabled = false;
         btnInstant.disabled = false;
         // Run the default flagship prompt immediately so visitors see live neural inference right away!
         runInference(true);

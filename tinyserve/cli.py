@@ -153,6 +153,7 @@ def main():
     ap.add_argument("--unconstrained", action="store_true", help="disable static ISA grammar masking")
     ap.add_argument("--stream", action="store_true", help="stream tokens live to stdout")
     ap.add_argument("--inspect", action="store_true", help="print step-by-step stack, locals, and top-5 probs")
+    ap.add_argument("--step", action="store_true", help="pause after each token (Enter=step, c=continue, q=quit)")
     ap.add_argument("--delay", type=int, default=0, help="animation delay in ms per token (with --stream)")
     ap.add_argument("--no-color", action="store_true", help="disable ANSI colors in --stream mode")
     ap.add_argument("--secret", type=int, default=None, help="override <call:probe> secret for search: 0..63 =>")
@@ -177,9 +178,10 @@ def main():
     use_color = (not a.no_color) and sys.stdout.isatty()
     res = None
 
-    if a.inspect:
+    if a.inspect or (a.step and not a.stream):
         print(f"prompt: {a.prompt!r}")
         step = 0
+        stepping = a.step
         for ev in eng.stream(a.prompt, ctrl, max_new=a.max_new, seed=a.seed,
                              constrained=not a.unconstrained, include_top5=True):
             if ev["type"] == "done":
@@ -194,9 +196,19 @@ def main():
                 nz = {i: v for i, v in enumerate(ev["locals"]) if v != 0}
                 loc_str = f" locals={nz}" if nz else ""
                 print(f"  {step:3d} [{mode}] {ev['piece']!r:<16} stack={str(ev['stack']):<14}{loc_str}  top5=[{_fmt_top5(ev['top5'])}]")
+            if stepping and ev.get("piece") != "<|endoftext|>":
+                try:
+                    cmd = input("  [Enter=step, c=continue, q=quit] ").strip().lower()
+                except EOFError:
+                    cmd = "c"
+                if cmd == "c":
+                    stepping = False
+                elif cmd == "q":
+                    return
     elif a.stream:
         sys.stdout.write(a.prompt)
         sys.stdout.flush()
+        stepping = a.step
         for ev in eng.stream(a.prompt, ctrl, max_new=a.max_new, seed=a.seed,
                              constrained=not a.unconstrained, include_top5=False):
             if ev["type"] == "done":
@@ -206,7 +218,17 @@ def main():
                 continue
             sys.stdout.write(_color_piece(ev, use_color))
             sys.stdout.flush()
-            if a.delay > 0:
+            if stepping:
+                try:
+                    cmd = input(" ").strip().lower()
+                except EOFError:
+                    cmd = "c"
+                if cmd == "c":
+                    stepping = False
+                elif cmd == "q":
+                    sys.stdout.write("\n")
+                    return
+            elif a.delay > 0:
                 time.sleep(a.delay / 1000.0)
         sys.stdout.write("\n\n")
     else:
