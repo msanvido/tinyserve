@@ -709,16 +709,15 @@
     <header>
       <div class="brand">
         <h1>
-          tiny-serve
+          <a href="./chat.html" class="btn sm" style="text-decoration:none;">← Chat</a>
+          tiny-serve Inspector
           <span id="status-pill" class="pill loading" role="status" aria-live="polite">Loading 1.88 MB fp16 weights…</span>
         </h1>
         <p>
-          Real <strong>987,776-parameter</strong> 4-layer Llama transformer running 100% locally in your browser (zero server, zero dependencies).
-          Action tokens execute inline on a 28-opcode stack machine and inject observations (<code>=v;</code>, <code>=ERR:...;</code>) straight back into the model's context.
+          Step token-by-token through the 987K-parameter transformer and watch its 28-opcode Logic Head mutate the stack, locals, and active context live in your browser.
         </p>
       </div>
       <div class="header-right">
-        <a href="./chat.html" class="pill exec" style="text-decoration:none;">💬 Chat Studio</a>
         <a href="https://github.com/msanvido/tinyserve" target="_blank" rel="noopener">GitHub</a>
         <span>·</span>
         <a href="https://github.com/msanvido/tinyserve/blob/main/REPORT.md" target="_blank" rel="noopener">Report</a>
@@ -750,7 +749,7 @@
             </div>
             <div class="btn-row">
               <button id="btn-instant" type="button" class="btn" disabled style="flex:1;">⚡ Instant</button>
-              <button id="btn-stop" type="button" class="btn danger" disabled title="Stop or reset current session">■</button>
+              <button id="btn-stop" type="button" class="btn danger" disabled title="Stop and reset to start">↺ Reset</button>
             </div>
           </div>
         </div>
@@ -1243,8 +1242,9 @@ zork(x) = x * x - 1</textarea>
       const { summary } = parseToolsText(elToolsInput.value, secret);
       elToolBadges.innerHTML = "";
       for (const s of summary) {
+        if (s.ok) continue;
         const b = document.createElement("span");
-        b.className = "pill " + (s.ok ? "ready" : "err");
+        b.className = "pill err";
         b.textContent = s.label;
         elToolBadges.appendChild(b);
       }
@@ -1392,7 +1392,7 @@ zork(x) = x * x - 1</textarea>
     function finishSession(finalRes) {
       if (!session) return;
       session.done = true;
-      btnStop.disabled = true;
+      btnStop.disabled = stepSnapshots.length === 0;
       updateStreamButtonLabel();
       if (!finalRes) return;
 
@@ -1521,10 +1521,22 @@ zork(x) = x * x - 1</textarea>
     btnStop.addEventListener("click", () => {
       runId++;
       session = null;
+      stepSnapshots = [];
+      selectedStep = -1;
       btnStop.disabled = true;
       updateStreamButtonLabel();
-      elStStatus.textContent = "stopped";
-      elModePill.textContent = "STOPPED";
+      elStreamBox.innerHTML = `<span class="tok-prompt">${escapeHtml(elPrompt.value)}</span>`;
+      renderStack([]);
+      renderLocals(new Array(8).fill(0));
+      renderTrace([]);
+      elProbStep.textContent = "step —";
+      elProbList.innerHTML = `<div style="color:var(--muted);font-size:0.82rem;">Run or step to inspect the live softmax distribution.</div>`;
+      elStOut.textContent = "—";
+      elStFaults.textContent = "none";
+      elStCtx.textContent = "—";
+      elStSpeed.textContent = "—";
+      elStStatus.textContent = "ready — click Stream, Step, or Instant";
+      elModePill.textContent = "IDLE";
       elModePill.className = "pill";
     });
 
