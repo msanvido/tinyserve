@@ -1,9 +1,9 @@
 from .engine import TinyEngine, GenResult, KVCache
-from .controllers import GreedyController, SamplingController
-from .isa import ACTION_NAMES, ACTION_ID, ID_ACTION, VOCAB_SIZE, BASE, Interpreter, TOOLS
+from .controllers import GreedyController, SamplingController, GoalGreedyController, MustPrintGuard
+from .isa import ACTION_NAMES, ACTION_ID, ID_ACTION, VOCAB_SIZE, BASE, Interpreter, DEFAULT_TOOLS, FN_TOKEN
 from .tokenizer import BPETokenizer
 from .model import Config, Transformer
 
 __all__ = ["TinyEngine", "GenResult", "KVCache", "GreedyController", "SamplingController",
-           "Interpreter", "ACTION_NAMES", "ACTION_ID", "ID_ACTION", "VOCAB_SIZE", "BASE", "TOOLS",
-           "BPETokenizer", "Config", "Transformer"]
+           "GoalGreedyController", "MustPrintGuard", "Interpreter", "ACTION_NAMES", "ACTION_ID", "ID_ACTION", "VOCAB_SIZE",
+           "BASE", "DEFAULT_TOOLS", "FN_TOKEN", "BPETokenizer", "Config", "Transformer"]

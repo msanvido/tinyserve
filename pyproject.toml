@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tinyserve"
+version = "0.2.0"
+description = "Smallest inference engine whose tokens are commands: action tokens are executed the moment they are generated"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = ["torch>=2.1"]
+
+[tool.setuptools]
+packages = ["tinyserve"]

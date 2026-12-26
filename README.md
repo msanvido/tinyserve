@@ -2,125 +2,152 @@
 
 **The smallest inference engine whose tokens can be commands.**
 
-A 985,600-parameter Llama-style transformer (pretrained on TinyStories, fine-tuned for function
-calling) writes tiny WebAssembly-flavoured programs onto a scratchpad, and `tinyserve` — a ~450-line
+A 986,496-parameter Llama-style transformer (pretrained on TinyStories, fine-tuned for function
+calling) writes tiny WebAssembly-flavoured programs onto a scratchpad, and `tinyserve` — a ~550-line
 PyTorch inference engine — **executes every action token the moment it is generated**.
 
 ```text
-   "mem: sq(17) + 11"
+   "echo: mix(72) =>"
         │
         ▼
-   prefill (KV cache) ──► logits ──► controller picks next token ──► token id >= 1024 ?
-        ▲                                                                    │ yes: ACTION token
-        │                                                                    ▼
-        └──── decode_one(t), O(T) with the cache ◄── Interpreter.feed(t):  <call:sq> runs the tool,
-                                                         <local.set> writes the scratchpad,
-                                                         <print> records the observation, <end> stops
+   prefill (KV cache) ──► logits ──► controller picks next token (masked to ISA-valid tokens)
+        ▲                                            │ token id >= 1024 ?  ACTION token
+        │                                            ▼
+        └── decode_one(t), O(T) with the cache ◄── Interpreter.feed(t): <call:mix> runs the tool,
+                                                     <local.set> writes the scratchpad,
+                                                     <print> injects the observation "=22;" into
+                                                     the context (feedback), <end> stops
 ```
 
 ## Quickstart
 
 ```bash
 pip install -r requirements.txt     # torch only
-python demo.py                      # live demo: token -> engine reaction, step by step
-python bench.py                     # accuracy + speed benchmark
-python -m tinyserve.cli "calc: 3 + 4"
-python tests/test_quick.py          # KV cache == full forward, known tasks, determinism
+python demo.py                      # live demo: token -> engine reaction (incl. feedback)
+python bench.py                     # accuracy + speed
+python -m tinyserve.cli "calc: 3 + 4 =>"
+python tests/test_quick.py          # KV cache == full forward, tasks, feedback, validator, tools
 ```
 
-No downloads: `weights/fc.pt` (3.9 MB) and `weights/tokenizer.json` are in the repo.
+No downloads: `weights/fc.pt` (3.9 MB, vocab 1042), `weights/base.pt` (3.9 MB, vocab 1024,
+TinyStories pretrain) and `weights/tokenizer.json` are in the repo.
 
 ## Example
 
 ```text
-$ python -m tinyserve.cli "mem: sq(17) + 11"
-prompt : 'mem: sq(17) + 11'
-program: <i32.const>17<call:sq><local.set>0<i32.const>11<local.get>0<i32.add><print><end>
-output : [300]   success=True  error=None
-trace  : ['<call:sq>(17) -> 289', 'print 300']
+$ python -m tinyserve.cli "calc: 3 + 4 =>"
+prompt : 'calc: 3 + 4 =>'
+program: <i32.const>3<i32.const>4<i32.add><print><end>
+output : [7]   success=True  error=None
+trace  : ['print 7']
+observations: ['=7;']        <- injected into the context right after <print>
 ```
 
-`demo.py` prints every committed token together with the scratchpad state right after it ran:
+Two more, from `demo.py`:
 
 ```text
->> 'calc: 3 + 4'   (live stream: token -> engine reaction)
-   <i32.const>  stack=[]
-   3            stack=[]
-   <i32.const>  stack=[3]
-   4            stack=[3]
-   <i32.add>    stack=[7]
-   <print>      ACTION -> print 7
-   <end>        ACTION -> print 7
+echo: mix(72) =>        <i32.const>72<call:mix><print> .. "=22;" .. <i32.const>22<print><end>
+                        output [22, 22]  - mix() is a hash-like tool the model cannot compute,
+                        so the second 22 can only come from reading the injected observation.
+
+bigger: 17 13 =>        <i32.const>17<local.set>0<i32.const>13<local.set>1<local.get>0<local.get>1
+                        <i32.lt><if><local.get>1<local.set>2<else><local.get>0<local.set>2<end>
+                        <local.get>2<print><end>        output [17]   (if/else + locals -> max)
 ```
 
-## The instruction set (ids 1024..1034 on top of the 1024-token BPE vocab)
+## How it works
+
+1. **Prefill** the prompt into a KV cache, then one `decode_one` (O(T)) per generated token.
+2. **Constrained decoding**: the interpreter simulates candidate tokens on a copy of its state and
+   `valid_mask()` masks the logits to tokens that cannot error right now (wrong stack depth, print
+   on empty stack, division by zero with the actual values, mismatched else, bad immediate...).
+   Pass `constrained=False` to turn it off.
+3. **Action tokens are executed immediately**: a committed token with id >= 1024 is fed to the
+   `Interpreter` inside the decode loop — `<call:*>` runs the tool, `<local.set>` writes the
+   scratchpad, `<end>` terminates.
+4. **Feedback**: when `<print>` runs, the engine appends the observation text `=v;` to the context
+   (and its KV cache) so the model continues from what it just computed.
+5. **Controllers** only implement `next_token(logits, new, mask)` — greedy, sampling (temp/top-k/
+   top-p/repetition penalty), `GoalGreedyController` (H=1 goal-aware grab, the MPC hook), and
+   `MustPrintGuard` (goal enforced via masking). `engine.stream()` yields token / observation events.
+
+## The instruction set (18 action tokens, ids 1024..1041 on top of the 1024 BPE vocab)
 
 | token | effect on the scratchpad (stack + 8 locals) |
 |---|---|
-| `<i32.const> <imm>` | push the decimal integer that follows |
-| `<i32.add>` `<i32.sub>` `<i32.mul>` | pop b, pop a, push a op b |
+| `<i32.const> <imm>` | push the decimal integer that follows (0..999) |
+| `<i32.add>` `<i32.sub>` `<i32.mul>` `<i32.div>` | pop b, pop a, push a op b (div truncates, div-by-0 errors) |
+| `<i32.eqz>` `<i32.lt>` | comparisons -> 0/1 |
 | `<local.get> <imm>` / `<local.set> <imm>` | scratchpad read / write |
-| `<call:double>` `<call:inc>` `<call:sq>` | tool call: pop x, push f(x) |
-| `<print>` | pop x, record the observation (the value the harness reads) |
-| `<end>` | terminate the program |
+| `<drop>` | pop and forget |
+| `<call:double>` `<call:inc>` `<call:sq>` `<call:mix>` | tool calls: pop x, push f(x) (pluggable via `TinyEngine(tools=...)`) |
+| `<if>` `<else>` `<end>` | structured conditional; `<end>` closes `<if>` or ends the program |
+| `<print>` | pop x -> output; the engine injects the observation `=x;` into the context |
+
+Resource limits enforced by the interpreter: stack 16, calls 32, steps 400, if-nesting 3,
+immediates 3 digits, 8 locals.
 
 ## Benchmark (`python bench.py`, this Mac, CPU)
 
-100 held-out synthetic tasks, 20 per family (seed 777):
+220 held-out synthetic tasks (20 per family, 11 families, seed 777):
 
-| controller | overall | calc | unary | chain | mem | sum | mean forward positions |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| greedy | **98/100** | 18/20 | 20/20 | 20/20 | 20/20 | 20/20 | 19.5 |
-| sample (temp 0.8, top-k 50) | **98/100** | 18/20 | 20/20 | 20/20 | 20/20 | 20/20 | 19.5 |
+| controller | correct | interpreter errors | mean cost |
+|---|---:|---:|---:|
+| greedy, constrained | **220/220** | 0 | 26.1 pos |
+| sample (temp 0.8, top-k 50), constrained | **220/220** | 0 | 26.1 pos |
+| hot sample (temp 1.5), constrained | 215/220 | **0** | 26.0 pos |
+| hot sample (temp 1.5), unconstrained | 209/220 | 9 | 25.8 pos |
 
-The 2 failures are the same ambiguity: the prompt ends in a digit and the model continues it
-("2" → "20") before `<i32.const>`.
+per family (greedy): calc 20/20, div 20/20, unary 20/20, chain 20/20, mem 20/20, sum 20/20,
+lt 20/20, zero 20/20, bigger 20/20, junk 20/20, echo 20/20.
 
-Speed, 64 greedy tokens (KV-cached engine vs a cacheless loop that recomputes the prefix every step):
+Speed, 64 greedy tokens (KV-cached engine vs a cacheless loop that recomputes the prefix each token):
 
 | prompt | naive | engine | speedup | forward positions |
 |---|---:|---:|---:|---:|
-| 5 tokens | 90.9 ms (704 tok/s) | 51.7 ms (1237 tok/s) | 1.8x | 2656 → 74 |
-| 64 tokens | 149.9 ms (427 tok/s) | 54.7 ms (1170 tok/s) | 2.7x | 6112 → 128 |
+| 5 tokens | 99.8 ms (641 tok/s) | 55.2 ms (1159 tok/s) | 1.8x | 2848 -> 80 |
+| 64 tokens | 150.1 ms (426 tok/s) | 54.4 ms (1175 tok/s) | 2.8x | 6112 -> 133 |
 
-## The model
+## The model and training
 
-* 985,600 params · vocab 1035 · d_model 128 · 4 layers · 4 heads (head_dim 32) · d_ff 384 ·
-  context 256 · RoPE · RMSNorm · SwiGLU MLP · tied embeddings (3.9 MB fp32)
-* pretrained on TinyStories (vocab 1024, 984,192 params, val loss 1.448)
-* then the vocab was extended by the 11 action tokens (new embedding rows ~ N(0, 0.02)) and the
-  model was fine-tuned on 30,000 synthetic tasks from 5 families — 636,663 tokens, 2500 steps ×
-  2048 tokens, AdamW, cosine lr 1.5e-3 → 1.5e-4 — final val loss **0.3926** (`weights/fc.pt`)
+* 986,496 params · vocab 1042 · d_model 128 · 4 layers · 4 heads (head_dim 32) · d_ff 384 · context
+  256 · RoPE · RMSNorm · SwiGLU · tied embeddings (3.9 MB fp32)
+* `weights/base.pt`: TinyStories pretrain, vocab 1024, 984,192 params (val loss 1.448)
+* `train.py` (≈2.5 min on this Mac): copies rows 0..1023 of the embedding, adds 18 action-token rows
+  ~N(0,0.02), fine-tunes on 60,000 synthetic tasks from 11 families — 3000 steps × 2048 tokens,
+  AdamW, cosine lr 1.5e-3 -> 1.5e-4 — final val loss **0.3209** -> `weights/fc.pt`
+* see `MODEL_CARD.md`
 
-Task families: `calc: a op b`, `do: fn(a)`, `chain: fn1 fn2(a)`, `mem: fn(a) + b` (uses
-`<local.set>` / `<local.get>`), `sum: a + b then fn`; a,b ∈ 0..20, fn ∈ {double, inc, sq}.
+Task families (`tinyserve/tasks.py`): `calc`, `div`, `unary`, `chain`, `mem`, `sum`, `lt`, `zero`,
+`bigger`, `junk`, `echo`. Prompts end with `=>` so a digit-ending prompt cannot be continued as a
+number (the v1 failure mode).
 
 ## Layout
 
 ```text
 tinyserve/
-  model.py        Config + Transformer forward (also used by the naive speed baseline)
+  model.py        Config + Transformer forward (also the naive speed baseline)
   tokenizer.py    byte-level BPE encode / decode
-  isa.py          action tokens + Interpreter (stack machine on the scratchpad)
-  engine.py       KVCache, prefill/decode_one, generate(): decode loop with the action runtime
-  controllers.py  GreedyController, SamplingController (any object with next_token(logits, new))
-  tasks.py        synthetic task generator (5 families)
-  cli.py          python -m tinyserve.cli "calc: 3 + 4"
-weights/          fc.pt, tokenizer.json
-demo.py           live stream demo
+  isa.py          action tokens, Interpreter (stack machine), validator, limits, tools
+  engine.py       KVCache, prefill/decode_one, stream()/generate(): decode loop + action runtime
+  controllers.py  Greedy, Sampling (top-k/top-p/repetition), GoalGreedy, MustPrintGuard
+  tasks.py        synthetic task generator, 11 families
+  cli.py          python -m tinyserve.cli "calc: 3 + 4 =>"
+weights/          fc.pt (fine-tuned), base.pt (TinyStories base), tokenizer.json
+train.py          rebuilds weights/fc.pt from weights/base.pt
+demo.py           live stream demo (tokens, actions, observations, controllers)
 bench.py          accuracy + speed benchmark
 tests/test_quick.py
+MODEL_CARD.md
 ```
 
 ## Limitations / next steps
 
-* toy task distribution (small ints, 5 templates); 2% digit-continuation errors
-* ISA: no control flow (no branches/loops/if), 8 locals, integers only, no type validation
-* interpreter errors and `<print>` observations are recorded but not fed back into the context
-  for self-correction
-* engine: batch = 1, one contiguous KV cache (no paging/continuous batching), plain PyTorch,
-  greedy + sampling only; goal-aware / MPC controllers are a natural plug-in (they only need
-  `next_token` or the engine's logits)
-* no real external tools yet — `<call:*>` runs the 3 built-in Python functions
+* toy task distribution (small ints, 11 templates); no learned error recovery when a *semantic*
+  result is wrong (feedback is the printed observation; there is no retry loop)
+* ISA: no loops (only `<if>/<else>`), integers only, non-negative immediates, 8 locals
+* engine: batch = 1, one contiguous KV cache (no paging / continuous batching), plain PyTorch CPU,
+  no KV-cached block verification (the research MPC controllers lived outside this repo)
+* weights are fp32; no HF-format export, no quantization yet
 
 MIT license.
