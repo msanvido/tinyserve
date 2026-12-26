@@ -117,7 +117,7 @@ def make_gcd_task(tok, rng: random.Random, split: str = "train",
         prompt = f"gcd: {a} {b} =>"
     is_prose = not prompt.startswith("gcd:")
 
-    EX, END, PRINT = A["<exec>"], A["<end>"], A["<print>"]
+    EX, END, OBS, PRINT = A["<exec>"], A["<end>"], A["<observe>"], A["<print>"]
     DUP, SWAP, DROP = A["<dup>"], A["<swap>"], A["<drop>"]
     GET, SET, REM = A["<local.get>"], A["<local.set>"], A["<i32.rem>"]
 
@@ -127,12 +127,10 @@ def make_gcd_task(tok, rng: random.Random, split: str = "train",
     bd.emit([EX] + _push_const(a) + _push_const(b))
 
     cur_a, cur_b = a, b
-    out: list[int] = []
     first = True
     while True:
         r = cur_a % cur_b
-        out.append(r)
-        step = ([] if first else [GET] + _digits(0) + [SWAP]) + [DUP, SET] + _digits(0) + [REM, DUP, PRINT]
+        step = ([] if first else [GET] + _digits(0) + [SWAP]) + [DUP, SET] + _digits(0) + [REM, DUP, OBS]
         first = False
         bd.emit(step).obs(f"={r};")
         cur_a, cur_b = cur_b, r
@@ -140,7 +138,6 @@ def make_gcd_task(tok, rng: random.Random, split: str = "train",
             break
 
     ans = cur_a
-    out.append(ans)
     bd.emit([DROP, GET] + _digits(0) + [PRINT]).obs(f"={ans};").emit([END])
     expect_text = None
     if is_prose:
@@ -149,7 +146,7 @@ def make_gcd_task(tok, rng: random.Random, split: str = "train",
 
     ids, loss_mask = bd.finish()
     return dict(
-        fam="gcd", prompt=prompt, target=out, faults=[], expect_text=expect_text,
+        fam="gcd", prompt=prompt, target=[ans], faults=[], expect_text=expect_text,
         tools=None, prompt_ids=tok.encode(prompt), ids=ids, loss_mask=loss_mask,
     )
 

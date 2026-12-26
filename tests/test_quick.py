@@ -90,8 +90,8 @@ print("6. lossless <dup> tool override: mix -> -50 and 123456 both exact  OK")
 # 7. Causal multi-turn interactive binary search on held-out secrets (never seen returning =1; in train)
 for secret in (1, 17, 41, 61):
     r = eng.generate("search: 0..63 =>", GreedyController(), tools={"probe": make_probe_oracle(secret)})
-    assert r.success and r.output and r.output[-1] == secret, (secret, r)
-print("7. interactive binary search (held-out secrets 1, 17, 41, 61)  OK")
+    assert r.success and r.output == [secret] and any(t.startswith("<call:probe>") for t in r.trace), (secret, r)
+print("7. interactive binary search (held-out secrets 1, 17, 41, 61; clean output=[secret])  OK")
 
 # 8. Mode-switched natural language + inline <exec>...<end>
 r = eng.generate("Q: What is 837 times 946? A:", GreedyController())
@@ -184,9 +184,9 @@ print("14. GRPO observation masking (prompt + '=v;' masked to 0, finite log-prob
 
 # 15. Modular stack algorithms (tinyserve/algos.py): gcd (incl. long OOD Fibonacci), quad (+ =ERR:neg;), sort3, collatz (long OOD)
 r_g1 = eng.generate("gcd: 48 18 =>", GreedyController())
-assert r_g1.success and r_g1.output[-1] == 6, r_g1
-r_g2 = eng.generate("gcd: 89 55 =>", GreedyController())  # 9 iterations (train capped at 4!)
-assert r_g2.success and r_g2.output[-1] == 1 and len(r_g2.output) >= 9, r_g2
+assert r_g1.success and r_g1.output == [6], r_g1
+r_g2 = eng.generate("gcd: 89 55 =>", GreedyController())  # 9 iterations via <observe> (train capped at 4!)
+assert r_g2.success and r_g2.output == [1] and sum(1 for t in r_g2.trace if t.startswith("observe ")) >= 9, r_g2
 
 r_q1 = eng.generate("quad: 1 -5 6 =>", GreedyController())  # (x-2)(x-3)=0 -> [2, 3]
 assert r_q1.success and r_q1.output == [2, 3], r_q1
@@ -210,9 +210,9 @@ it_skip.feed(ord("3")); it_skip.feed(ACTION_ID["<print>"])
 assert ord("3") not in set(it_skip.valid_ids()), "stray digit allowed after <print> in skipped branch!"
 
 r_syn1 = eng.generate("compute the greatest common denominator of 10 and 20", GreedyController())
-assert r_syn1.success and r_syn1.output[-1] == 10 and "The gcd is 10." in r_syn1.text, r_syn1
+assert r_syn1.success and r_syn1.output == [10] and "The gcd is 10." in r_syn1.text, r_syn1
 r_syn2 = eng.generate("find the greatest common divisor of 48 and 18", GreedyController())
-assert r_syn2.success and r_syn2.output[-1] == 6 and "The gcd is 6." in r_syn2.text, r_syn2
+assert r_syn2.success and r_syn2.output == [6] and "The gcd is 6." in r_syn2.text, r_syn2
 r_syn3 = eng.generate("sort 74, 12, and 50", GreedyController())
 assert r_syn3.success and r_syn3.output == [12, 50, 74] and "Sorted: 12, 50, 74." in r_syn3.text, r_syn3
 r_syn4 = eng.generate("solve quadratic 1 -5 6", GreedyController())
@@ -265,6 +265,9 @@ assert r_col.compacted_tokens >= 150 and r_col.context_pos < 60, (r_col.context_
 r_2b = eng.generate("Q: Maya buys 12 books at 15 each and 8 pens at 4 each. Total cost? A:", GreedyController())
 assert r_2b.success and r_2b.blocks == 2 and r_2b.output == [180, 212]
 assert "<exec>" not in r_2b.context_text and "=180;" in r_2b.context_text and "=212;" in r_2b.context_text
-print(f"18. ephemeral <exec> compaction (collatz:13 freed {r_col.compacted_tokens} ISA tok -> {r_col.context_pos} pos; 2-block locals OK)  OK")
+
+r_gcd_cmp = eng.generate("gcd: 89 55 =>", GreedyController())
+assert r_gcd_cmp.output == [1] and r_gcd_cmp.context_text == "gcd: 89 55 =>=1;" and r_gcd_cmp.compacted_tokens >= 120, r_gcd_cmp
+print(f"18. ephemeral <exec> + <observe> compaction (gcd:89 55 -> '=1;' freed {r_gcd_cmp.compacted_tokens} tok; collatz freed {r_col.compacted_tokens} tok)  OK")
 
 print("\nAll 18 checks passed!")

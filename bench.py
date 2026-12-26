@@ -120,9 +120,9 @@ def bench_ood(eng):
     for s in OOD_SEARCH_SECRETS:
         res = eng.generate("search: 0..63 =>", GreedyController(), max_new=128,
                            tools={"probe": make_probe_oracle(s)})
-        ok = res.success and bool(res.output) and res.output[-1] == s
+        ok = res.success and res.output == [s]
         search_ok += int(ok)
-        probe_counts.append(len(res.output) - 1)
+        probe_counts.append(sum(1 for tr in res.trace if tr.startswith("<call:probe>")))
     print(f"\n3) Interactive binary search on {len(OOD_SEARCH_SECRETS)} held-out secrets (s % 4 == 1): "
           f"{search_ok}/{len(OOD_SEARCH_SECRETS)} ({100*search_ok/len(OOD_SEARCH_SECRETS):.1f}%)  "
           f"mean probes {sum(probe_counts)/len(probe_counts):.2f}")

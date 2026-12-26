@@ -6,12 +6,13 @@
 **[⏭ Token-by-Token Inspector](https://msanvido.github.io/tinyserve/)** — runs the actual
 987,776-parameter transformer locally in your browser (`1.88 MB` fp16 weights, pure JS, zero server).
 
-A **987,776-parameter** Llama-style transformer switches cleanly between natural language and a
-28-opcode WebAssembly-flavoured stack ISA (`<exec> ... <end>`), including a generic **`<call> <name>`**
-opcode for calling arbitrary prompt-declared external tools. Every action token is executed **the
-moment it is generated**, and observations (`=v;` or runtime faults `=ERR:div0;` / `=ERR:ovf;` /
-`=ERR:neg;`) are injected directly back into the context so the next tokens condition on what was
-just computed.
+A **987,904-parameter** Llama-style transformer switches cleanly between natural language and a
+29-opcode WebAssembly-flavoured stack ISA (`<exec> ... <end>`), including **`<observe>`** (for
+ephemeral internal loop observations) vs. **`<print>`** (for final user-facing outputs), plus a
+generic **`<call> <name>`** opcode for calling arbitrary prompt-declared external tools. Every
+action token is executed **the moment it is generated**, and observations (`=v;` or runtime faults
+`=ERR:div0;` / `=ERR:ovf;` / `=ERR:neg;`) are injected directly back into the context so the next
+tokens condition on what was just computed.
 
 ![tiny-serve architecture](assets/architecture.svg)
 
@@ -32,7 +33,7 @@ python -m tinyserve.cli "compute the root of 4"
 python -m tinyserve.cli "<call:test>this function is called when a test value is requested</call>ad 4 to the test value" --tool test=10
 ```
 
-No downloads required: `weights/fc.pt` (3.9 MB, vocab 1052), `weights/base.pt` (3.9 MB, vocab 1024,
+No downloads required: `weights/fc.pt` (3.9 MB, vocab 1053), `weights/base.pt` (3.9 MB, vocab 1024,
 TinyStories base), and `weights/tokenizer.json` are included.
 `weights/base.pt` is reproducible from scratch with `python pretrain/train_base.py` (TinyStories
 download → BPE → 3000-step pretrain; see `pretrain/README.md`).
@@ -76,10 +77,11 @@ output      : [552]   success=True
 
 # 4. Causal observation-driven loop: binary search on a held-out secret (41)
 $ python -m tinyserve.cli "search: 0..63 =>" --secret 41
-transcript  : <exec><i32.const>31<dup><call:probe><print>=0;<drop><i32.const>47<dup><call:probe><print>=2;
-              <drop><i32.const>39<dup><call:probe><print>=0;<drop><i32.const>43<dup><call:probe><print>=2;
-              <drop><i32.const>41<dup><call:probe><print>=1;<print>=41;<end>
-output      : [0, 2, 0, 2, 1, 41]   success=True
+transcript  : <exec><i32.const>31<dup><call:probe><observe>=0;<drop><i32.const>47<dup><call:probe><observe>=2;
+              <drop><i32.const>39<dup><call:probe><observe>=0;<drop><i32.const>43<dup><call:probe><observe>=2;
+              <drop><i32.const>41<dup><call:probe><observe>=1;<print>=41;<end>
+context     : 'search: 0..63 =>=41;'  (active 17 pos, evicted 52 ISA/observe tok)
+output      : [41]   success=True
 
 # 5. Zero-shot verbal grounding (('twice', 'week') NEVER paired in training!)
 $ python -m tinyserve.cli "Q: the quick fox jumped over twice per day, how many times did he jump in a week? A:"
@@ -94,7 +96,8 @@ output      : [180, 212]   success=True
 
 # 7. Stack algorithm length generalization: 9-step Fibonacci Euclidean GCD (trained ONLY on <= 4 steps!)
 $ python -m tinyserve.cli "gcd: 89 55 =>"
-output      : [34, 21, 13, 8, 5, 3, 2, 1, 0, 1]   success=True
+context     : 'gcd: 89 55 =>=1;'  (active 16 pos, evicted 120 ISA/observe tok)
+output      : [1]   success=True
 
 # 8. Quadratic solver with observable '=ERR:neg;' fault recovery (x^2 + 4 = 0)
 $ python -m tinyserve.cli "quad: 1 0 4 =>"
@@ -107,7 +110,7 @@ transcript  :  the tree. He was very happy to see the tree and the tree.
 output      : []   faults=[]   error=None
 ```
 
-## The Instruction Set (28 action tokens, ids 1024..1051)
+## The Instruction Set (29 action tokens, ids 1024..1052)
 
 | tokens | effect on the scratchpad (stack + 8 persistent `i32` locals) |
 |---|---|
@@ -120,7 +123,8 @@ output      : []   faults=[]   error=None
 | `<call:double>` `<call:inc>` `<call:sq>` `<call:mix>` `<call:probe>` | Built-in 1-arg tools |
 | **`<call> <name>`** | **Dynamic external tool call**: invokes any tool passed via `tools={"name": fn}` (auto 0-arg or 1-arg, prefix-trie validated) |
 | `<if>` `<else>` `<end>` | Structured conditionals (max depth `3`, enforced even inside skipped branches) |
-| `<print>` | Pop `x` → output and inject observation `=x;` into context |
+| `<observe>` | Pop `x` → inject ephemeral observation `=x;` for internal loops/branching (not added to `output`; evicted on `<end>`) |
+| `<print>` | Pop `x` → user-facing `output` and inject `=x;` (kept in context after `<end>`) |
 
 ## Benchmark (`python bench.py`, Apple M1 Pro CPU)
 
@@ -168,7 +172,7 @@ output      : []   faults=[]   error=None
 tinyserve/
   model.py        Config + Llama-style Transformer forward
   tokenizer.py    51-line byte-level BPE encode/decode
-  isa.py          28 action tokens, signed i32 Interpreter, static validator, observable faults
+  isa.py          29 action tokens (incl. <observe> vs <print>), signed i32 Interpreter, static validator, faults
   engine.py       Inline decode loop, observation injection, mode-switched stream()/generate()
   controllers.py  Greedy, Sampling (top-k/top-p/rep-penalty), GoalGreedy, MustPrintGuard
   tasks.py        12 core compositional/interactive/prose/dynamic-tool families + OOD splits

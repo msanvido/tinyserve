@@ -21,11 +21,11 @@ export const ACTION_NAMES = [
   "<if>", "<else>",
   "<print>", "<end>",
   "<exec>", "<dup>", "<i32.neg>", "<i32.rem>", "<call:probe>",
-  "<i32.sqrt>", "<i32.pow>", "<i32.abs>", "<swap>", "<call>",
+  "<i32.sqrt>", "<i32.pow>", "<i32.abs>", "<swap>", "<call>", "<observe>",
 ];
 export const ACTION_ID = Object.fromEntries(ACTION_NAMES.map((n, i) => [n, BASE + i]));
 export const ID_ACTION = Object.fromEntries(ACTION_NAMES.map((n, i) => [BASE + i, n]));
-export const VOCAB_SIZE = BASE + ACTION_NAMES.length; // 1052
+export const VOCAB_SIZE = BASE + ACTION_NAMES.length; // 1053
 
 const N_LOCALS = 8;
 const MAX_STACK = 16;
@@ -232,6 +232,7 @@ export class Interpreter {
     this.terminated = false;
     this.error = null;
     this.observations = [];
+    this._obsKeep = [];
     this.calls = 0;
     this.steps = 0;
   }
@@ -267,6 +268,7 @@ export class Interpreter {
     const obs = `=ERR:${code};`;
     this.trace.push(`${opName} -> ${obs}`);
     this.observations.push(obs);
+    this._obsKeep.push(true);
   }
 
   _execDynamicCall(name) {
@@ -386,11 +388,17 @@ export class Interpreter {
       } catch (e) {
         this._fault(e instanceof RangeError ? "ovf" : "tool", name);
       }
+    } else if (name === "<observe>") {
+      const x = this._pop();
+      this.trace.push(`observe ${x}`);
+      this.observations.push(`=${x};`);
+      this._obsKeep.push(false);
     } else if (name === "<print>") {
       const x = this._pop();
       this.out.push(x);
       this.trace.push(`print ${x}`);
       this.observations.push(`=${x};`);
+      this._obsKeep.push(true);
     } else {
       throw new Error(`unknown op ${name}`);
     }
@@ -587,7 +595,7 @@ export class Interpreter {
       else if (name === "<swap>") { if (effDepth >= 2) allowed.push(aid); }
       else if (name === "<local.set>") { if (effDepth >= 1) allowed.push(aid); }
       else if (BINARY_OPS.has(name)) { if (effDepth >= 2) allowed.push(aid); }
-      else if (UNARY_OPS.has(name) || name === "<drop>" || name === "<print>") { if (effDepth >= 1) allowed.push(aid); }
+      else if (UNARY_OPS.has(name) || name === "<drop>" || name === "<observe>" || name === "<print>") { if (effDepth >= 1) allowed.push(aid); }
       else if (TOOL_NAMES.has(name)) { if (effDepth >= 1 && effCalls < MAX_CALLS) allowed.push(aid); }
       else if (name === "<call>") { if (this._hasCallableDynamicTool(effDepth, effCalls)) allowed.push(aid); }
       else if (name === "<if>") { if (effDepth >= 1 && this.frames.length < MAX_DEPTH) allowed.push(aid); }
@@ -600,7 +608,16 @@ export class Interpreter {
   popObservations() {
     const obs = this.observations;
     this.observations = [];
+    this._obsKeep = [];
     return obs;
+  }
+
+  popObservationsMeta() {
+    const obs = this.observations;
+    const keep = this._obsKeep;
+    this.observations = [];
+    this._obsKeep = [];
+    return obs.map((text, i) => ({ text, keep: Boolean(keep[i]) }));
   }
 }
 
@@ -935,9 +952,9 @@ export class TinyEngine {
       logits = this.model.step(t, cache);
       totalPos++;
 
-      for (const s of interp.popObservations()) {
+      for (const { text: s, keep } of interp.popObservationsMeta()) {
         observations.push(s);
-        if (interp.inExec) blockObs.push(s);
+        if (interp.inExec && keep) blockObs.push(s);
         for (const oid of this.tok.encode(s)) {
           if (cache.pos >= this.cfg.max_seq_len) { truncated = true; break; }
           fullIds.push(oid);
@@ -946,7 +963,8 @@ export class TinyEngine {
           totalPos++;
         }
         yield {
-          type: "observation", text: s, isErr: s.startsWith("=ERR:"), inExec: interp.inExec,
+          type: "observation", text: s, isErr: s.startsWith("=ERR:"), ephemeral: !keep,
+          inExec: interp.inExec,
           stack: [...interp.stack], locals: [...interp.locals], out: [...interp.out],
           faults: [...interp.faults], trace: [...interp.trace],
         };

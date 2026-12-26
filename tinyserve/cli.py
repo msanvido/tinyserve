@@ -194,7 +194,7 @@ def main():
             if ev["type"] == "compact":
                 print(f"  {step:3d} [CMP ] evicted {ev['evicted']} ISA tok -> kept {ev['kept']!r}  (ctx={ev['context_pos']} pos)")
             elif ev["type"] == "observation":
-                tag = "ERR " if ev["is_err"] else "OBS "
+                tag = "ERR " if ev["is_err"] else ("OBS " if ev.get("ephemeral") else "OUT ")
                 print(f"  {step:3d} [{tag}] {ev['piece']!r:<16} stack={ev['stack']} out={ev['out']}")
             else:
                 mode = "EXEC" if ev["in_exec"] else "TEXT"

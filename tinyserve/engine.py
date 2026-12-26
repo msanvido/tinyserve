@@ -289,9 +289,9 @@ class TinyEngine:
             logits = self._decode_one(t, cache)
 
             # Inject observation feedback ("=v;" or "=ERR:...;") into context + KV cache
-            for s in interp.pop_observations():
+            for s, keep in interp.pop_observations_meta():
                 observations.append(s)
-                if interp.in_exec:
+                if interp.in_exec and keep:
                     block_obs.append(s)
                 is_err = s.startswith("=ERR:")
                 for oid in self.tok.encode(s):
@@ -303,7 +303,8 @@ class TinyEngine:
                     logits = self._decode_one(oid, cache)
                     yield {
                         "type": "observation", "id": oid,
-                        "piece": self.tok.decode([oid]), "text": s, "is_err": is_err,
+                        "piece": self.tok.decode([oid]), "text": s,
+                        "is_err": is_err, "ephemeral": not keep,
                         "in_exec": interp.in_exec,
                         "stack": list(interp.stack), "locals": list(interp.locals),
                         "out": list(interp.out), "faults": list(interp.faults),

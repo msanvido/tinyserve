@@ -34,9 +34,9 @@ const model = new TinyModel(meta, bin);
 const eng = new TinyEngine(model, tok, { compactExec: Boolean(meta.compact_exec) });
 
 // 1. Model metadata & compaction enabled
-assert.equal(meta.config.vocab_size, 1052);
+assert.equal(meta.config.vocab_size, 1053);
 assert.equal(eng.compactExec, true);
-console.log("1. fp16 web model load & compactExec metadata  OK");
+console.log("1. fp16 web model load & compactExec metadata (vocab 1053)  OK");
 
 // 2. Compositional expressions: 3-digit mul, negative numbers, remainder, nested parens, OOD
 for (const [prompt, expected] of [
@@ -132,9 +132,11 @@ console.log("6. lossless <dup> tool override (-50 and 123456)  OK");
 // 7. Interactive binary search on held-out secrets (s % 4 == 1)
 for (const secret of [1, 17, 41, 61]) {
   const r = eng.generate("search: 0..63 =>", { tools: { probe: makeProbeOracle(secret) } });
-  assert.ok(r.success && r.output[r.output.length - 1] === secret, `search secret ${secret} failed: ${JSON.stringify(r)}`);
+  assert.ok(r.success, `search secret ${secret} failed: ${JSON.stringify(r)}`);
+  assert.deepEqual(r.output, [secret], `search should only <print> secret, got ${JSON.stringify(r.output)}`);
+  assert.equal(r.contextText, `search: 0..63 =>=${secret};`);
 }
-console.log("7. interactive binary search (held-out secrets 1, 17, 41, 61)  OK");
+console.log("7. interactive binary search (held-out secrets 1, 17, 41, 61; clean output=[secret])  OK");
 
 // 8. Mode-switched prose + inline <exec>...<end> + verbal OOD + 2-block locals + imperative math
 {
@@ -192,14 +194,17 @@ console.log("9. zero-shot dynamic <call> tools (test, magic, gizmo; 0 speculativ
 {
   const rG1 = eng.generate("gcd: 89 55 =>");
   assert.ok(rG1.success);
-  assert.deepEqual(rG1.output, [34, 21, 13, 8, 5, 3, 2, 1, 0, 1]);
+  assert.deepEqual(rG1.output, [1]);
+  assert.equal(rG1.contextText, "gcd: 89 55 =>=1;");
+  assert.ok(rG1.compactedTokens >= 120);
 
   const rGNoArrow = eng.generate("gcd: 89 55");
   assert.ok(rGNoArrow.success);
-  assert.deepEqual(rGNoArrow.output, [34, 21, 13, 8, 5, 3, 2, 1, 0, 1]);
+  assert.deepEqual(rGNoArrow.output, [1]);
 
   const rGNat = eng.generate("compute the greatest common denominator of 10 and 20");
-  assert.ok(rGNat.success && rGNat.output[rGNat.output.length - 1] === 10 && rGNat.text.includes("The gcd is 10."));
+  assert.ok(rGNat.success && rGNat.text.includes("The gcd is 10."));
+  assert.deepEqual(rGNat.output, [10]);
 
   const rQ1 = eng.generate("quad: 1 -5 6 =>");
   assert.ok(rQ1.success);

@@ -1211,7 +1211,10 @@ zork(x) = x * x - 1</textarea>
     }
 
     function tokenClass(ev) {
-      if (ev.type === "observation") return ev.isErr ? "tok err" : "tok obs";
+      if (ev.type === "observation") {
+        if (ev.isErr) return "tok err";
+        return ev.ephemeral ? "tok obs ephemeral" : "tok obs";
+      }
       if (ev.piece === "<exec>" || ev.piece === "<end>") return "tok exec-bound";
       if (ev.piece.startsWith("<call")) return "tok call";
       if (ev.id >= BASE) return "tok op";
@@ -1326,7 +1329,8 @@ zork(x) = x * x - 1</textarea>
       if (startIdx < 0) return;
       for (let i = startIdx; i < spans.length; i++) {
         const sp = spans[i];
-        if (!sp.classList.contains("obs") && !sp.classList.contains("err")) {
+        const kept = (sp.classList.contains("obs") && !sp.classList.contains("ephemeral")) || sp.classList.contains("err");
+        if (!kept) {
           sp.classList.add("evicted");
           sp.title += " · evicted from context on <end>";
         }
@@ -1563,7 +1567,7 @@ zork(x) = x * x - 1</textarea>
         const t0 = performance.now();
         engine = await TinyEngine.load(".");
         const dt = (performance.now() - t0).toFixed(0);
-        elStatus.textContent = `Ready · 987,776 params · 1.88 MB fp16 · ${dt}ms`;
+        elStatus.textContent = `Ready · 987,904 params · 1.88 MB fp16 · ${dt}ms`;
         elStatus.className = "pill ready";
         chkCompact.checked = engine.compactExec;
         btnStream.disabled = false;

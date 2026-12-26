@@ -1108,7 +1108,10 @@ zork(x) = x * x - 1</textarea>
     }
 
     function tokenClass(ev) {
-      if (ev.type === "observation") return ev.isErr ? "tok err" : "tok obs";
+      if (ev.type === "observation") {
+        if (ev.isErr) return "tok err";
+        return ev.ephemeral ? "tok obs ephemeral" : "tok obs";
+      }
       if (ev.piece === "<exec>" || ev.piece === "<end>") return "tok exec-bound";
       if (ev.piece.startsWith("<call")) return "tok call";
       if (ev.id >= BASE) return "tok op";
@@ -1178,7 +1181,7 @@ zork(x) = x * x - 1</textarea>
       box.innerHTML = `
         <h1>tiny-serve</h1>
         <p>
-          A 987K-parameter language model with a deterministic 28-opcode Logic Head, running locally in your browser.
+          A 988K-parameter language model with a deterministic 29-opcode Logic Head, running locally in your browser.
         </p>
         <div class="starter-grid"></div>
       `;
@@ -1278,8 +1281,10 @@ zork(x) = x * x - 1</textarea>
       }
       if (startIdx < 0) return;
       for (let i = startIdx; i < spans.length; i++) {
-        if (!spans[i].classList.contains("obs") && !spans[i].classList.contains("err")) {
-          spans[i].classList.add("evicted");
+        const sp = spans[i];
+        const kept = (sp.classList.contains("obs") && !sp.classList.contains("ephemeral")) || sp.classList.contains("err");
+        if (!kept) {
+          sp.classList.add("evicted");
         }
       }
     }

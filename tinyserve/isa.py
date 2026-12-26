@@ -1,6 +1,6 @@
 """Action tokens on a scratchpad — a tiny WebAssembly-flavoured ISA (v4).
 
-Vocab = 1024 BPE text tokens + 28 action tokens (ids 1024..1051):
+Vocab = 1024 BPE text tokens + 29 action tokens (ids 1024..1052):
 
   Mode switch:
     <exec>                     enter execution mode (starts an ISA block)
@@ -28,7 +28,8 @@ Vocab = 1024 BPE text tokens + 28 action tokens (ids 1024..1051):
 
   Control flow & observation feedback:
     <if> <else> <end>          structured conditional (max nesting depth 3)
-    <print>                    pop x -> output; engine injects observation "=x;" into context
+    <observe>                  pop x -> inject internal observation "=x;" (not added to user output; evicted on <end>)
+    <print>                    pop x -> user output; engine injects observation "=x;" (kept on <end>)
 
 Key design invariants:
   1. Mode-switched constrained decoding: free prose outside <exec>, static ISA grammar inside.
@@ -50,11 +51,11 @@ ACTION_NAMES = [
     "<if>", "<else>",
     "<print>", "<end>",
     "<exec>", "<dup>", "<i32.neg>", "<i32.rem>", "<call:probe>",
-    "<i32.sqrt>", "<i32.pow>", "<i32.abs>", "<swap>", "<call>",
+    "<i32.sqrt>", "<i32.pow>", "<i32.abs>", "<swap>", "<call>", "<observe>",
 ]
 ACTION_ID = {n: BASE + i for i, n in enumerate(ACTION_NAMES)}
 ID_ACTION = {v: k for k, v in ACTION_ID.items()}
-VOCAB_SIZE = BASE + len(ACTION_NAMES)          # 1052
+VOCAB_SIZE = BASE + len(ACTION_NAMES)          # 1053
 
 N_LOCALS = 8
 MAX_STACK = 16
@@ -202,6 +203,7 @@ class Interpreter:
         self.terminated: bool = False
         self.error: str | None = None          # fatal structural/grammar error (unconstrained mode)
         self.observations: list[str] = []      # pending "=v;" or "=ERR:code;" strings
+        self._obs_keep: list[bool] = []        # True for <print>/fault (kept on <end>), False for <observe>
         self.calls: int = 0
         self.steps: int = 0
 
@@ -238,6 +240,7 @@ class Interpreter:
         obs = f"=ERR:{code};"
         self.trace.append(f"{op_name} -> {obs}")
         self.observations.append(obs)
+        self._obs_keep.append(True)
 
     def _exec_dynamic_call(self, name: str):
         if name not in self.dynamic_tools:
@@ -404,11 +407,17 @@ class Interpreter:
                 self._fault("ovf", name)
             except Exception as e:
                 self._fault("tool", f"{name}({x}): {e}")
+        elif name == "<observe>":
+            x = self._pop()
+            self.trace.append(f"observe {x}")
+            self.observations.append(f"={x};")
+            self._obs_keep.append(False)
         elif name == "<print>":
             x = self._pop()
             self.out.append(x)
             self.trace.append(f"print {x}")
             self.observations.append(f"={x};")
+            self._obs_keep.append(True)
         else:
             raise ValueError("unknown op " + name)
 
@@ -682,7 +691,7 @@ class Interpreter:
             elif name in BINARY_OPS:
                 if eff_depth >= 2:
                     allowed.append(aid)
-            elif name in UNARY_OPS or name in ("<drop>", "<print>"):
+            elif name in UNARY_OPS or name in ("<drop>", "<observe>", "<print>"):
                 if eff_depth >= 1:
                     allowed.append(aid)
             elif name in TOOL_NAMES:
@@ -711,7 +720,13 @@ class Interpreter:
 
     def pop_observations(self) -> list[str]:
         obs, self.observations = self.observations, []
+        self._obs_keep = []
         return obs
+
+    def pop_observations_meta(self) -> list[tuple[str, bool]]:
+        obs, keep = self.observations, self._obs_keep
+        self.observations, self._obs_keep = [], []
+        return list(zip(obs, keep))
 
     def result(self) -> dict:
         return dict(

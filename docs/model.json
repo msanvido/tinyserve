@@ -1,7 +1,7 @@
 {
   "format": "tinyserve-fp16-v1",
   "config": {
-    "vocab_size": 1052,
+    "vocab_size": 1053,
     "d_model": 128,
     "n_layers": 4,
     "n_heads": 4,
@@ -40,20 +40,21 @@
     "<i32.pow>",
     "<i32.abs>",
     "<swap>",
-    "<call>"
+    "<call>",
+    "<observe>"
   ],
   "compact_exec": true,
-  "total_bytes": 1975552,
+  "total_bytes": 1975808,
   "tensors": [
     {
       "name": "model.embed_tokens.weight",
       "shape": [
-        1052,
+        1053,
         128
       ],
-      "numel": 134656,
+      "numel": 134784,
       "byte_offset": 0,
-      "byte_length": 269312
+      "byte_length": 269568
     },
     {
       "name": "model.layers.0.input_layernorm.weight",
@@ -61,7 +62,7 @@
         128
       ],
       "numel": 128,
-      "byte_offset": 269312,
+      "byte_offset": 269568,
       "byte_length": 256
     },
     {
@@ -71,7 +72,7 @@
         128
       ],
       "numel": 16384,
-      "byte_offset": 269568,
+      "byte_offset": 269824,
       "byte_length": 32768
     },
     {
@@ -81,7 +82,7 @@
         128
       ],
       "numel": 16384,
-      "byte_offset": 302336,
+      "byte_offset": 302592,
       "byte_length": 32768
     },
     {
@@ -91,7 +92,7 @@
         128
       ],
       "numel": 16384,
-      "byte_offset": 335104,
+      "byte_offset": 335360,
       "byte_length": 32768
     },
     {
@@ -101,7 +102,7 @@
         128
       ],
       "numel": 16384,
-      "byte_offset": 367872,
+      "byte_offset": 368128,
       "byte_length": 32768
     },
     {
@@ -110,7 +111,7 @@
         128
       ],
       "numel": 128,
-      "byte_offset": 400640,
+      "byte_offset": 400896,
       "byte_length": 256
     },
     {
@@ -120,7 +121,7 @@
         128
       ],
       "numel": 49152,
-      "byte_offset": 400896,
+      "byte_offset": 401152,
       "byte_length": 98304
     },
     {
@@ -130,7 +131,7 @@
         128
       ],
       "numel": 49152,
-      "byte_offset": 499200,
+      "byte_offset": 499456,
       "byte_length": 98304
     },
     {
@@ -140,7 +141,7 @@
         384
       ],
       "numel": 49152,
-      "byte_offset": 597504,
+      "byte_offset": 597760,
       "byte_length": 98304
     },
     {
@@ -149,7 +150,7 @@
         128
       ],
       "numel": 128,
-      "byte_offset": 695808,
+      "byte_offset": 696064,
       "byte_length": 256
     },
     {
@@ -159,7 +160,7 @@
         128
       ],
       "numel": 16384,
-      "byte_offset": 696064,
+      "byte_offset": 696320,
       "byte_length": 32768
     },
     {
@@ -169,7 +170,7 @@
         128
       ],
       "numel": 16384,
-      "byte_offset": 728832,
+      "byte_offset": 729088,
       "byte_length": 32768
     },
     {
@@ -179,7 +180,7 @@
         128
       ],
       "numel": 16384,
-      "byte_offset": 761600,
+      "byte_offset": 761856,
       "byte_length": 32768
     },
     {
@@ -189,7 +190,7 @@
         128
       ],
       "numel": 16384,
-      "byte_offset": 794368,
+      "byte_offset": 794624,
       "byte_length": 32768
     },
     {
@@ -198,7 +199,7 @@
         128
       ],
       "numel": 128,
-      "byte_offset": 827136,
+      "byte_offset": 827392,
       "byte_length": 256
     },
     {
@@ -208,7 +209,7 @@
         128
       ],
       "numel": 49152,
-      "byte_offset": 827392,
+      "byte_offset": 827648,
       "byte_length": 98304
     },
     {
@@ -218,7 +219,7 @@
         128
       ],
       "numel": 49152,
-      "byte_offset": 925696,
+      "byte_offset": 925952,
       "byte_length": 98304
     },
     {
@@ -228,7 +229,7 @@
         384
       ],
       "numel": 49152,
-      "byte_offset": 1024000,
+      "byte_offset": 1024256,
       "byte_length": 98304
     },
     {
@@ -237,7 +238,7 @@
         128
       ],
       "numel": 128,
-      "byte_offset": 1122304,
+      "byte_offset": 1122560,
       "byte_length": 256
     },
     {
@@ -247,7 +248,7 @@
         128
       ],
       "numel": 16384,
-      "byte_offset": 1122560,
+      "byte_offset": 1122816,
       "byte_length": 32768
     },
     {
@@ -257,7 +258,7 @@
         128
       ],
       "numel": 16384,
-      "byte_offset": 1155328,
+      "byte_offset": 1155584,
       "byte_length": 32768
     },
     {
@@ -267,7 +268,7 @@
         128
       ],
       "numel": 16384,
-      "byte_offset": 1188096,
+      "byte_offset": 1188352,
       "byte_length": 32768
     },
     {
@@ -277,7 +278,7 @@
         128
       ],
       "numel": 16384,
-      "byte_offset": 1220864,
+      "byte_offset": 1221120,
       "byte_length": 32768
     },
     {
@@ -286,7 +287,7 @@
         128
       ],
       "numel": 128,
-      "byte_offset": 1253632,
+      "byte_offset": 1253888,
       "byte_length": 256
     },
     {
@@ -296,7 +297,7 @@
         128
       ],
       "numel": 49152,
-      "byte_offset": 1253888,
+      "byte_offset": 1254144,
       "byte_length": 98304
     },
     {
@@ -306,7 +307,7 @@
         128
       ],
       "numel": 49152,
-      "byte_offset": 1352192,
+      "byte_offset": 1352448,
       "byte_length": 98304
     },
     {
@@ -316,7 +317,7 @@
         384
       ],
       "numel": 49152,
-      "byte_offset": 1450496,
+      "byte_offset": 1450752,
       "byte_length": 98304
     },
     {
@@ -325,7 +326,7 @@
         128
       ],
       "numel": 128,
-      "byte_offset": 1548800,
+      "byte_offset": 1549056,
       "byte_length": 256
     },
     {
@@ -335,7 +336,7 @@
         128
       ],
       "numel": 16384,
-      "byte_offset": 1549056,
+      "byte_offset": 1549312,
       "byte_length": 32768
     },
     {
@@ -345,7 +346,7 @@
         128
       ],
       "numel": 16384,
-      "byte_offset": 1581824,
+      "byte_offset": 1582080,
       "byte_length": 32768
     },
     {
@@ -355,7 +356,7 @@
         128
       ],
       "numel": 16384,
-      "byte_offset": 1614592,
+      "byte_offset": 1614848,
       "byte_length": 32768
     },
     {
@@ -365,7 +366,7 @@
         128
       ],
       "numel": 16384,
-      "byte_offset": 1647360,
+      "byte_offset": 1647616,
       "byte_length": 32768
     },
     {
@@ -374,7 +375,7 @@
         128
       ],
       "numel": 128,
-      "byte_offset": 1680128,
+      "byte_offset": 1680384,
       "byte_length": 256
     },
     {
@@ -384,7 +385,7 @@
         128
       ],
       "numel": 49152,
-      "byte_offset": 1680384,
+      "byte_offset": 1680640,
       "byte_length": 98304
     },
     {
@@ -394,7 +395,7 @@
         128
       ],
       "numel": 49152,
-      "byte_offset": 1778688,
+      "byte_offset": 1778944,
       "byte_length": 98304
     },
     {
@@ -404,7 +405,7 @@
         384
       ],
       "numel": 49152,
-      "byte_offset": 1876992,
+      "byte_offset": 1877248,
       "byte_length": 98304
     },
     {
@@ -413,7 +414,7 @@
         128
       ],
       "numel": 128,
-      "byte_offset": 1975296,
+      "byte_offset": 1975552,
       "byte_length": 256
     }
   ]

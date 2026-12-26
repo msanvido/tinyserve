@@ -148,6 +148,7 @@ def expand_compacted_examples(examples: list[dict]) -> list[dict]:
     EXEC_ID = ACTION_ID["<exec>"]
     IF_ID = ACTION_ID["<if>"]
     END_ID = ACTION_ID["<end>"]
+    OBS_ID = ACTION_ID["<observe>"]
     out: list[dict] = []
 
     for ex in examples:
@@ -170,16 +171,22 @@ def expand_compacted_examples(examples: list[dict]) -> list[dict]:
                 depth = 0
                 j = i + 1
                 obs_ids: list[int] = []
+                last_op = EXEC_ID
                 while j < n:
                     tok_id = ids[j]
                     if tok_id == IF_ID:
                         depth += 1
+                        last_op = tok_id
                     elif tok_id == END_ID:
                         if depth == 0:
                             break
                         depth -= 1
+                        last_op = tok_id
                     elif mask[j] == 0:
-                        obs_ids.append(tok_id)
+                        if last_op != OBS_ID:
+                            obs_ids.append(tok_id)
+                    elif tok_id >= BASE:
+                        last_op = tok_id
                     j += 1
                 end_idx = min(j, n - 1)
                 block_ids = ids[i:end_idx + 1]
@@ -239,13 +246,13 @@ def main():
     ap.add_argument("--prose-base", default="weights/base.pt", help="frozen base checkpoint for prose replay")
     ap.add_argument("--out", default="weights/fc.pt")
     ap.add_argument("--log", default="weights/train_log.json", help="JSON metrics log path")
-    ap.add_argument("--steps", type=int, default=4500)
+    ap.add_argument("--steps", type=int, default=5500)
     ap.add_argument("--batch", type=int, default=32)
     ap.add_argument("--lr", type=float, default=2.0e-3)
     ap.add_argument("--n_train", type=int, default=75000)
-    ap.add_argument("--n_algos", type=int, default=20000, help="modular stack algorithms (gcd, quad, sort3, collatz)")
+    ap.add_argument("--n_algos", type=int, default=25000, help="modular stack algorithms (gcd, quad, sort3, collatz)")
     ap.add_argument("--n_val", type=int, default=2500)
-    ap.add_argument("--n_prose", type=int, default=20000, help="generative prose replay samples from base.pt")
+    ap.add_argument("--n_prose", type=int, default=35000, help="generative prose replay samples from base.pt")
     ap.add_argument("--device", default="auto")
     ap.add_argument("--seed", type=int, default=1337)
     ap.add_argument("--scratch", action="store_true", help="ablation: train from random init")

@@ -42,7 +42,7 @@ FAMILIES = [
     "expr", "div_err", "sort2", "clamp", "iris", "adapt",
     "search", "word", "verbal", "chain_exec", "imperative", "dyn_tool",
 ]
-FAMILY_WEIGHTS = [0.19, 0.06, 0.05, 0.05, 0.05, 0.06, 0.11, 0.09, 0.09, 0.06, 0.09, 0.10]
+FAMILY_WEIGHTS = [0.16, 0.06, 0.05, 0.05, 0.05, 0.06, 0.11, 0.09, 0.09, 0.06, 0.09, 0.13]
 
 CALLS = {f: A[FN_TOKEN[f]] for f in ("double", "inc", "sq", "mix", "probe")}
 BIN_TOK = {
@@ -56,14 +56,35 @@ NAMES = ["Maya", "Leo", "Sam", "Nora", "Eli", "Zoe"]
 ITEMS = ["apples", "books", "marbles", "stickers", "pencils", "coins"]
 ITEMS2 = ["pens", "cups", "hats", "balls", "cards", "boxes"]
 
-# Dynamic external tool names (32 train names; 'test', 'gizmo', 'zork', 'magic' strictly HELD OUT!)
+# Dynamic external tool names (96 diverse train names; 'test', 'gizmo', 'zork', 'magic' strictly HELD OUT!)
 DYN_TOOL_TRAIN_NAMES = [
     "alpha", "beta", "price", "bonus", "temp", "score", "rate", "tax",
     "val", "sensor", "item", "fee", "cost", "depth", "count", "speed",
     "level", "limit", "base", "delta", "num", "data", "key", "mass",
     "load", "gain", "size", "step", "watt", "volt", "unit", "gold",
+    "rest", "best", "west", "nest", "chest", "quest", "guest", "crest",
+    "metric", "fabric", "static", "public", "basic", "optic", "sonic", "logic",
+    "widget", "budget", "offset", "margin", "factor", "radius", "height", "weight",
+    "length", "width", "volume", "energy", "power", "charge", "flux", "pulse",
+    "signal", "target", "cursor", "buffer", "cache", "queue", "stack", "index",
+    "token", "frame", "block", "chunk", "shard", "layer", "graph", "route",
+    "quota", "clock", "timer", "epoch", "phase", "drift", "slope", "grade",
+    "scale", "ratio", "yield", "total", "batch", "gauge", "spark", "prime",
 ]
 DYN_TOOL_OOD_NAMES = ["test", "gizmo", "zork", "magic"]
+_DYN_FORBIDDEN = frozenset(DYN_TOOL_OOD_NAMES) | frozenset({"double", "inc", "sq", "mix", "probe"})
+
+
+def _sample_dyn_name(rng: random.Random, pool: list[str], split: str) -> str:
+    """Sample a dynamic tool name: 50% dictionary words + 50% random 3..6 letter identifiers
+    during training so the 988K model learns general zero-shot <call> induction instead of
+    memorizing a closed list (strictly excluding DYN_TOOL_OOD_NAMES and built-in tools)."""
+    if split != "train" or rng.random() < 0.75:
+        return rng.choice(pool)
+    while True:
+        cand = "".join(rng.choices("abcdefghijklmnopqrstuvwxyz", k=rng.randrange(3, 7)))
+        if cand not in _DYN_FORBIDDEN:
+            return cand
 
 NUM_WORDS = [
     ("once", 1), ("one time", 1), ("twice", 2), ("three times", 3), ("four times", 4),
@@ -446,24 +467,21 @@ def make_task(tok, rng: random.Random, fam: str | None = None, split: str = "tra
         prompt = "search: 0..63 =>"
         b.prompt(prompt).emit([EX])
         lo, hi = 0, 63
-        printed: list[int] = []
         first = True
         while lo <= hi:
             mid = (lo + hi) // 2
             res = 0 if mid < secret else (1 if mid == secret else 2)
-            printed.append(res)
             prefix = [] if first else [A["<drop>"]]
             first = False
-            b.emit(prefix + _push_const(mid) + [DUP, CALLS["probe"], PRINT]).obs(f"={res};")
+            b.emit(prefix + _push_const(mid) + [DUP, CALLS["probe"], A["<observe>"]]).obs(f"={res};")
             if res == 1:
                 break
             elif res == 0:
                 lo = mid + 1
             else:
                 hi = mid - 1
-        printed.append(secret)
         b.emit([PRINT]).obs(f"={secret};").emit([END])
-        target = printed
+        target = [secret]
         tools = {"probe": make_probe_oracle(secret)}
 
     elif fam == "word":
@@ -681,10 +699,10 @@ def make_task(tok, rng: random.Random, fam: str | None = None, split: str = "tra
 
     else:  # dyn_tool: prompt-declared dynamic external tools via <call>name
         pool = DYN_TOOL_TRAIN_NAMES if split == "train" else DYN_TOOL_OOD_NAMES
-        tpl = rng.randrange(5)
+        tpl = rng.randrange(6)
         sep = rng.choice(["", " "])
         if tpl in (0, 1):  # single 0-arg tool + arithmetic/math (incl. user's exact format!)
-            tname = rng.choice(pool)
+            tname = _sample_dyn_name(rng, pool, split)
             tval = rng.randrange(-30, 120)
             t_ids = tok.encode(tname)
             desc = rng.choice([
@@ -723,8 +741,11 @@ def make_task(tok, rng: random.Random, fam: str | None = None, split: str = "tra
             b.prompt(prompt).emit_text(" ").emit([EX] + code).obs(f"={val};").emit([END]).emit_text(f" The answer is {val}.")
             target, expect_text = [val], f"The answer is {val}."
             tools = {tname: (lambda v=tval: v)}
-        elif tpl == 2:  # two 0-arg tools combined
-            n1, n2 = rng.sample(pool, 2)
+        elif tpl in (2, 3):  # two 0-arg tools combined
+            n1 = _sample_dyn_name(rng, pool, split)
+            n2 = _sample_dyn_name(rng, pool, split)
+            while n2 == n1:
+                n2 = _sample_dyn_name(rng, pool, split)
             v1, v2 = rng.randrange(1, 100), rng.randrange(1, 100)
             op_w, op_s = rng.choice([("add", "+"), ("multiply", "*")])
             val = _eval_bin(op_s, v1, v2)
@@ -735,8 +756,11 @@ def make_task(tok, rng: random.Random, fam: str | None = None, split: str = "tra
             b.prompt(prompt).emit_text(" ").emit([EX] + code).obs(f"={val};").emit([END]).emit_text(f" The answer is {val}.")
             target, expect_text = [val], f"The answer is {val}."
             tools = {n1: (lambda v=v1: v), n2: (lambda v=v2: v)}
-        elif tpl == 3:  # distractor tool: 2 declared, only 1 requested!
-            n1, n2 = rng.sample(pool, 2)
+        elif tpl == 4:  # distractor tool: 2 declared, only 1 requested!
+            n1 = _sample_dyn_name(rng, pool, split)
+            n2 = _sample_dyn_name(rng, pool, split)
+            while n2 == n1:
+                n2 = _sample_dyn_name(rng, pool, split)
             v1, v2 = rng.randrange(1, 100), rng.randrange(1, 100)
             k = rng.randrange(1, 30)
             pick_first = rng.random() < 0.5
@@ -750,7 +774,7 @@ def make_task(tok, rng: random.Random, fam: str | None = None, split: str = "tra
             target, expect_text = [val], f"The answer is {val}."
             tools = {n1: (lambda v=v1: v), n2: (lambda v=v2: v)}
         else:  # 1-arg dynamic external tool!
-            tname = rng.choice(pool)
+            tname = _sample_dyn_name(rng, pool, split)
             x = rng.randrange(1, 60)
             k = rng.randrange(1, 30)
             fn = lambda z: 3 * z + 2
