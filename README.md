@@ -155,6 +155,7 @@ demos/lab.html    interactive action-token lab: calculator, scratchpad sort, too
 bench.py          accuracy + speed benchmark
 tests/test_quick.py
 MODEL_CARD.md
+REPORT.md         technical report for an external reviewer: what is built + how it is trained + evaluation
 RELATED.md        related work: zero-gradient circuit grafting, executing arithmetic, looped transformers, universal LMs
 ```
 
