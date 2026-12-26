@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import math
+import time
 from dataclasses import dataclass, field
 
 import torch
@@ -51,6 +52,7 @@ class GenResult:
     truncated: bool = False        # True if max_seq_len was reached
     cost: int = 0                  # forward positions processed (batch * seq_len)
     calls: int = 0                 # forward calls
+    elapsed_ms: float = 0.0        # wall-clock inference time in milliseconds
 
 
 class TinyEngine:
@@ -139,13 +141,31 @@ class TinyEngine:
         return logits
 
     # ------------------------------------------------------------------ streaming decode loop
+    def _top5(self, logits: torch.Tensor, mask, temp: float = 1.0) -> list[dict]:
+        lg = logits if mask is None else logits.masked_fill(~mask.to(logits.device), float("-inf"))
+        if temp > 0 and temp != 1.0:
+            lg = lg / temp
+        probs = F.softmax(lg, dim=-1)
+        k = min(5, int(mask.sum().item()) if mask is not None else logits.numel())
+        if k <= 0:
+            return []
+        vals, idxs = torch.topk(probs, k)
+        out = []
+        for p, tid in zip(vals.tolist(), idxs.tolist()):
+            piece = "<|endoftext|>" if tid == self.tok.special_id else self.piece(tid)
+            out.append({"id": int(tid), "piece": piece, "prob": float(p)})
+        return out
+
     def stream(self, prompt, controller=None, max_new: int = 220, seed: int = 0,
                constrained: bool = True, stop_on_end: bool = False, stop_on_eos: bool = True,
-               tools: dict | None = None, start_in_exec: bool = False):
+               tools: dict | None = None, start_in_exec: bool = False,
+               include_top5: bool = True):
         """Generator of live events:
-             {"type": "token", "id", "piece", "interp"}          one committed model token
-             {"type": "observation", "id", "piece", "text"}      feedback injected after <print>/fault
-             {"type": "done", "result": GenResult}               last event
+             {"type": "token", "id", "piece", "was_exec", "in_exec", "top5",
+              "stack", "locals", "out", "faults", "trace", "interp"}   one committed model token
+             {"type": "observation", "id", "piece", "text", "is_err",
+              "in_exec", "stack", "locals", "out", "faults", "trace"}  feedback injected after <print>/fault
+             {"type": "done", "result": GenResult}                     last event
 
         Mode-switching:
           - By default (start_in_exec=False, stop_on_end=False), generation starts in text mode,
@@ -154,8 +174,11 @@ class TinyEngine:
           - Set stop_on_end=True to stop immediately after the first top-level <end>.
         """
         from .controllers import GreedyController
+        t0 = time.perf_counter()
         controller = controller or GreedyController()
         ids = self.tok.encode(prompt) if isinstance(prompt, str) else list(prompt)
+        if not ids:
+            ids = [self.tok.special_id]
         if len(ids) >= self.cfg.max_seq_len:
             ids = ids[:self.cfg.max_seq_len]
         self.cost, self.calls = 0, 0
@@ -166,6 +189,7 @@ class TinyEngine:
         interp = Interpreter(self.tok, tools=merged_tools, start_in_exec=start_in_exec)
         self.interp = interp
         controller.bind(self, seed)
+        ctrl_temp = float(getattr(controller, "temp", 1.0) or 1.0)
 
         new: list[int] = []
         full: list[int] = []
@@ -180,19 +204,33 @@ class TinyEngine:
             mask = interp.mask(self.cfg.vocab_size) if constrained else None
             if mask is not None and not bool(mask.any()):
                 break
+            top5 = self._top5(logits, mask, ctrl_temp) if include_top5 else []
             t = int(controller.next_token(logits, new, mask))
             new.append(t)
             full.append(t)
-            piece = self.piece(t)
+            piece = "<|endoftext|>" if t == self.tok.special_id else self.piece(t)
+            was_exec = interp.in_exec
 
             if t == self.tok.special_id:
                 eos_hit = True
                 if stop_on_eos:
-                    yield {"type": "token", "id": t, "piece": "<|endoftext|>", "interp": interp}
+                    yield {
+                        "type": "token", "id": t, "piece": "<|endoftext|>",
+                        "was_exec": was_exec, "in_exec": interp.in_exec, "top5": top5,
+                        "stack": list(interp.stack), "locals": list(interp.locals),
+                        "out": list(interp.out), "faults": list(interp.faults),
+                        "trace": list(interp.trace), "interp": interp,
+                    }
                     break
 
             block_or_err = interp.feed(t)
-            yield {"type": "token", "id": t, "piece": piece, "interp": interp}
+            yield {
+                "type": "token", "id": t, "piece": piece,
+                "was_exec": was_exec, "in_exec": interp.in_exec, "top5": top5,
+                "stack": list(interp.stack), "locals": list(interp.locals),
+                "out": list(interp.out), "faults": list(interp.faults),
+                "trace": list(interp.trace), "interp": interp,
+            }
 
             if interp.error is not None:
                 break
@@ -207,13 +245,21 @@ class TinyEngine:
             # Inject observation feedback ("=v;" or "=ERR:...;") into context + KV cache
             for s in interp.pop_observations():
                 observations.append(s)
+                is_err = s.startswith("=ERR:")
                 for oid in self.tok.encode(s):
                     if cache.pos >= self.cfg.max_seq_len:
                         truncated = True
                         break
                     full.append(oid)
                     logits = self._decode_one(oid, cache)
-                    yield {"type": "observation", "id": oid, "piece": self.tok.decode([oid]), "text": s}
+                    yield {
+                        "type": "observation", "id": oid,
+                        "piece": self.tok.decode([oid]), "text": s, "is_err": is_err,
+                        "in_exec": interp.in_exec,
+                        "stack": list(interp.stack), "locals": list(interp.locals),
+                        "out": list(interp.out), "faults": list(interp.faults),
+                        "trace": list(interp.trace),
+                    }
                 if truncated:
                     break
             if truncated:
@@ -236,6 +282,7 @@ class TinyEngine:
             truncated=truncated,
             cost=self.cost,
             calls=self.calls,
+            elapsed_ms=(time.perf_counter() - t0) * 1000.0,
         )
         yield {"type": "done", "result": result}
 
@@ -245,7 +292,8 @@ class TinyEngine:
         """Consume stream(); on_token(event) is called for every token / observation event."""
         result = None
         for ev in self.stream(prompt, controller, max_new, seed, constrained, stop_on_end,
-                              stop_on_eos, tools=tools, start_in_exec=start_in_exec):
+                              stop_on_eos, tools=tools, start_in_exec=start_in_exec,
+                              include_top5=(on_token is not None)):
             if ev["type"] == "done":
                 result = ev["result"]
             elif on_token is not None:

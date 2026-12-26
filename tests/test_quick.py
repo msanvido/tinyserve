@@ -219,4 +219,36 @@ r_syn4 = eng.generate("solve quadratic 1 -5 6", GreedyController())
 assert r_syn4.success and r_syn4.output == [2, 3] and "The roots are 2 and 3." in r_syn4.text, r_syn4
 print("16. tightened skipped-branch validator + natural algorithm synonyms (gcd/divisor/denominator, sort, solve)  OK")
 
-print("\nAll 16 checks passed!")
+# 17. Python <-> JS engine & CLI parity (empty prompt, stream top-5 + snapshots, unified --tool syntax)
+from tinyserve.cli import _parse_tool_spec
+
+r_empty = eng.generate("", GreedyController(), max_new=8)
+assert r_empty.error is None and r_empty.elapsed_ms > 0, r_empty
+
+tok_events = []
+obs_events = []
+for ev in eng.stream("Q: Share 24 apples among 0 friends. How many each? A:", GreedyController()):
+    if ev["type"] == "token":
+        tok_events.append(ev)
+    elif ev["type"] == "observation":
+        obs_events.append(ev)
+assert tok_events and obs_events
+# Top-5 probabilities present, valid, and top-1 matches greedy token
+for ev in tok_events:
+    assert ev["top5"] and ev["top5"][0]["id"] == ev["id"]
+    assert 0.0 < sum(x["prob"] for x in ev["top5"]) <= 1.0001
+# Snapshots are immutable point-in-time copies (earlier empty stack wasn't mutated later)
+assert any(len(ev["stack"]) > 0 for ev in tok_events) and tok_events[0]["stack"] == []
+assert any(ev["is_err"] for ev in obs_events)
+
+n0, f0 = _parse_tool_spec("test = 10")
+n1, f1 = _parse_tool_spec("gizmo(x) = 3 * x + 2")
+n2, f2 = _parse_tool_spec("fee=x: x // 4")
+n3, f3 = _parse_tool_spec("half(x) = -x / 2")
+assert (n0, f0()) == ("test", 10)
+assert (n1, f1(10)) == ("gizmo", 32)
+assert (n2, f2(20)) == ("fee", 5)
+assert (n3, f3(7)) == ("half", -3)   # truncating toward zero, matching JS Math.trunc
+print("17. Python <-> JS parity (empty prompt, top-5 + immutable snapshots, JS/Python --tool parser)  OK")
+
+print("\nAll 17 checks passed!")

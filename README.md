@@ -20,7 +20,7 @@ just computed.
 pip install -r requirements.txt     # torch only
 python demo.py                      # live token-by-token stream across 6 capabilities
 python bench.py                     # ID + compositional OOD + binary search + Iris + speed
-python tests/test_quick.py          # 16 correctness, safety & algorithm checks
+python tests/test_quick.py          # 17 correctness, safety, algorithm & JS-parity checks
 python rl.py                        # observation-masked GRPO RL (~38s CPU, 7/80 -> 80/80, 0 teacher programs)
 python -m tinyserve.cli "gcd: 89 55 =>"
 python -m tinyserve.cli "quad: 1 0 4 =>"
@@ -159,7 +159,7 @@ tinyserve/
   controllers.py  Greedy, Sampling (top-k/top-p/rep-penalty), GoalGreedy, MustPrintGuard
   tasks.py        12 core compositional/interactive/prose/dynamic-tool families + OOD splits
   algos.py        4 modular stack algorithms (gcd, quad, sort3, collatz) + length-gen splits
-  cli.py          One-shot CLI (supports --secret, --sample, --unconstrained, --device)
+  cli.py          CLI with --stream, --inspect (top-5 + stack), --temp, --secret, --tool
 weights/          fc.pt (v4, vocab 1052), base.pt (TinyStories, vocab 1024), tokenizer.json, *_log.json
 train.py          Loss-masked example-aligned SFT + base.pt prose replay (+ ablations)
 rl.py             Observation-masked GRPO RL post-training (verifiable interpreter reward + SFT anchor)

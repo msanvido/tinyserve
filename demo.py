@@ -1,5 +1,5 @@
-"""Live demo of tiny-serve (v3): inline action-token execution, mode switching,
-observable faults, and causal observation-driven reasoning.
+"""Live demo of tiny-serve (v4): inline action-token execution, mode switching,
+observable faults, dynamic tools, and causal observation-driven reasoning.
 
     python demo.py
 """
@@ -15,9 +15,9 @@ def live(prompt, eng, controller=None, tools=None, title=None):
     print(f">> {prompt!r}")
     for ev in eng.stream(prompt, controller or GreedyController(), max_new=128, tools=tools):
         if ev["type"] == "token":
-            it = ev["interp"]
-            mode = "EXEC" if it.in_exec else "TEXT"
-            print(f"   [{mode}] {ev['piece']:<14} stack={it.stack} locals={it.locals[:4]} out={it.out}")
+            mode = "EXEC" if ev["in_exec"] else "TEXT"
+            p1 = ev["top5"][0]["prob"] * 100.0 if ev["top5"] else 0.0
+            print(f"   [{mode}] {ev['piece']:<14} p={p1:5.1f}%  stack={ev['stack']} locals={ev['locals'][:4]} out={ev['out']}")
         elif ev["type"] == "observation":
             print(f"   [OBS ] injected {ev['piece']!r}   ({ev['text']!r})")
         else:
