@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>tiny-serve action-token lab</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --line:#d7dbe2; --ink:#1c2330; --muted:#5c6779; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); padding:14px 16px 30px;
+         font:13px/1.45 -apple-system,"SF Pro Text","Helvetica Neue",Arial,sans-serif; }
+  h1 { font-size:18px; margin:0 0 2px; }
+  .sub { color:var(--muted); font-size:12.5px; margin:0 0 10px; }
+  .mono { font-family: ui-monospace,"SF Mono",Menlo,monospace; }
+  .tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+  .tabs button { border:1.5px solid var(--line); background:#fff; border-radius:999px; padding:5px 14px; font:inherit; font-size:13px; cursor:pointer; }
+  .tabs button.on { background:#1e293b; color:#fff; border-color:#1e293b; }
+  .card { background:var(--card); border:1.5px solid var(--line); border-radius:12px; padding:10px 14px; margin-bottom:10px; }
+  .row { display:flex; align-items:center; gap:10px; margin:7px 0; flex-wrap:wrap; }
+  .row label { width:170px; color:var(--muted); font-size:12.5px; }
+  input[type=range] { flex:1; min-width:120px; accent-color:#2563eb; }
+  .val { font-family: ui-monospace,Menlo,monospace; font-weight:650; width:80px; text-align:right; }
+  button.act { border:1.5px solid var(--line); background:#fff; border-radius:999px; padding:4px 12px; font:inherit; font-size:12.5px; cursor:pointer; }
+  button.act:hover { background:#f1f5f9; }
+  button.act.on { background:#1e293b; color:#fff; border-color:#1e293b; }
+  button.pri { background:#1e293b; color:#fff; border-color:#1e293b; }
+  .prompt { font-family: ui-monospace,Menlo,monospace; background:#f1f5f9; border-radius:8px; padding:6px 9px; margin-top:6px; }
+  .tokens { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; min-height:52px; }
+  .tok { font-family: ui-monospace,Menlo,monospace; font-size:11.5px; padding:2px 6px; border-radius:6px; background:#e2e8f0; white-space:pre; }
+  .tok.act { background:#ede9fe; color:#5b21b6; }
+  .tok.dim { opacity:0.3; }
+  .tok.cur { outline:2px solid #2563eb; }
+  .tok.obs { background:#fef3c7; color:#92400e; font-style:italic; }
+  .tok.done { background:#dcfce7; color:#166534; }
+  .state { font-family: ui-monospace,Menlo,monospace; font-size:12px; }
+  #log { max-height:140px; overflow:auto; font-family: ui-monospace,Menlo,monospace; font-size:11.5px; color:#334155; margin-top:6px; }
+  #log div { padding:1px 0; border-bottom:1px dotted #e2e8f0; }
+  .result { font-size:17px; font-weight:700; font-family: ui-monospace,Menlo,monospace; }
+  .cells { display:flex; gap:8px; flex-wrap:wrap; margin-top:6px; }
+  .cell { border:1.5px solid var(--line); border-radius:8px; padding:4px 10px; min-width:64px; text-align:center; }
+  .cell .lab { font-size:10.5px; color:var(--muted); }
+  .cell .v { font-family: ui-monospace,Menlo,monospace; font-weight:650; font-size:14px; }
+  .note { color:var(--muted); font-size:12px; }
+  .hidden { display:none; }
+</style></head>
+<body>
+<h1>tiny-serve action-token lab &nbsp;<span style="font-weight:400;color:var(--muted)">· what the action tokens can do that the 986k model cannot</span></h1>
+<p class="sub">Same 986,496-parameter model, same engine. It emits action tokens (<span class="mono">&lt;i32.const&gt; &lt;i32.mul&gt; &lt;if&gt;/&lt;else&gt; &lt;local.set&gt; &lt;call:mix&gt; &lt;print&gt;</span>);
+the inference engine executes each one the moment it is generated, the interpreter computes, and the <span class="mono">&lt;print&gt;</span> observation is fed back into the context.</p>
+
+<div class="tabs">
+  <button id="tab0" class="on">① exact calculator (3-digit × 3-digit)</button>
+  <button id="tab1">② scratchpad + branching (sort two numbers)</button>
+  <button id="tab2">③ tool feedback loop (mix(a) + b)</button>
+</div>
+
+<div class="card">
+  <div id="ctl0">
+    <div class="row"><label>a</label><input type="range" id="a0" min="0" max="999" value="837"><span class="val" id="a0v">837</span></div>
+    <div class="row"><label>b</label><input type="range" id="b0" min="0" max="999" value="946"><span class="val" id="b0v">946</span></div>
+    <div class="row"><label>operation</label>
+      <button class="act op" data-op="+">＋ add</button>
+      <button class="act op on" data-op="*">× multiply</button>
+      <button class="act op" data-op="-">－ subtract</button>
+      <button class="act" id="rnd0">🎲</button>
+    </div>
+  </div>
+  <div id="ctl1" class="hidden">
+    <div class="row"><label>a</label><input type="range" id="a1" min="0" max="99" value="74"><span class="val" id="a1v">74</span></div>
+    <div class="row"><label>b</label><input type="range" id="b1" min="0" max="99" value="50"><span class="val" id="b1v">50</span></div>
+    <div class="row"><button class="act" id="rnd1">🎲</button></div>
+  </div>
+  <div id="ctl2" class="hidden">
+    <div class="row"><label>a (tool input)</label><input type="range" id="a2" min="0" max="99" value="72"><span class="val" id="a2v">72</span></div>
+    <div class="row"><label>b (to add)</label><input type="range" id="b2" min="0" max="20" value="5"><span class="val" id="b2v">5</span></div>
+    <div class="row"><button class="act" id="rnd2">🎲</button></div>
+  </div>
+  <div class="row">
+    <button class="act pri" id="run">▶ animate token by token</button>
+    <button class="act" id="instant">⚡ instant</button>
+  </div>
+  <div class="prompt" id="prompt"></div>
+</div>
+
+<div class="card">
+  <div class="row" style="justify-content:space-between"><b>model output: action-token program</b><span class="state" id="pcount"></span></div>
+  <div class="tokens" id="tokens"></div>
+</div>
+
+<div class="card">
+  <b>interpreter — live state</b>
+  <div class="cells" id="cells"></div>
+  <div class="state" style="margin-top:6px">stack: <span id="stack">[ ]</span><br>output: <span id="out">[ ]</span></div>
+  <div id="log"></div>
+</div>
+
+<div class="card"><div class="result" id="result"></div><div class="note" id="why"></div></div>
+
+<script>
+// ---------------------------------------------------------------- JS twin of tinyserve/isa.py
+class Interp {
+  constructor() { this.stack=[]; this.loc=[0,0,0,0,0,0,0,0]; this.out=[]; this.frames=[]; this.pending=null; this.buf=''; this.terminated=false; this.error=null; this.obs=null; }
+  executing() { let a=true; for (const f of this.frames) a = a && (f.inElse ? !f.taken : f.taken); return a; }
+  push(v) { this.stack.push(v); }
+  pop() { if (!this.stack.length) throw 'underflow'; return this.stack.pop(); }
+  finishImm(desc) {
+    if (this.pending === null) return;
+    const v = parseInt(this.buf || '0', 10), k = this.pending; this.pending=null; this.buf='';
+    if (k === 'const') { this.push(v); desc.push('push ' + v); }
+    else if (k === 'get') { const x=this.loc[v]; this.push(x); desc.push('push locals[' + v + '] = ' + x); }
+    else if (k === 'set') { const x=this.pop(); this.loc[v]=x; desc.push('locals[' + v + '] = ' + x); }
+  }
+  feed(tok) {
+    const desc = [];
+    if (tok[0] !== '<') { if (this.pending !== null && this.executing()) this.buf += tok; return desc; }
+    this.finishImm(desc);
+    if (tok === '<if>') {
+      if (!this.executing()) this.frames.push({taken:true, inElse:false});
+      else { const c=this.pop(); this.frames.push({taken:c!==0, inElse:false}); desc.push('cond = ' + c + ' -> ' + (c ? 'THEN' : 'ELSE') + ' branch'); }
+      return desc;
+    }
+    if (tok === '<else>') { this.frames[this.frames.length-1].inElse = true; return ['else']; }
+    if (tok === '<end>') { if (this.frames.length) { this.frames.pop(); return ['close if']; } this.terminated = true; return ['END program']; }
+    if (!this.executing()) { desc.push('skipped (branch not executing)'); return desc; }
+    if (tok === '<i32.const>') { this.pending='const'; this.buf=''; }
+    else if (tok === '<local.set>') { this.pending='set'; this.buf=''; }
+    else if (tok === '<local.get>') { this.pending='get'; this.buf=''; }
+    else if (tok === '<i32.add>') { const b=this.pop(), a=this.pop(); this.push(a+b); desc.push(a + ' + ' + b + ' = ' + (a+b)); }
+    else if (tok === '<i32.sub>') { const b=this.pop(), a=this.pop(); this.push(a-b); desc.push(a + ' - ' + b + ' = ' + (a-b)); }
+    else if (tok === '<i32.mul>') { const b=this.pop(), a=this.pop(); this.push(a*b); desc.push(a + ' * ' + b + ' = ' + (a*b)); }
+    else if (tok === '<i32.lt>') { const b=this.pop(), a=this.pop(); this.push(a<b?1:0); desc.push(a + ' < ' + b + ' = ' + (a<b?1:0)); }
+    else if (tok === '<i32.eqz>') { const x=this.pop(); this.push(x===0?1:0); desc.push(x + ' == 0 -> ' + (x===0?1:0)); }
+    else if (tok === '<drop>') { this.pop(); }
+    else if (tok === '<call:double>') { const x=this.pop(); this.push(2*x); desc.push('tool double(' + x + ') = ' + 2*x); }
+    else if (tok === '<call:inc>') { const x=this.pop(); this.push(x+1); desc.push('tool inc(' + x + ') = ' + (x+1)); }
+    else if (tok === '<call:sq>') { const x=this.pop(); this.push(x*x); desc.push('tool sq(' + x + ') = ' + x*x); }
+    else if (tok === '<call:mix>') { const x=this.pop(); const v=(7*x+3)%97; this.push(v); desc.push('TOOL mix(' + x + ') = ' + v); }
+    else if (tok === '<print>') { const x=this.pop(); this.out.push(x); this.obs='=' + x + ';'; desc.push('print ' + x + '   -> engine injects observation ' + this.obs); }
+    return desc;
+  }
+}
+const mix = a => (7*a+3) % 97;
+const dg = x => String(x).split('');
+
+// ---------------------------------------------------------------- the three programs (exactly what the model emits)
+function tokensFor(tab) {
+  if (tab === 0) {
+    const a = +val('a0'), b = +val('b0'), op = curOp;
+    const t = {'+':'<i32.add>', '-':'<i32.sub>', '*':'<i32.mul>'}[op];
+    return ['<i32.const>', ...dg(a), '<i32.const>', ...dg(b), t, '<print>', '<end>'];
+  }
+  if (tab === 1) {
+    const a = +val('a1'), b = +val('b1');
+    return ['<i32.const>', ...dg(a), '<local.set>', '0', '<i32.const>', ...dg(b), '<local.set>', '1',
+            '<local.get>', '0', '<local.get>', '1', '<i32.lt>', '<if>',
+            '<local.get>', '0', '<local.set>', '2', '<local.get>', '1', '<local.set>', '3',
+            '<else>',
+            '<local.get>', '1', '<local.set>', '2', '<local.get>', '0', '<local.set>', '3',
+            '<end>',
+            '<local.get>', '2', '<print>', '<local.get>', '3', '<print>', '<end>'];
+  }
+  const a = +val('a2'), b = +val('b2'), v = mix(a);
+  return ['<i32.const>', ...dg(a), '<call:mix>', '<print>',
+          '<i32.const>', ...dg(v), '<i32.const>', ...dg(b), '<i32.add>', '<print>', '<end>'];
+}
+
+// ---------------------------------------------------------------- state & rendering
+let tab = 0, curOp = '*';
+let gen = [], tokens = [], interp = null, curStep = -1, timer = null;
+const $ = id => document.getElementById(id);
+const val = id => $(id).value;
+
+function tokenClass(t) { return t[0] === '<' ? 'tok act' : 'tok'; }
+function renderTokens(upto) {
+  let h = '';
+  for (let i = 0; i < tokens.length; i++) {
+    const isObs = tokens[i].startsWith('obs:');
+    const txt = isObs ? tokens[i].slice(4) : tokens[i];
+    let cls = isObs ? 'tok obs' : tokenClass(tokens[i]);
+    if (i < upto && !isObs) cls += ' done';
+    if (i === curStep) cls += ' cur';
+    if (upto >= 0 && i > upto) cls += ' dim';
+    h += '<span class="' + cls + '">' + txt.replace(/</g, '&lt;') + '</span>';
+  }
+  $('tokens').innerHTML = h;
+}
+function cellHtml(label, v) { return '<div class="cell"><div class="lab">' + label + '</div><div class="v">' + v + '</div></div>'; }
+function renderState() {
+  const it = interp;
+  if (tab === 0) $('cells').innerHTML = cellHtml('a * b', it.out.length ? it.out[0] : '…');
+  else if (tab === 1) $('cells').innerHTML = cellHtml('a (slot 0)', it.loc[0]) + cellHtml('b (slot 1)', it.loc[1]) +
+       cellHtml('min (slot 2)', it.loc[2]) + cellHtml('max (slot 3)', it.loc[3]);
+  else $('cells').innerHTML = cellHtml('tool out', it.out.length ? it.out[0] : '…') + cellHtml('final', it.out.length > 1 ? it.out[1] : '…');
+  $('stack').textContent = '[ ' + it.stack.join(', ') + ' ]';
+  $('out').textContent = '[ ' + it.out.join(', ') + ' ]';
+}
+function log(tok, desc) {
+  const d = document.createElement('div');
+  d.textContent = (curStep + '  ' + tok + (desc && desc.length ? '   [' + desc.join('; ') + ']' : ''));
+  $('log').appendChild(d); $('log').scrollTop = $('log').scrollHeight;
+}
+function promptText() {
+  if (tab === 0) return 'calc: ' + val('a0') + ' ' + curOp + ' ' + val('b0') + ' =>';
+  if (tab === 1) return 'sort2: ' + val('a1') + ' ' + val('b1') + ' =>';
+  return 'plan: mix(' + val('a2') + ') + ' + val('b2') + ' =>';
+}
+function reset() {
+  if (timer) { clearTimeout(timer); timer = null; }
+  gen = tokensFor(tab); tokens = gen.slice();
+  interp = new Interp(); curStep = -1;
+  $('log').innerHTML = ''; $('pcount').textContent = gen.length + ' tokens';
+  $('prompt').textContent = promptText(); $('result').textContent = ''; $('why').textContent = '';
+  renderTokens(-1); renderState();
+}
+function stepOnce() {
+  if (curStep + 1 >= tokens.length) return false;
+  curStep++;
+  if (curStep >= gen.length) { renderTokens(curStep + 1); return true; }   // an injected observation chip
+  const tok = gen[curStep];
+  let desc = [];
+  try { desc = interp.feed(tok); } catch (e) { interp.error = String(e); }
+  log(tok, desc);
+  if (tok === '<print>' && interp.obs) {
+    const obs = interp.obs; interp.obs = null;
+    for (const ch of obs) tokens.splice(curStep + 1, 0, 'obs:' + ch);
+    log('[engine]', ['injected observation ' + obs + ' into the context']);
+  }
+  renderTokens(curStep + 1); renderState();
+  return true;
+}
+function finish() {
+  renderTokens(tokens.length); renderState();
+  const o = interp.out;
+  if (!o.length) { $('result').textContent = 'error: ' + interp.error; return; }
+  if (tab === 0) {
+    const a = +val('a0'), b = +val('b0');
+    $('result').textContent = a + ' ' + curOp + ' ' + b + ' = ' + o[0].toLocaleString();
+    $('why').textContent = 'The 986k model does not know this product: it only copied the digits of a and b and emitted <i32.mul>. The interpreter computed ' + o[0] + ' exactly.';
+  } else if (tab === 1) {
+    $('result').textContent = 'sorted: ' + o[0] + ' ≤ ' + o[1];
+    $('why').textContent = 'if a < b the THEN branch writes min/max into locals 2/3; otherwise the ELSE branch does (skipped tokens are dimmed). The scratchpad + <if>/<else> did the swap logic.';
+  } else {
+    const a = +val('a2'), b = +val('b2');
+    $('result').textContent = 'mix(' + a + ') = ' + o[0] + '  →  ' + o[0] + ' + ' + b + ' = ' + o[1];
+    $('why').textContent = 'mix(a) = (7a+3) mod 97 is a hash-like tool the model cannot compute. It printed the result, the engine injected "=' + o[0] + ';" into the context, and the next <i32.const>' + o[0] + ' copies the number back from that observation.';
+  }
+}
+function animate() {
+  if (timer) clearTimeout(timer);
+  const tick = () => {
+    const more = stepOnce();
+    if (!more || curStep >= tokens.length - 1) { finish(); return; }
+    timer = setTimeout(tick, 110);
+  };
+  tick();
+}
+function runAll() { if (timer) { clearTimeout(timer); timer = null; } while (curStep + 1 < tokens.length && stepOnce()) { if (curStep + 1 >= tokens.length) break; } finish(); }
+function clickRun() { reset(); animate(); }
+function clickInstant() { reset(); runAll(); }
+
+// ---------------------------------------------------------------- UI wiring
+function setTab(t) {
+  tab = t;
+  for (let i = 0; i < 3; i++) {
+    $('tab' + i).classList.toggle('on', i === t);
+    $('ctl' + i).classList.toggle('hidden', i !== t);
+  }
+  reset(); runAll();
+}
+$('tab0').onclick = () => setTab(0); $('tab1').onclick = () => setTab(1); $('tab2').onclick = () => setTab(2);
+document.querySelectorAll('button.op').forEach(b => b.onclick = () => {
+  curOp = b.dataset.op;
+  document.querySelectorAll('button.op').forEach(x => x.classList.toggle('on', x === b));
+  reset(); runAll();
+});
+for (const [id, vid] of [['a0','a0v'],['b0','b0v'],['a1','a1v'],['b1','b1v'],['a2','a2v'],['b2','b2v']]) {
+  $(id).addEventListener('input', () => { $(vid).textContent = $(id).value; reset(); runAll(); });
+}
+$('rnd0').onclick = () => { $('a0').value = Math.floor(Math.random()*1000); $('b0').value = Math.floor(Math.random()*1000); $('a0v').textContent = $('a0').value; $('b0v').textContent = $('b0').value; reset(); runAll(); };
+$('rnd1').onclick = () => { $('a1').value = Math.floor(Math.random()*100); $('b1').value = Math.floor(Math.random()*100); $('a1v').textContent = $('a1').value; $('b1v').textContent = $('b1').value; reset(); runAll(); };
+$('rnd2').onclick = () => { $('a2').value = Math.floor(Math.random()*100); $('b2').value = Math.floor(Math.random()*21); $('a2v').textContent = $('a2').value; $('b2v').textContent = $('b2').value; reset(); runAll(); };
+$('run').onclick = clickRun; $('instant').onclick = clickInstant;
+
+setTab(0);
+</script>
+</body></html>

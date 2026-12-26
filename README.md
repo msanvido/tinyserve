@@ -89,17 +89,17 @@ immediates 3 digits, 8 locals.
 
 ## Benchmark (`python bench.py`, this Mac, CPU)
 
-240 held-out synthetic tasks (20 per family, 12 families, seed 777):
+280 held-out synthetic tasks (20 per family, 14 families, seed 777):
 
 | controller | correct | interpreter errors | mean cost |
 |---|---:|---:|---:|
-| greedy, constrained | **240/240** | 0 | 29.2 pos |
-| sample (temp 0.8, top-k 50), constrained | **240/240** | 0 | 29.2 pos |
-| hot sample (temp 1.5), constrained | 234/240 | **0** | 29.1 pos |
-| hot sample (temp 1.5), unconstrained | 226/240 | 9 | 28.9 pos |
+| greedy, constrained | **280/280** | 0 | 32.6 pos |
+| sample (temp 0.8, top-k 50), constrained | **280/280** | 0 | 32.6 pos |
+| hot sample (temp 1.5), constrained | 269/280 | **0** | 32.5 pos |
+| hot sample (temp 1.5), unconstrained | 260/280 | 9 | 32.3 pos |
 
 per family (greedy): calc 20/20, div 20/20, unary 20/20, chain 20/20, mem 20/20, sum 20/20,
-lt 20/20, zero 20/20, bigger 20/20, junk 20/20, echo 20/20, iris 20/20.
+lt 20/20, zero 20/20, bigger 20/20, junk 20/20, echo 20/20, iris 20/20, sort2 20/20, plan 20/20.
 
 Speed, 64 greedy tokens (KV-cached engine vs a cacheless loop that recomputes the prefix each token):
 
@@ -114,20 +114,27 @@ Speed, 64 greedy tokens (KV-cached engine vs a cacheless loop that recomputes th
   256 · RoPE · RMSNorm · SwiGLU · tied embeddings (3.9 MB fp32)
 * `weights/base.pt`: TinyStories pretrain, vocab 1024, 984,192 params (val loss 1.448)
 * `train.py` (≈2.5 min on this Mac): copies rows 0..1023 of the embedding, adds 18 action-token rows
-  ~N(0,0.02), fine-tunes on 70,000 synthetic tasks from 12 families — 3000 steps × 2048 tokens,
-  AdamW, cosine lr 1.5e-3 -> 1.5e-4 — final val loss **0.3242** -> `weights/fc.pt`
+  ~N(0,0.02), fine-tunes on 80,000 synthetic tasks from 14 families — 3200 steps × 2048 tokens,
+  AdamW, cosine lr 1.5e-3 -> 1.5e-4 — final val loss **0.3511** -> `weights/fc.pt`
 * see `MODEL_CARD.md`
 
 Task families (`tinyserve/tasks.py`): `calc`, `div`, `unary`, `chain`, `mem`, `sum`, `lt`, `zero`,
 `bigger`, `junk`, `echo`, and `iris` (the classic Iris decision tree over petal length/width in mm:
 if petal length < 25 -> setosa (0), elif petal width < 17 -> versicolor (1), else virginica (2); the
 model writes the nested-if program, the interpreter computes the class - 144/150 on the real iris
-dataset, the same as the classic tree). Prompts end with `=>` so a digit-ending prompt cannot be
-continued as a number (the v1 failure mode).
+dataset, the same as the classic tree), `sort2` (if/else + scratchpad: prints min(a,b), max(a,b)),
+and `plan: mix(a) + b` (tool call -> prints mix(a) -> the injected observation is read back ->
+prints v + b). `calc` now uses 3-digit numbers (exact 6-digit results). Prompts end with `=>` so a
+digit-ending prompt cannot be continued as a number (the v1 failure mode).
 
 `demos/iris.html` is an interactive visual demo of the iris family: sliders for petal length/width,
 the model's 35-token program with a token-by-token interpreter animation, and a map of the 150 real
 iris flowers over the decision regions produced by executing the model's programs.
+
+`demos/lab.html` is the interactive "action-token lab": (1) an exact 3-digit calculator the 986k
+model cannot do (it emits <i32.add>/<i32.mul>, the interpreter computes 837 x 946 = 792,102),
+(2) a scratchpad + if/else demo sorting two numbers with locals, (3) the tool feedback loop
+mix(a) + b where the model must read the injected observation back.
 
 ## Layout
 
@@ -138,12 +145,13 @@ tinyserve/
   isa.py          action tokens, Interpreter (stack machine), validator, limits, tools
   engine.py       KVCache, prefill/decode_one, stream()/generate(): decode loop + action runtime
   controllers.py  Greedy, Sampling (top-k/top-p/repetition), GoalGreedy, MustPrintGuard
-  tasks.py        synthetic task generator, 12 families
+  tasks.py        synthetic task generator, 14 families
   cli.py          python -m tinyserve.cli "calc: 3 + 4 =>"
 weights/          fc.pt (fine-tuned), base.pt (TinyStories base), tokenizer.json
 train.py          rebuilds weights/fc.pt from weights/base.pt
 demo.py           live stream demo (tokens, actions, observations, controllers)
 demos/iris.html   interactive visual demo: iris classification by action-token program
+demos/lab.html    interactive action-token lab: calculator, scratchpad sort, tool feedback
 bench.py          accuracy + speed benchmark
 tests/test_quick.py
 MODEL_CARD.md

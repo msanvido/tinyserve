@@ -19,6 +19,9 @@ the engine injects after every <print>) + expected printed output(s).
                                       elif petal width < 17: 1 else 2. The model writes the decision
                                       program (nested <if>/<else> + locals); the interpreter computes
                                       the class. Rule accuracy on the real 150-flower dataset: 144/150.
+  sort2   "sort2: a b =>"            if/else + scratchpad: prints min(a,b) then max(a,b)
+  plan    "plan: mix(a) + b =>"      tool call -> prints mix(a) -> reads the injected observation
+                                      "=v;" -> prints v + b  (feedback + arithmetic in one program)
 """
 from __future__ import annotations
 
@@ -27,7 +30,8 @@ import random
 from .isa import ACTION_ID, FN_TOKEN
 
 A = ACTION_ID
-FAMILIES = ["calc", "div", "unary", "chain", "mem", "sum", "lt", "zero", "bigger", "junk", "echo", "iris"]
+FAMILIES = ["calc", "div", "unary", "chain", "mem", "sum", "lt", "zero", "bigger", "junk", "echo", "iris",
+            "sort2", "plan"]
 CALLS = {f: A[FN_TOKEN[f]] for f in ("double", "inc", "sq", "mix")}
 
 
@@ -52,7 +56,7 @@ def make_task(tok, rng: random.Random, fam: str | None = None) -> dict:
     IF, ELSE, PRINT, END = A["<if>"], A["<else>"], A["<print>"], A["<end>"]
 
     if fam == "calc":
-        a, b = rng.randrange(0, 31), rng.randrange(0, 31)
+        a, b = rng.randrange(0, 1000), rng.randrange(0, 1000)     # 3-digit exact arithmetic
         op = rng.choice(["+", "-", "*"])
         val = {"+": a + b, "-": a - b, "*": a * b}[op]
         prompt = f"calc: {a} {op} {b} =>"
@@ -125,6 +129,26 @@ def make_task(tok, rng: random.Random, fam: str | None = None) -> dict:
         seq = ([C] + _num(tok, a) + [CALLS["mix"], PRINT] + _obs(tok, v)
                + [C] + _num(tok, v) + [PRINT] + _obs(tok, v) + [END])
         target = [v, v]
+    elif fam == "sort2":
+        a, b = rng.randrange(0, 100), rng.randrange(0, 100)
+        lo, hi = min(a, b), max(a, b)
+        prompt = f"sort2: {a} {b} =>"
+        seq = ([C] + _num(tok, a) + [SET] + _num(tok, 0) + [C] + _num(tok, b) + [SET] + _num(tok, 1)
+               + [GET] + _num(tok, 0) + [GET] + _num(tok, 1) + [LT, IF]
+               + [GET] + _num(tok, 0) + [SET] + _num(tok, 2) + [GET] + _num(tok, 1) + [SET] + _num(tok, 3)
+               + [ELSE]
+               + [GET] + _num(tok, 1) + [SET] + _num(tok, 2) + [GET] + _num(tok, 0) + [SET] + _num(tok, 3)
+               + [END]
+               + [GET] + _num(tok, 2) + [PRINT] + _obs(tok, lo)
+               + [GET] + _num(tok, 3) + [PRINT] + _obs(tok, hi) + [END])
+        target = [lo, hi]
+    elif fam == "plan":
+        a, b = rng.randrange(0, 100), rng.randrange(0, 21)
+        v = _fn("mix", a)
+        prompt = f"plan: mix({a}) + {b} =>"
+        seq = ([C] + _num(tok, a) + [CALLS["mix"], PRINT] + _obs(tok, v)
+               + [C] + _num(tok, v) + [C] + _num(tok, b) + [ADD, PRINT] + _obs(tok, v + b) + [END])
+        target = [v, v + b]
     else:  # iris : classic decision tree over petal length / petal width (mm) -> class 0 / 1 / 2
         sl, sw = rng.randrange(40, 76), rng.randrange(20, 46)
         pl, pw = rng.randrange(5, 71), rng.randrange(1, 27)
