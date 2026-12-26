@@ -15,6 +15,10 @@ the engine injects after every <print>) + expected printed output(s).
   junk    "junk: a =>"                <drop> a pushed constant
   echo    "echo: mix(a) =>"           prints mix(a), then RE-READS the injected observation "=v;"
                                       and prints v again -> only solvable from the feedback
+  iris    "iris: sl sw pl pw =>"       the classic Iris decision tree (mm): if petal length < 25: 0
+                                      elif petal width < 17: 1 else 2. The model writes the decision
+                                      program (nested <if>/<else> + locals); the interpreter computes
+                                      the class. Rule accuracy on the real 150-flower dataset: 144/150.
 """
 from __future__ import annotations
 
@@ -23,7 +27,7 @@ import random
 from .isa import ACTION_ID, FN_TOKEN
 
 A = ACTION_ID
-FAMILIES = ["calc", "div", "unary", "chain", "mem", "sum", "lt", "zero", "bigger", "junk", "echo"]
+FAMILIES = ["calc", "div", "unary", "chain", "mem", "sum", "lt", "zero", "bigger", "junk", "echo", "iris"]
 CALLS = {f: A[FN_TOKEN[f]] for f in ("double", "inc", "sq", "mix")}
 
 
@@ -114,13 +118,27 @@ def make_task(tok, rng: random.Random, fam: str | None = None) -> dict:
         prompt = f"junk: {a} =>"
         seq = [C] + _num(tok, a) + [C] + _num(tok, 7) + [DROP, PRINT] + _obs(tok, a) + [END]
         target = [a]
-    else:  # echo : print mix(a), then re-read the injected observation and print it again
+    elif fam == "echo":
         a = rng.randrange(0, 100)
         v = _fn("mix", a)
         prompt = f"echo: mix({a}) =>"
         seq = ([C] + _num(tok, a) + [CALLS["mix"], PRINT] + _obs(tok, v)
                + [C] + _num(tok, v) + [PRINT] + _obs(tok, v) + [END])
         target = [v, v]
+    else:  # iris : classic decision tree over petal length / petal width (mm) -> class 0 / 1 / 2
+        sl, sw = rng.randrange(40, 76), rng.randrange(20, 46)
+        pl, pw = rng.randrange(5, 71), rng.randrange(1, 27)
+        cls = 0 if pl < 25 else (1 if pw < 17 else 2)
+        prompt = f"iris: {sl} {sw} {pl} {pw} =>"
+        seq = ([C] + _num(tok, pl) + [SET] + _num(tok, 2) + [C] + _num(tok, pw) + [SET] + _num(tok, 3)
+               + [GET] + _num(tok, 2) + [C] + _num(tok, 25) + [LT, IF]
+               + [C] + _num(tok, 0) + [SET] + _num(tok, 4)
+               + [ELSE] + [GET] + _num(tok, 3) + [C] + _num(tok, 17) + [LT, IF]
+               + [C] + _num(tok, 1) + [SET] + _num(tok, 4)
+               + [ELSE] + [C] + _num(tok, 2) + [SET] + _num(tok, 4)
+               + [END, END]
+               + [GET] + _num(tok, 4) + [PRINT] + _obs(tok, cls) + [END])
+        target = [cls]
 
     prompt_ids = tok.encode(prompt)
     return dict(fam=fam, prompt=prompt, target=target, prompt_ids=prompt_ids, prog_ids=seq,

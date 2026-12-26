@@ -89,24 +89,24 @@ immediates 3 digits, 8 locals.
 
 ## Benchmark (`python bench.py`, this Mac, CPU)
 
-220 held-out synthetic tasks (20 per family, 11 families, seed 777):
+240 held-out synthetic tasks (20 per family, 12 families, seed 777):
 
 | controller | correct | interpreter errors | mean cost |
 |---|---:|---:|---:|
-| greedy, constrained | **220/220** | 0 | 26.1 pos |
-| sample (temp 0.8, top-k 50), constrained | **220/220** | 0 | 26.1 pos |
-| hot sample (temp 1.5), constrained | 215/220 | **0** | 26.0 pos |
-| hot sample (temp 1.5), unconstrained | 209/220 | 9 | 25.8 pos |
+| greedy, constrained | **240/240** | 0 | 29.2 pos |
+| sample (temp 0.8, top-k 50), constrained | **240/240** | 0 | 29.2 pos |
+| hot sample (temp 1.5), constrained | 234/240 | **0** | 29.1 pos |
+| hot sample (temp 1.5), unconstrained | 226/240 | 9 | 28.9 pos |
 
 per family (greedy): calc 20/20, div 20/20, unary 20/20, chain 20/20, mem 20/20, sum 20/20,
-lt 20/20, zero 20/20, bigger 20/20, junk 20/20, echo 20/20.
+lt 20/20, zero 20/20, bigger 20/20, junk 20/20, echo 20/20, iris 20/20.
 
 Speed, 64 greedy tokens (KV-cached engine vs a cacheless loop that recomputes the prefix each token):
 
 | prompt | naive | engine | speedup | forward positions |
 |---|---:|---:|---:|---:|
-| 5 tokens | 99.8 ms (641 tok/s) | 55.2 ms (1159 tok/s) | 1.8x | 2848 -> 80 |
-| 64 tokens | 150.1 ms (426 tok/s) | 54.4 ms (1175 tok/s) | 2.8x | 6112 -> 133 |
+| 5 tokens | 92.5 ms (692 tok/s) | 53.9 ms (1188 tok/s) | 1.7x | 2848 -> 80 |
+| 64 tokens | 167.2 ms (383 tok/s) | 52.5 ms (1220 tok/s) | 3.2x | 6112 -> 128 |
 
 ## The model and training
 
@@ -114,13 +114,20 @@ Speed, 64 greedy tokens (KV-cached engine vs a cacheless loop that recomputes th
   256 · RoPE · RMSNorm · SwiGLU · tied embeddings (3.9 MB fp32)
 * `weights/base.pt`: TinyStories pretrain, vocab 1024, 984,192 params (val loss 1.448)
 * `train.py` (≈2.5 min on this Mac): copies rows 0..1023 of the embedding, adds 18 action-token rows
-  ~N(0,0.02), fine-tunes on 60,000 synthetic tasks from 11 families — 3000 steps × 2048 tokens,
-  AdamW, cosine lr 1.5e-3 -> 1.5e-4 — final val loss **0.3209** -> `weights/fc.pt`
+  ~N(0,0.02), fine-tunes on 70,000 synthetic tasks from 12 families — 3000 steps × 2048 tokens,
+  AdamW, cosine lr 1.5e-3 -> 1.5e-4 — final val loss **0.3242** -> `weights/fc.pt`
 * see `MODEL_CARD.md`
 
 Task families (`tinyserve/tasks.py`): `calc`, `div`, `unary`, `chain`, `mem`, `sum`, `lt`, `zero`,
-`bigger`, `junk`, `echo`. Prompts end with `=>` so a digit-ending prompt cannot be continued as a
-number (the v1 failure mode).
+`bigger`, `junk`, `echo`, and `iris` (the classic Iris decision tree over petal length/width in mm:
+if petal length < 25 -> setosa (0), elif petal width < 17 -> versicolor (1), else virginica (2); the
+model writes the nested-if program, the interpreter computes the class - 144/150 on the real iris
+dataset, the same as the classic tree). Prompts end with `=>` so a digit-ending prompt cannot be
+continued as a number (the v1 failure mode).
+
+`demos/iris.html` is an interactive visual demo of the iris family: sliders for petal length/width,
+the model's 35-token program with a token-by-token interpreter animation, and a map of the 150 real
+iris flowers over the decision regions produced by executing the model's programs.
 
 ## Layout
 
@@ -131,11 +138,12 @@ tinyserve/
   isa.py          action tokens, Interpreter (stack machine), validator, limits, tools
   engine.py       KVCache, prefill/decode_one, stream()/generate(): decode loop + action runtime
   controllers.py  Greedy, Sampling (top-k/top-p/repetition), GoalGreedy, MustPrintGuard
-  tasks.py        synthetic task generator, 11 families
+  tasks.py        synthetic task generator, 12 families
   cli.py          python -m tinyserve.cli "calc: 3 + 4 =>"
 weights/          fc.pt (fine-tuned), base.pt (TinyStories base), tokenizer.json
 train.py          rebuilds weights/fc.pt from weights/base.pt
 demo.py           live stream demo (tokens, actions, observations, controllers)
+demos/iris.html   interactive visual demo: iris classification by action-token program
 bench.py          accuracy + speed benchmark
 tests/test_quick.py
 MODEL_CARD.md
