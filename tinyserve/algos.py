@@ -103,8 +103,19 @@ def make_gcd_task(tok, rng: random.Random, split: str = "train",
     else:
         a, b = pair
 
-    prompt = rng.choice([f"gcd: {a} {b} =>", f"compute the gcd of {a} and {b}"]) if pair is None else f"gcd: {a} {b} =>"
-    is_prose = prompt.startswith("compute")
+    if pair is None:
+        prompt = rng.choice([
+            f"gcd: {a} {b} =>",
+            f"compute the gcd of {a} and {b}",
+            f"compute the greatest common divisor of {a} and {b}",
+            f"compute the greatest common denominator of {a} and {b}",
+            f"find the greatest common divisor of {a} and {b}",
+            f"find the greatest common denominator of {a} and {b}",
+            f"what is the gcd of {a} and {b}",
+        ])
+    else:
+        prompt = f"gcd: {a} {b} =>"
+    is_prose = not prompt.startswith("gcd:")
 
     EX, END, PRINT = A["<exec>"], A["<end>"], A["<print>"]
     DUP, SWAP, DROP = A["<dup>"], A["<swap>"], A["<drop>"]
@@ -166,7 +177,15 @@ def make_quad_task(tok, rng: random.Random, split: str = "train",
         a, b, c = coeffs
 
     D = b * b - 4 * a * c
-    prompt = f"quad: {a} {b} {c} =>"
+    if coeffs is None:
+        prompt = rng.choice([
+            f"quad: {a} {b} {c} =>",
+            f"solve quadratic {a} {b} {c}",
+            f"find the roots of {a}x^2 + {b}x + {c} = 0",
+        ])
+    else:
+        prompt = f"quad: {a} {b} {c} =>"
+    is_prose = not prompt.startswith("quad:")
     EX, END, PRINT = A["<exec>"], A["<end>"], A["<print>"]
     GET, SET = A["<local.get>"], A["<local.set>"]
     ADD, SUB, MUL, DIV, NEG, SQRT = (
@@ -185,6 +204,8 @@ def make_quad_task(tok, rng: random.Random, split: str = "train",
     )
 
     bd = _AlgoBuilder(tok).prompt(prompt)
+    if is_prose:
+        bd.emit_text(" ")
     if D < 0:
         bd.emit(setup).obs("=ERR:neg;").emit([END]).emit_text(" No real roots.")
         ids, loss_mask = bd.finish()
@@ -207,9 +228,13 @@ def make_quad_task(tok, rng: random.Random, split: str = "train",
         + _push_const(2) + [GET] + _digits(0) + [MUL, DIV, PRINT]
     )
     bd.emit(setup + body1).obs(f"={root1};").emit(body2).obs(f"={root2};").emit([END])
+    expect_text = None
+    if is_prose:
+        bd.emit_text(f" The roots are {root1} and {root2}.")
+        expect_text = f"The roots are {root1} and {root2}."
     ids, loss_mask = bd.finish()
     return dict(
-        fam="quad", prompt=prompt, target=[root1, root2], faults=[], expect_text=None,
+        fam="quad", prompt=prompt, target=[root1, root2], faults=[], expect_text=expect_text,
         tools=None, prompt_ids=tok.encode(prompt), ids=ids, loss_mask=loss_mask,
     )
 
@@ -223,7 +248,15 @@ def make_sort3_task(tok, rng: random.Random, split: str = "train",
     else:
         a, b, c = triple
     s0, s1, s2 = sorted([a, b, c])
-    prompt = f"sort3: {a} {b} {c} =>"
+    if triple is None:
+        prompt = rng.choice([
+            f"sort3: {a} {b} {c} =>",
+            f"sort {a}, {b}, and {c}",
+            f"sort the numbers {a} {b} {c}",
+        ])
+    else:
+        prompt = f"sort3: {a} {b} {c} =>"
+    is_prose = not prompt.startswith("sort3:")
 
     EX, END, PRINT = A["<exec>"], A["<end>"], A["<print>"]
     GET, SET, LT, IF = A["<local.get>"], A["<local.set>"], A["<i32.lt>"], A["<if>"]
@@ -246,12 +279,18 @@ def make_sort3_task(tok, rng: random.Random, split: str = "train",
         + cswap(0, 1) + cswap(1, 2) + cswap(0, 1)
     )
     bd = _AlgoBuilder(tok).prompt(prompt)
+    if is_prose:
+        bd.emit_text(" ")
     bd.emit(code + [GET] + _digits(0) + [PRINT]).obs(f"={s0};")
     bd.emit([GET] + _digits(1) + [PRINT]).obs(f"={s1};")
     bd.emit([GET] + _digits(2) + [PRINT]).obs(f"={s2};").emit([END])
+    expect_text = None
+    if is_prose:
+        bd.emit_text(f" Sorted: {s0}, {s1}, {s2}.")
+        expect_text = f"Sorted: {s0}, {s1}, {s2}."
     ids, loss_mask = bd.finish()
     return dict(
-        fam="sort3", prompt=prompt, target=[s0, s1, s2], faults=[], expect_text=None,
+        fam="sort3", prompt=prompt, target=[s0, s1, s2], faults=[], expect_text=expect_text,
         tools=None, prompt_ids=tok.encode(prompt), ids=ids, loss_mask=loss_mask,
     )
 
@@ -277,7 +316,14 @@ def make_collatz_task(tok, rng: random.Random, split: str = "train",
     if n is None:
         pool = COLLATZ_TRAIN_POOL if split == "train" else COLLATZ_OOD_POOL
         n = rng.choice(pool)
-    prompt = f"collatz: {n} =>"
+        prompt = rng.choice([
+            f"collatz: {n} =>",
+            f"collatz sequence of {n}",
+            f"compute the collatz sequence of {n}",
+        ])
+    else:
+        prompt = f"collatz: {n} =>"
+    is_prose = not prompt.startswith("collatz:")
 
     EX, END, PRINT = A["<exec>"], A["<end>"], A["<print>"]
     DUP, DROP = A["<dup>"], A["<drop>"]
@@ -290,7 +336,10 @@ def make_collatz_task(tok, rng: random.Random, split: str = "train",
         + _push_const(3) + [MUL] + _push_const(1) + [ADD, END, DUP, PRINT]
     )
 
-    bd = _AlgoBuilder(tok).prompt(prompt).emit([EX] + _push_const(n))
+    bd = _AlgoBuilder(tok).prompt(prompt)
+    if is_prose:
+        bd.emit_text(" ")
+    bd.emit([EX] + _push_const(n))
     cur = n
     out: list[int] = []
     while cur != 1:

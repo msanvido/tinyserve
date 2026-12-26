@@ -197,6 +197,8 @@ class Interpreter:
         self.pending: str | None = None        # None | "const" | "get" | "set" | "call"
         self.buf: str = ""
         self.call_ids: list[int] = []          # token IDs accumulated for pending <call> name
+        self.skip_pending: str | None = None   # immediate tracking inside skipped <if>/<else> branches
+        self.skip_buf: str = ""
         self.terminated: bool = False
         self.error: str | None = None          # fatal structural/grammar error (unconstrained mode)
         self.observations: list[str] = []      # pending "=v;" or "=ERR:code;" strings
@@ -431,6 +433,8 @@ class Interpreter:
                 self.pending = None
                 self.buf = ""
                 self.call_ids = []
+                self.skip_pending = None
+                self.skip_buf = ""
                 return False
             self.error = f"action {name or tid} outside <exec>"
             return True
@@ -451,8 +455,14 @@ class Interpreter:
                 return True
 
             if name in ("<if>", "<else>", "<end>"):
-                if self.executing() and self.pending is not None and not self._finish_imm():
-                    return True
+                if self.executing():
+                    if self.pending is not None and not self._finish_imm():
+                        return True
+                elif self.skip_pending is not None:
+                    if not self.skip_buf:
+                        self.error = f"empty immediate for {self.skip_pending} in skipped branch"
+                        return True
+                    self.skip_pending, self.skip_buf = None, ""
                 if name == "<if>":
                     if len(self.frames) >= MAX_DEPTH:
                         self.error = "if: depth limit"
@@ -479,6 +489,19 @@ class Interpreter:
                 return False
 
             if not self.executing():
+                if self.skip_pending is not None:
+                    if not self.skip_buf:
+                        self.error = f"empty immediate for {self.skip_pending} in skipped branch"
+                        return True
+                    self.skip_pending, self.skip_buf = None, ""
+                if name == "<i32.const>":
+                    self.skip_pending, self.skip_buf = "const", ""
+                elif name == "<local.get>":
+                    self.skip_pending, self.skip_buf = "get", ""
+                elif name == "<local.set>":
+                    self.skip_pending, self.skip_buf = "set", ""
+                elif name == "<call>":
+                    self.skip_pending, self.skip_buf = "call", ""
                 return False
 
             if self.pending is not None:
@@ -495,7 +518,24 @@ class Interpreter:
 
         # ---- text token inside <exec> ----
         if not self.executing():
-            # Inside a skipped branch, ignore digits or tool-name text tokens
+            if self.skip_pending is None:
+                self.error = f"unexpected text {self.tok.decode([tid])!r} in skipped branch"
+                return True
+            if self.skip_pending == "call":
+                self.skip_buf += self.tok.decode([tid])
+                return False
+            p = self.tok.decode([tid])
+            if not (len(p) == 1 and p.isdigit()):
+                self.error = f"expected digit in skipped branch, got {p!r}"
+                return True
+            max_len = 1 if self.skip_pending in ("get", "set") else MAX_DIGITS
+            if len(self.skip_buf) >= max_len or (self.skip_pending == "const" and self.skip_buf == "0"):
+                self.error = "immediate too long in skipped branch"
+                return True
+            if self.skip_pending in ("get", "set") and int(p) >= N_LOCALS:
+                self.error = f"local index out of range in skipped branch: {p}"
+                return True
+            self.skip_buf += p
             return False
 
         if self.pending is None:
@@ -550,11 +590,27 @@ class Interpreter:
             return []
 
         if not self.executing():
-            allowed = list(DIGIT_IDS)
-            for seq in self._call_seqs.values():
-                allowed.extend(seq)
+            # Respect immediate grammar even inside skipped branches (no stray digits like <print>3!)
+            if self.skip_pending == "const":
+                digits = list(DIGIT_IDS) if (len(self.skip_buf) < MAX_DIGITS and self.skip_buf != "0") else []
+                if not self.skip_buf:
+                    return digits
+                allowed = list(digits)
+            elif self.skip_pending in ("get", "set"):
+                if not self.skip_buf:
+                    return list(LOCAL_DIGIT_IDS)
+                allowed = []
+            elif self.skip_pending == "call":
+                ctoks = sorted({tid for seq in self._call_seqs.values() for tid in seq})
+                if not self.skip_buf:
+                    return ctoks
+                allowed = list(ctoks)
+            else:
+                allowed = []
             for name, aid in ACTION_ID.items():
                 if name == "<exec>":
+                    continue
+                if name == "<call>" and not self.dynamic_tools:
                     continue
                 if name == "<if>" and len(self.frames) >= MAX_DEPTH:
                     continue

@@ -200,4 +200,23 @@ r_c = eng.generate("collatz: 13 =>", GreedyController())  # 9-step OOD (train ca
 assert r_c.success and r_c.output == [40, 20, 10, 5, 16, 8, 4, 2, 1], r_c
 print("15. modular stack algos: gcd (9-step OOD Fibonacci), quad (roots + No real roots), sort3, collatz (9-step OOD)  OK")
 
-print("\nAll 15 checks passed!")
+# 16. Tightened skipped-branch validator (no stray digits like <print>3) + natural algorithm synonyms
+it_skip = Interpreter(tok, start_in_exec=True)
+it_skip.feed(ACTION_ID["<i32.const>"]); it_skip.feed(ord("0")); it_skip.feed(ACTION_ID["<if>"])
+assert ord("3") not in set(it_skip.valid_ids()), "stray digit allowed in skipped branch!"
+it_skip.feed(ACTION_ID["<i32.const>"])
+assert ord("3") in set(it_skip.valid_ids()), "digit blocked after <i32.const> in skipped branch!"
+it_skip.feed(ord("3")); it_skip.feed(ACTION_ID["<print>"])
+assert ord("3") not in set(it_skip.valid_ids()), "stray digit allowed after <print> in skipped branch!"
+
+r_syn1 = eng.generate("compute the greatest common denominator of 10 and 20", GreedyController())
+assert r_syn1.success and r_syn1.output[-1] == 10 and "The gcd is 10." in r_syn1.text, r_syn1
+r_syn2 = eng.generate("find the greatest common divisor of 48 and 18", GreedyController())
+assert r_syn2.success and r_syn2.output[-1] == 6 and "The gcd is 6." in r_syn2.text, r_syn2
+r_syn3 = eng.generate("sort 74, 12, and 50", GreedyController())
+assert r_syn3.success and r_syn3.output == [12, 50, 74] and "Sorted: 12, 50, 74." in r_syn3.text, r_syn3
+r_syn4 = eng.generate("solve quadratic 1 -5 6", GreedyController())
+assert r_syn4.success and r_syn4.output == [2, 3] and "The roots are 2 and 3." in r_syn4.text, r_syn4
+print("16. tightened skipped-branch validator + natural algorithm synonyms (gcd/divisor/denominator, sort, solve)  OK")
+
+print("\nAll 16 checks passed!")
