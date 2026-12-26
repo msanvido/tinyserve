@@ -251,16 +251,12 @@ def plot_grpo(rl_log: dict, out_path: str):
 
 
 def plot_architecture(out_path: str):
-    W, H = 900, 420
+    W, H = 900, 444
     parts: list[str] = []
-    # Arrowhead markers
     parts.append(
         '<defs>'
         '<marker id="arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">'
         '<path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>'
-        '</marker>'
-        '<marker id="arrBlue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">'
-        '<path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>'
         '</marker>'
         '<marker id="arrAmber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">'
         '<path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/>'
@@ -275,7 +271,7 @@ def plot_architecture(out_path: str):
     parts.append('<rect x="24" y="46" width="852" height="36" rx="8" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.2"/>')
     parts.append('<text x="38" y="69" font-size="11.5" font-weight="700" fill="#475569">PROMPT</text>')
     parts.append(f'<text x="104" y="69" font-size="12" fill="#0f172a" font-family="{MONO}">'
-                 f'"Q: Share 24 apples among 0 friends. How many each? A:"</text>')
+                 f'"Q: Maya buys 12 and 34 apples at 5 each. Total cost? A:"</text>')
 
     # Arrow down from prompt to Transformer
     parts.append('<line x1="150" y1="82" x2="150" y2="112" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>')
@@ -296,7 +292,7 @@ def plot_architecture(out_path: str):
     parts.append('<text x="336" y="158" font-size="11.5" fill="#1e293b">• TEXT mode: free prose + &lt;exec&gt;</text>')
     parts.append('<text x="336" y="175" font-size="11.5" fill="#1e293b">• EXEC mode: valid stack ops</text>')
     parts.append('<text x="336" y="192" font-size="11" fill="#6d28d9" font-weight="600">0 speculative tool calls</text>')
-    parts.append('<text x="336" y="207" font-size="10.5" fill="#64748b">faults (div0/ovf/neg) stay allowed</text>')
+    parts.append('<text x="336" y="207" font-size="10.5" fill="#64748b">picks next valid token t</text>')
 
     # Arrow 2 -> 3
     parts.append('<line x1="572" y1="166" x2="614" y2="166" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>')
@@ -308,47 +304,55 @@ def plot_architecture(out_path: str):
     parts.append(f'<text x="632" y="177" font-size="11" fill="#065f46" font-family="{MONO}">• &lt;exec&gt; / &lt;end&gt;  mode switch</text>')
     parts.append(f'<text x="632" y="194" font-size="11" fill="#065f46" font-family="{MONO}">• i32 ALU + stack + 8 locals</text>')
     parts.append(f'<text x="632" y="211" font-size="11" fill="#065f46" font-family="{MONO}">• &lt;call&gt;name  external tools</text>')
-    parts.append(f'<text x="632" y="228" font-size="11" fill="#92400e" font-family="{MONO}">• &lt;print&gt;  → "=v;" obs</text>')
-    parts.append(f'<text x="632" y="245" font-size="11" fill="#b91c1c" font-family="{MONO}">• trap     → "=ERR:div0;"</text>')
+    parts.append(f'<text x="632" y="228" font-size="11" fill="#92400e" font-family="{MONO}">• &lt;print&gt;  → "=230;" obs</text>')
+    parts.append(f'<text x="632" y="245" font-size="10.5" fill="#64748b" font-family="{MONO}">• faults   → "=ERR:...;"</text>')
 
     # Feedback loop arrow from Box 3 back to Box 1 (Observation Injection)
     parts.append('<path d="M 616 240 L 150 240 L 150 220" fill="none" stroke="#d97706" stroke-width="2.2" marker-end="url(#arrAmber)"/>')
-    parts.append('<rect x="234" y="227" width="332" height="24" rx="12" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.2"/>')
+    parts.append('<rect x="242" y="227" width="316" height="24" rx="12" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.2"/>')
     parts.append('<text x="400" y="243" text-anchor="middle" font-size="11" font-weight="650" fill="#92400e">'
-                 'append emitted token + injected observations (=v; / =ERR:div0;)</text>')
+                 'append emitted token + injected observation (=230;)</text>')
 
-    # Live transcript visual strip at bottom
-    parts.append('<rect x="24" y="278" width="852" height="126" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>')
-    parts.append('<text x="40" y="300" font-size="12" font-weight="700" fill="#0f172a">Example Live Token Stream (mode switch + observable fault recovery):</text>')
+    # Live token stream + stack evolution card at bottom
+    parts.append('<rect x="24" y="278" width="852" height="148" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>')
+    parts.append('<text x="40" y="300" font-size="12" font-weight="700" fill="#0f172a">Example Live Execution (mode switch + stack computation + observation feedback):</text>')
 
-    chips = [
-        (" Compute ", "#e2e8f0", "#0f172a"),
-        ("<exec>", "#dbeafe", "#1d4ed8"),
-        ("<i32.const>", "#ede9fe", "#5b21b6"),
-        ("24", "#e2e8f0", "#0f172a"),
-        ("<i32.const>", "#ede9fe", "#5b21b6"),
-        ("0", "#e2e8f0", "#0f172a"),
-        ("<i32.div>", "#ede9fe", "#5b21b6"),
-        ("=ERR:div0;", "#fee2e2", "#991b1b"),
-        ("<end>", "#dbeafe", "#1d4ed8"),
-        (" Cannot divide by zero.", "#dcfce7", "#166534"),
+    # Grouped chips with stack states underneath!
+    steps = [
+        ("Compute ",         "#e2e8f0", "#0f172a", ""),
+        ("<exec>",           "#dbeafe", "#1d4ed8", "[]"),
+        ("<i32.const>12",    "#ede9fe", "#5b21b6", "[12]"),
+        ("<i32.const>34",    "#ede9fe", "#5b21b6", "[12, 34]"),
+        ("<i32.add>",        "#ede9fe", "#5b21b6", "[46]"),
+        ("<i32.const>5",     "#ede9fe", "#5b21b6", "[46, 5]"),
+        ("<i32.mul>",        "#ede9fe", "#5b21b6", "[230]"),
+        ("<print>",          "#ede9fe", "#5b21b6", "[]"),
+        ("=230;",            "#fef3c7", "#92400e", "obs"),
+        ("<end>",            "#dbeafe", "#1d4ed8", "TEXT"),
+        ("Total cost is 230.", "#dcfce7", "#166534", ""),
     ]
-    cx = 40.0
+    cx = 38.0
     cy = 314
-    for txt, bg, fg in chips:
-        cw = max(24.0, len(txt) * 7.1 + 12.0)
+    for txt, bg, fg, st in steps:
+        cw = max(34.0, len(txt) * 6.2 + 9.5)
         esc = txt.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         parts.append(f'<rect x="{cx:.1f}" y="{cy}" width="{cw:.1f}" height="24" rx="6" fill="{bg}"/>')
-        parts.append(f'<text x="{cx + cw/2:.1f}" y="{cy + 16}" text-anchor="middle" font-size="10.8" font-weight="650" fill="{fg}" font-family="{MONO}">{esc}</text>')
-        cx += cw + 5.0
+        parts.append(f'<text x="{cx + cw/2:.1f}" y="{cy + 16}" text-anchor="middle" font-size="10.0" font-weight="650" fill="{fg}" font-family="{MONO}">{esc}</text>')
+        if st:
+            st_col = "#92400e" if st == "obs" else ("#1d4ed8" if st == "TEXT" else "#475569")
+            parts.append(f'<text x="{cx + cw/2:.1f}" y="{cy + 40}" text-anchor="middle" font-size="9.4" fill="{st_col}" font-family="{MONO}">{st}</text>')
+        cx += cw + 3.5
+
+    # Label for stack trace row
+    parts.append(f'<text x="40" y="{cy + 40}" font-size="9.5" font-weight="700" fill="#64748b">stack:</text>')
 
     # 2-row aligned legend inside card
     leg = [
-        ("#e2e8f0", "#0f172a", "TEXT mode (unconstrained)", 40, 366),
-        ("#dbeafe", "#1d4ed8", "mode switch (<exec> / <end>)", 270, 366),
-        ("#ede9fe", "#5b21b6", "action opcodes (executed inline)", 520, 366),
-        ("#fee2e2", "#991b1b", "engine-injected obs / fault (loss masked)", 40, 388),
-        ("#dcfce7", "#166534", "prose recovery conditioned on observation", 360, 388),
+        ("#e2e8f0", "#0f172a", "TEXT mode (unconstrained)", 40, 386),
+        ("#dbeafe", "#1d4ed8", "mode switch (<exec> / <end>)", 270, 386),
+        ("#ede9fe", "#5b21b6", "action opcodes (executed inline on stack)", 520, 386),
+        ("#fef3c7", "#92400e", "engine-injected observation (loss masked)", 40, 408),
+        ("#dcfce7", "#166534", "prose answer conditioned on =230;", 360, 408),
     ]
     for bg, fg, label, lx, ly in leg:
         esc = label.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
