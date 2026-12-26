@@ -247,6 +247,34 @@
     .nav-item:hover { background: var(--surface-hover); text-decoration: none; }
     .nav-item.active { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
 
+    .hist-row {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      border-radius: 999px;
+    }
+    .hist-row:hover { background: var(--surface-hover); }
+    .hist-row.active { background: var(--accent-soft); }
+    .hist-row .nav-item { flex: 1; min-width: 0; background: transparent; }
+    .hist-row .nav-item:hover { background: transparent; }
+    .hist-del {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      margin-right: 4px;
+      cursor: pointer;
+      font-size: 0.9rem;
+      line-height: 1;
+      opacity: 0.45;
+      flex-shrink: 0;
+    }
+    .hist-row:hover .hist-del,
+    .hist-del:focus-visible { opacity: 1; }
+    .hist-del:hover { background: var(--err-bg); color: var(--err-ink); }
+
     .sidebar-foot {
       padding: 10px 14px;
       border-top: 1px solid var(--border-soft);
@@ -1080,6 +1108,22 @@ zork(x) = x * x - 1</textarea>
       return "tok";
     }
 
+    function deleteSession(id) {
+      if (isRunning && currentSession && currentSession.id === id) stopGeneration();
+      sessions = sessions.filter((s) => s.id !== id);
+      if (currentSession && currentSession.id === id) {
+        if (sessions.length > 0) {
+          currentSession = sessions[0];
+          renderSession();
+        } else {
+          currentSession = null;
+          startNewChat();
+        }
+      } else {
+        renderHistory();
+      }
+    }
+
     function renderHistory() {
       if (sessions.length <= 1 && (!currentSession || currentSession.turns.length === 0)) {
         elHistoryWrap.style.display = "none";
@@ -1088,16 +1132,34 @@ zork(x) = x * x - 1</textarea>
       elHistoryWrap.style.display = "block";
       elSidebarHistory.innerHTML = "";
       for (const s of sessions) {
+        const isActive = Boolean(currentSession && s.id === currentSession.id);
+        const row = document.createElement("div");
+        row.className = "hist-row" + (isActive ? " active" : "");
+
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = "nav-item" + (currentSession && s.id === currentSession.id ? " active" : "");
+        btn.className = "nav-item" + (isActive ? " active" : "");
         btn.textContent = s.title;
         btn.addEventListener("click", () => {
           if (isRunning) stopGeneration();
           currentSession = s;
           renderSession();
         });
-        elSidebarHistory.appendChild(btn);
+
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "hist-del";
+        del.textContent = "×";
+        del.title = "Delete chat";
+        del.setAttribute("aria-label", `Delete chat ${s.title}`);
+        del.addEventListener("click", (e) => {
+          e.stopPropagation();
+          deleteSession(s.id);
+        });
+
+        row.appendChild(btn);
+        row.appendChild(del);
+        elSidebarHistory.appendChild(row);
       }
     }
 
@@ -1129,6 +1191,10 @@ zork(x) = x * x - 1</textarea>
 
     function startNewChat() {
       if (isRunning) stopGeneration();
+      if (currentSession && currentSession.turns.length === 0) {
+        elInput.focus();
+        return;
+      }
       currentSession = { id: Date.now(), title: "New chat", turns: [] };
       sessions.unshift(currentSession);
       if (sessions.length > 10) sessions.pop();
