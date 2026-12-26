@@ -4,8 +4,8 @@
 
 | | |
 |---|---|
-| Generated | 2026-12-26 23:23:26 UTC |
-| Code version | `88d0e34` on `main` (dirty working tree) |
+| Generated | 2026-12-26 23:29:08 UTC |
+| Code version | `64f6c7a` on `main` |
 | Model | `weights/fc.pt` — 987,904 params · vocab 1053 · d_model 128 · 4 layers · 4 heads · ctx 256 |
 | Weights | sha256 `f83927c6c70bb9ce…` · 3.97 MB fp32 |
 | Tokenizer | `weights/tokenizer.json` sha256 `de4346c09d0ba419…` (vocab 1024 BPE) |
@@ -123,6 +123,6 @@ tiny-serve v4 — 987,904 params (vocab 1053 = 1024 BPE + 29 action tokens, d_mo
 5) Prose retention (no spurious <exec> on free English): 10/10 (100.0%)
 
 6) Decode speed: 64 greedy tokens over identical sequences (KV cache vs naive full recompute)
-   short prompt (10 tok)  (72 steps)  naive  144.7 ms ( 3852 pos) | KV  73.7 ms ( 89 pos, 2.0x) | KV+ISA  85.0 ms ( 97 pos, 1.7x)
-   long prompt (64 tok)   (73 steps)  naive  197.7 ms ( 7300 pos) | KV  65.3 ms (136 pos, 3.0x) | KV+ISA  77.2 ms (144 pos, 2.6x)
+   short prompt (10 tok)  (72 steps)  naive  168.1 ms ( 3852 pos) | KV  74.2 ms ( 89 pos, 2.3x) | KV+ISA  94.8 ms ( 97 pos, 1.8x)
+   long prompt (64 tok)   (73 steps)  naive  281.1 ms ( 7300 pos) | KV  92.6 ms (136 pos, 3.0x) | KV+ISA 107.0 ms (144 pos, 2.6x)
 ```
