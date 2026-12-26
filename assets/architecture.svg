@@ -1,77 +1,158 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 444" width="900" height="444" style="font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;background:#ffffff;border-radius:10px">
-<rect width="900" height="444" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
-<defs><marker id="arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/></marker><marker id="arrAmber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/></marker></defs>
-<text x="24" y="30" font-size="16" font-weight="700" fill="#0f172a">tiny-serve Architecture — Mode-Switched Inline Action-Token Execution</text>
-<rect x="24" y="46" width="852" height="36" rx="8" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.2"/>
-<text x="38" y="69" font-size="11.5" font-weight="700" fill="#475569">PROMPT</text>
-<text x="104" y="69" font-size="12" fill="#0f172a" font-family="ui-monospace, 'SF Mono', Menlo, monospace">"Q: Maya buys 12 and 34 apples at 5 each. Total cost? A:"</text>
-<line x1="150" y1="82" x2="150" y2="112" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>
-<rect x="24" y="114" width="252" height="104" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.6"/>
-<text x="40" y="138" font-size="13" font-weight="700" fill="#1d4ed8">1. Tiny Transformer (988K)</text>
-<text x="40" y="158" font-size="11.5" fill="#1e293b">4-layer Llama · d=128 · RoPE</text>
-<text x="40" y="176" font-size="11" fill="#475569" font-family="ui-monospace, 'SF Mono', Menlo, monospace">vocab = 1024 BPE + 28 actions</text>
-<text x="40" y="196" font-size="11" fill="#1d4ed8" font-weight="600">→ outputs next-token logits</text>
-<line x1="276" y1="166" x2="318" y2="166" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>
-<rect x="320" y="114" width="252" height="104" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.6"/>
-<text x="336" y="138" font-size="13" font-weight="700" fill="#5b21b6">2. Static Mask + Controller</text>
-<text x="336" y="158" font-size="11.5" fill="#1e293b">• TEXT mode: free prose + &lt;exec&gt;</text>
-<text x="336" y="175" font-size="11.5" fill="#1e293b">• EXEC mode: valid stack ops</text>
-<text x="336" y="192" font-size="11" fill="#6d28d9" font-weight="600">0 speculative tool calls</text>
-<text x="336" y="207" font-size="10.5" fill="#64748b">picks next valid token t</text>
-<line x1="572" y1="166" x2="614" y2="166" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>
-<rect x="616" y="114" width="260" height="148" rx="10" fill="#ecfdf5" stroke="#10b981" stroke-width="1.6"/>
-<text x="632" y="138" font-size="13" font-weight="700" fill="#047857">3. Inline Stack Interpreter</text>
-<text x="632" y="158" font-size="11.5" fill="#1e293b">Executes every token immediately:</text>
-<text x="632" y="177" font-size="11" fill="#065f46" font-family="ui-monospace, 'SF Mono', Menlo, monospace">• &lt;exec&gt; / &lt;end&gt;  mode switch</text>
-<text x="632" y="194" font-size="11" fill="#065f46" font-family="ui-monospace, 'SF Mono', Menlo, monospace">• i32 ALU + stack + 8 locals</text>
-<text x="632" y="211" font-size="11" fill="#065f46" font-family="ui-monospace, 'SF Mono', Menlo, monospace">• &lt;call&gt;name  external tools</text>
-<text x="632" y="228" font-size="11" fill="#92400e" font-family="ui-monospace, 'SF Mono', Menlo, monospace">• &lt;print&gt;  → "=230;" obs</text>
-<text x="632" y="245" font-size="10.5" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace">• faults   → "=ERR:...;"</text>
-<path d="M 616 240 L 150 240 L 150 220" fill="none" stroke="#d97706" stroke-width="2.2" marker-end="url(#arrAmber)"/>
-<rect x="242" y="227" width="316" height="24" rx="12" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.2"/>
-<text x="400" y="243" text-anchor="middle" font-size="11" font-weight="650" fill="#92400e">append emitted token + injected observation (=230;)</text>
-<rect x="24" y="278" width="852" height="148" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
-<text x="40" y="300" font-size="12" font-weight="700" fill="#0f172a">Example Live Execution (mode switch + stack computation + observation feedback):</text>
-<rect x="38.0" y="314" width="59.1" height="24" rx="6" fill="#e2e8f0"/>
-<text x="67.5" y="330" text-anchor="middle" font-size="10.0" font-weight="650" fill="#0f172a" font-family="ui-monospace, 'SF Mono', Menlo, monospace">Compute </text>
-<rect x="100.6" y="314" width="46.7" height="24" rx="6" fill="#dbeafe"/>
-<text x="123.9" y="330" text-anchor="middle" font-size="10.0" font-weight="650" fill="#1d4ed8" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;exec&gt;</text>
-<text x="123.9" y="354" text-anchor="middle" font-size="9.4" fill="#475569" font-family="ui-monospace, 'SF Mono', Menlo, monospace">[]</text>
-<rect x="150.8" y="314" width="90.1" height="24" rx="6" fill="#ede9fe"/>
-<text x="195.9" y="330" text-anchor="middle" font-size="10.0" font-weight="650" fill="#5b21b6" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;i32.const&gt;12</text>
-<text x="195.9" y="354" text-anchor="middle" font-size="9.4" fill="#475569" font-family="ui-monospace, 'SF Mono', Menlo, monospace">[12]</text>
-<rect x="244.4" y="314" width="90.1" height="24" rx="6" fill="#ede9fe"/>
-<text x="289.5" y="330" text-anchor="middle" font-size="10.0" font-weight="650" fill="#5b21b6" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;i32.const&gt;34</text>
-<text x="289.5" y="354" text-anchor="middle" font-size="9.4" fill="#475569" font-family="ui-monospace, 'SF Mono', Menlo, monospace">[12, 34]</text>
-<rect x="338.0" y="314" width="65.3" height="24" rx="6" fill="#ede9fe"/>
-<text x="370.7" y="330" text-anchor="middle" font-size="10.0" font-weight="650" fill="#5b21b6" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;i32.add&gt;</text>
-<text x="370.7" y="354" text-anchor="middle" font-size="9.4" fill="#475569" font-family="ui-monospace, 'SF Mono', Menlo, monospace">[46]</text>
-<rect x="406.8" y="314" width="83.9" height="24" rx="6" fill="#ede9fe"/>
-<text x="448.8" y="330" text-anchor="middle" font-size="10.0" font-weight="650" fill="#5b21b6" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;i32.const&gt;5</text>
-<text x="448.8" y="354" text-anchor="middle" font-size="9.4" fill="#475569" font-family="ui-monospace, 'SF Mono', Menlo, monospace">[46, 5]</text>
-<rect x="494.2" y="314" width="65.3" height="24" rx="6" fill="#ede9fe"/>
-<text x="526.9" y="330" text-anchor="middle" font-size="10.0" font-weight="650" fill="#5b21b6" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;i32.mul&gt;</text>
-<text x="526.9" y="354" text-anchor="middle" font-size="9.4" fill="#475569" font-family="ui-monospace, 'SF Mono', Menlo, monospace">[230]</text>
-<rect x="563.0" y="314" width="52.9" height="24" rx="6" fill="#ede9fe"/>
-<text x="589.5" y="330" text-anchor="middle" font-size="10.0" font-weight="650" fill="#5b21b6" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;print&gt;</text>
-<text x="589.5" y="354" text-anchor="middle" font-size="9.4" fill="#475569" font-family="ui-monospace, 'SF Mono', Menlo, monospace">[]</text>
-<rect x="619.4" y="314" width="40.5" height="24" rx="6" fill="#fef3c7"/>
-<text x="639.6" y="330" text-anchor="middle" font-size="10.0" font-weight="650" fill="#92400e" font-family="ui-monospace, 'SF Mono', Menlo, monospace">=230;</text>
-<text x="639.6" y="354" text-anchor="middle" font-size="9.4" fill="#92400e" font-family="ui-monospace, 'SF Mono', Menlo, monospace">obs</text>
-<rect x="663.4" y="314" width="40.5" height="24" rx="6" fill="#dbeafe"/>
-<text x="683.6" y="330" text-anchor="middle" font-size="10.0" font-weight="650" fill="#1d4ed8" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;end&gt;</text>
-<text x="683.6" y="354" text-anchor="middle" font-size="9.4" fill="#1d4ed8" font-family="ui-monospace, 'SF Mono', Menlo, monospace">TEXT</text>
-<rect x="707.4" y="314" width="121.1" height="24" rx="6" fill="#dcfce7"/>
-<text x="767.9" y="330" text-anchor="middle" font-size="10.0" font-weight="650" fill="#166534" font-family="ui-monospace, 'SF Mono', Menlo, monospace">Total cost is 230.</text>
-<text x="40" y="354" font-size="9.5" font-weight="700" fill="#64748b">stack:</text>
-<rect x="40" y="376" width="11" height="11" rx="3" fill="#e2e8f0" stroke="#0f172a" stroke-width="0.8"/>
-<text x="56" y="386" font-size="10.5" fill="#475569">TEXT mode (unconstrained)</text>
-<rect x="270" y="376" width="11" height="11" rx="3" fill="#dbeafe" stroke="#1d4ed8" stroke-width="0.8"/>
-<text x="286" y="386" font-size="10.5" fill="#475569">mode switch (&lt;exec&gt; / &lt;end&gt;)</text>
-<rect x="520" y="376" width="11" height="11" rx="3" fill="#ede9fe" stroke="#5b21b6" stroke-width="0.8"/>
-<text x="536" y="386" font-size="10.5" fill="#475569">action opcodes (executed inline on stack)</text>
-<rect x="40" y="398" width="11" height="11" rx="3" fill="#fef3c7" stroke="#92400e" stroke-width="0.8"/>
-<text x="56" y="408" font-size="10.5" fill="#475569">engine-injected observation (loss masked)</text>
-<rect x="360" y="398" width="11" height="11" rx="3" fill="#dcfce7" stroke="#166534" stroke-width="0.8"/>
-<text x="376" y="408" font-size="10.5" fill="#475569">prose answer conditioned on =230;</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 886" width="1200" height="886" style="font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;background:#ffffff">
+<rect width="1200" height="886" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+<defs><marker id="arr" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/></marker><marker id="arrAmber" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/></marker><marker id="arrTeal" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#0d9488"/></marker></defs>
+<text x="28" y="36" font-size="21" font-weight="700" fill="#0f172a" text-anchor="start">tiny-serve — an LLM that executes its own tokens</text>
+<text x="28" y="57" font-size="12" font-weight="400" fill="#475569" text-anchor="start">987,776-param Llama-style transformer · vocab 1052 = 1024 BPE + 28 action tokens · context 256 · PyTorch engine + in-browser JS engine (1.88 MB fp16)</text>
+<rect x="916" y="16" width="256" height="26" rx="13" fill="#0f172a"/>
+<text x="1044" y="33" font-size="11.5" font-weight="650" fill="#ffffff" text-anchor="middle">▶ msanvido.github.io/tinyserve</text>
+<text x="30" y="92" font-size="13.5" font-weight="700" fill="#334155" text-anchor="start">①  THE ENGINE LOOP — one token at a time</text>
+<rect x="30" y="102" width="208" height="196" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="44" y="126" font-size="12.5" font-weight="700" fill="#0f172a" text-anchor="start">CONTEXT (active tokens)</text>
+<text x="44" y="148" font-size="11" font-weight="400" fill="#334155" text-anchor="start">prompt tokens</text>
+<text x="44" y="165" font-size="11" font-weight="400" fill="#334155" text-anchor="start">+ emitted tokens</text>
+<text x="44" y="182" font-size="11" font-weight="400" fill="#334155" text-anchor="start">+ injected observations</text>
+<text x="44" y="199" font-size="11" font-weight="400" fill="#334155" text-anchor="start">   =v;   =ERR:div0;  =ERR:neg;</text>
+<text x="44" y="216" font-size="11" font-weight="400" fill="#334155" text-anchor="start">+ prose &amp; &lt;exec&gt; blocks</text>
+<text x="44" y="233" font-size="11" font-weight="400" fill="#334155" text-anchor="start">|</text>
+<text x="44" y="250" font-size="11" font-weight="400" fill="#334155" text-anchor="start">|  after &lt;end&gt;: ISA opcodes</text>
+<text x="44" y="267" font-size="11" font-weight="400" fill="#334155" text-anchor="start">|  rewound, only =v; kept</text>
+<rect x="258" y="102" width="232" height="196" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.6"/>
+<text x="272" y="126" font-size="12.5" font-weight="700" fill="#1d4ed8" text-anchor="start">TRANSFORMER</text>
+<text x="272" y="141" font-size="11.5" font-weight="650" fill="#1d4ed8" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, monospace">987,776 params</text>
+<text x="272" y="163" font-size="11" font-weight="400" fill="#1e293b" text-anchor="start">4 layers · d128 · 4 heads · RoPE</text>
+<text x="272" y="180" font-size="11" font-weight="400" fill="#1e293b" text-anchor="start">RMSNorm · SwiGLU · tied emb</text>
+<text x="272" y="197" font-size="11" font-weight="400" fill="#1e293b" text-anchor="start">ctx 256 · fp32 3.9 MB (1.88 fp16)</text>
+<text x="272" y="214" font-size="11" font-weight="400" fill="#1e293b" text-anchor="start">vocab = 1024 BPE + 28 action tokens</text>
+<text x="272" y="245" font-size="11.5" font-weight="700" fill="#1d4ed8" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, monospace">→ next-token logits</text>
+<text x="272" y="263" font-size="10.5" font-weight="400" fill="#475569" text-anchor="start">controller: greedy · sampling · guards</text>
+<text x="272" y="279" font-size="10.5" font-weight="400" fill="#475569" text-anchor="start">0 speculative tool calls</text>
+<rect x="510" y="102" width="256" height="196" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.6"/>
+<text x="524" y="126" font-size="12.5" font-weight="700" fill="#5b21b6" text-anchor="start">MODE + STATIC MASK</text>
+<text x="524" y="148" font-size="10.6" font-weight="400" fill="#1e293b" text-anchor="start">TEXT mode : prose free, &lt;exec&gt; opens ISA</text>
+<text x="524" y="165" font-size="10.6" font-weight="400" fill="#1e293b" text-anchor="start">EXEC mode : valid_ids() static ISA grammar</text>
+<text x="524" y="182" font-size="10.6" font-weight="400" fill="#1e293b" text-anchor="start">   stack arity · digit/local ranges · budgets</text>
+<text x="524" y="199" font-size="10.6" font-weight="400" fill="#1e293b" text-anchor="start">   &lt;call&gt; name trie over registered tools</text>
+<text x="524" y="216" font-size="10.6" font-weight="400" fill="#1e293b" text-anchor="start">   faults NOT masked  →  =ERR:div0;  =ERR:ovf;</text>
+<text x="524" y="233" font-size="10.6" font-weight="400" fill="#1e293b" text-anchor="start">   =ERR:neg;   (the model reads faults honestly)</text>
+<text x="524" y="250" font-size="10.6" font-weight="400" fill="#1e293b" text-anchor="start">0 speculative tool calls · depth ≤ 3 · stack ≤ 16</text>
+<rect x="786" y="102" width="384" height="196" rx="10" fill="#ecfdf5" stroke="#10b981" stroke-width="1.6"/>
+<text x="800" y="126" font-size="12.5" font-weight="700" fill="#047857" text-anchor="start">INLINE STACK INTERPRETER</text>
+<text x="800" y="143" font-size="10.8" font-weight="400" fill="#065f46" text-anchor="start">runs every action token the moment it is generated</text>
+<text x="800" y="162" font-size="10.6" font-weight="400" fill="#065f46" text-anchor="start">&lt;exec&gt; … &lt;end&gt;   enter / exit EXEC mode</text>
+<text x="800" y="179" font-size="10.6" font-weight="400" fill="#065f46" text-anchor="start">signed i32 ALU  + − × ÷ rem sqrt pow abs neg</text>
+<text x="800" y="196" font-size="10.6" font-weight="400" fill="#065f46" text-anchor="start">stack  &lt;dup&gt; &lt;swap&gt; &lt;drop&gt; · 8 i32 locals</text>
+<text x="800" y="213" font-size="10.6" font-weight="400" fill="#065f46" text-anchor="start">&lt;if&gt; &lt;else&gt; &lt;end&gt; · &lt;i32.eqz&gt; &lt;i32.lt&gt;</text>
+<text x="800" y="230" font-size="10.6" font-weight="400" fill="#065f46" text-anchor="start">tools  &lt;call:double|inc|sq|mix|probe&gt;</text>
+<text x="800" y="247" font-size="10.6" font-weight="400" fill="#065f46" text-anchor="start">       + dynamic  &lt;call&gt; name  (prompt-declared)</text>
+<text x="800" y="264" font-size="10.6" font-weight="400" fill="#065f46" text-anchor="start">&lt;print&gt; → =v;    faults → =ERR:div0; =ERR:ovf; =ERR:neg;</text>
+<line x1="238" y1="200" x2="258" y2="200" stroke="#475569" stroke-width="2.2" marker-end="url(#arr)"/>
+<line x1="490" y1="200" x2="510" y2="200" stroke="#475569" stroke-width="2.2" marker-end="url(#arr)"/>
+<line x1="766" y1="200" x2="786" y2="200" stroke="#475569" stroke-width="2.2" marker-end="url(#arr)"/>
+<path d="M 978 298 L 978 322 L 134 322 L 134 300" fill="none" stroke="#d97706" stroke-width="2.4" marker-end="url(#arrAmber)"/>
+<rect x="300" y="308" width="516" height="26" rx="13" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.2"/>
+<text x="558" y="325" font-size="11" font-weight="650" fill="#92400e" text-anchor="middle">append emitted token + injected observation  (=v; or =ERR:…;)  →  next tokens condition on it</text>
+<rect x="30" y="346" width="1140" height="40" rx="8" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.3"/>
+<text x="558" y="371" font-size="11.2" font-weight="600" fill="#115e59" text-anchor="middle">✂  on top-level &lt;end&gt;: CONTEXT COMPACTION — rewind context to before &lt;exec&gt;, keep only =v; observations   ·   collatz: 13 =&gt; 220 → 43 active positions (177 ISA tokens evicted)</text>
+<text x="30" y="418" font-size="13.5" font-weight="700" fill="#334155" text-anchor="start">②  ONE TOKEN-BY-TOKEN TRACE  — grey prompt · blue mode switches · purple action opcodes · amber injected observation · green prose</text>
+<rect x="30" y="428" width="1140" height="200" rx="10" fill="#fbfcfe" stroke="#cbd5e1" stroke-width="1.3"/>
+<text x="46" y="452" font-size="11.5" font-weight="650" fill="#64748b" text-anchor="start">prompt:</text>
+<text x="98" y="452" font-size="12.5" font-weight="700" fill="#0f172a" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&quot;compute the root of 4&quot;</text>
+<rect x="46" y="466" width="71.2" height="26" rx="6" fill="#e2e8f0"/>
+<text x="81.6" y="483.2" font-size="11.5" font-weight="650" fill="#0f172a" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">Compute </text>
+<text x="81.6" y="510" font-size="9.6" font-weight="400" fill="#475569" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">TEXT</text>
+<rect x="123.2" y="466" width="57.400000000000006" height="26" rx="6" fill="#dbeafe"/>
+<text x="151.9" y="483.2" font-size="11.5" font-weight="650" fill="#1d4ed8" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;exec&gt;</text>
+<text x="156.75" y="510" font-size="9.6" font-weight="400" fill="#475569" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">EXEC · []</text>
+<rect x="196.3" y="466" width="98.80000000000001" height="26" rx="6" fill="#ede9fe"/>
+<text x="245.70000000000002" y="483.2" font-size="11.5" font-weight="650" fill="#5b21b6" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;i32.const&gt;4</text>
+<text x="245.70000000000002" y="510" font-size="9.6" font-weight="400" fill="#475569" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">stack [4]</text>
+<rect x="301.1" y="466" width="85.0" height="26" rx="6" fill="#ede9fe"/>
+<text x="343.6" y="483.2" font-size="11.5" font-weight="650" fill="#5b21b6" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;i32.sqrt&gt;</text>
+<text x="343.6" y="510" font-size="9.6" font-weight="400" fill="#475569" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">stack [2]</text>
+<rect x="392.1" y="466" width="64.30000000000001" height="26" rx="6" fill="#ede9fe"/>
+<text x="424.25" y="483.2" font-size="11.5" font-weight="650" fill="#5b21b6" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;print&gt;</text>
+<text x="440.40000000000003" y="510" font-size="9.6" font-weight="400" fill="#475569" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">[] · emits =2;</text>
+<rect x="494.70000000000005" y="466" width="36.7" height="26" rx="6" fill="#fef3c7"/>
+<text x="513.0500000000001" y="483.2" font-size="11.5" font-weight="650" fill="#92400e" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">=2;</text>
+<text x="537.1" y="510" font-size="9.6" font-weight="400" fill="#475569" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">injected obs</text>
+<rect x="585.5" y="466" width="50.5" height="26" rx="6" fill="#dbeafe"/>
+<text x="610.75" y="483.2" font-size="11.5" font-weight="650" fill="#1d4ed8" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;end&gt;</text>
+<text x="639.7" y="510" font-size="9.6" font-weight="400" fill="#475569" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">TEXT (compacted)</text>
+<rect x="699.9" y="466" width="126.4" height="26" rx="6" fill="#dcfce7"/>
+<text x="763.1" y="483.2" font-size="11.5" font-weight="650" fill="#166534" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">The answer is 2.</text>
+<text x="763.1" y="510" font-size="9.6" font-weight="400" fill="#475569" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">prose, reads =2;</text>
+<text x="46" y="548" font-size="10.5" font-weight="650" fill="#64748b" text-anchor="start">stack →</text>
+<text x="46" y="566" font-size="10.8" font-weight="400" fill="#64748b" text-anchor="start">the interpreter owns the state (stack, 8 locals) and the observations</text>
+<text x="46" y="584" font-size="10.8" font-weight="400" fill="#64748b" text-anchor="start">the model only emits tokens; it never computes — it reads =2; and answers in prose</text>
+<text x="610" y="548" font-size="10.5" font-weight="650" fill="#64748b" text-anchor="start">colors:</text>
+<rect x="656" y="538" width="12" height="12" rx="3" fill="#e2e8f0" stroke="#0f172a" stroke-width="0.8"/>
+<text x="672" y="548" font-size="10.5" font-weight="400" fill="#475569" text-anchor="start">prompt</text>
+<rect x="713.0" y="538" width="12" height="12" rx="3" fill="#dbeafe" stroke="#1d4ed8" stroke-width="0.8"/>
+<text x="729.0" y="548" font-size="10.5" font-weight="400" fill="#475569" text-anchor="start">mode switch</text>
+<rect x="797.5" y="538" width="12" height="12" rx="3" fill="#ede9fe" stroke="#5b21b6" stroke-width="0.8"/>
+<text x="813.5" y="548" font-size="10.5" font-weight="400" fill="#475569" text-anchor="start">action opcode</text>
+<rect x="893.0" y="538" width="12" height="12" rx="3" fill="#fef3c7" stroke="#92400e" stroke-width="0.8"/>
+<text x="909.0" y="548" font-size="10.5" font-weight="400" fill="#475569" text-anchor="start">observation</text>
+<rect x="977.5" y="538" width="12" height="12" rx="3" fill="#dcfce7" stroke="#166534" stroke-width="0.8"/>
+<text x="993.5" y="548" font-size="10.5" font-weight="400" fill="#475569" text-anchor="start">prose answer</text>
+<rect x="30" y="632" width="372" height="80" rx="8" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.2"/>
+<text x="42" y="650" font-size="11.2" font-weight="700" fill="#991b1b" text-anchor="start">fault recovery  (observable runtime faults)</text>
+<text x="42" y="666" font-size="10.3" font-weight="650" fill="#1e293b" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, monospace">quad: 1 0 4 =&gt;</text>
+<text x="42" y="684" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, monospace">… &lt;i32.sqrt&gt; → =ERR:neg; &lt;end&gt;</text>
+<text x="42" y="700" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start">&quot;No real roots.&quot; — the fault is an observation, not a guess</text>
+<rect x="414" y="632" width="372" height="80" rx="8" fill="#faf5ff" stroke="#c4b5fd" stroke-width="1.2"/>
+<text x="426" y="650" font-size="11.2" font-weight="700" fill="#5b21b6" text-anchor="start">dynamic tool  (name never seen in training)</text>
+<text x="426" y="666" font-size="10.3" font-weight="650" fill="#1e293b" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;call&gt;test&lt;/call&gt;  (python --tool test=10)</text>
+<text x="426" y="684" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;exec&gt;&lt;call&gt;test&lt;i32.const&gt;4&lt;i32.add&gt;&lt;print&gt;=14;&lt;end&gt;</text>
+<text x="426" y="700" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start">&quot;The answer is 14.&quot;   (test, gizmo, zork, magic: 5/5)</text>
+<rect x="798" y="632" width="372" height="80" rx="8" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.2"/>
+<text x="810" y="650" font-size="11.2" font-weight="700" fill="#115e59" text-anchor="start">causal observation loop  (binary search)</text>
+<text x="810" y="666" font-size="10.3" font-weight="650" fill="#1e293b" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, monospace">search: 0..63 =&gt;   --secret 41</text>
+<text x="810" y="684" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, monospace">probe 31→0 · 47→2 · 39→0 · 43→2 · 41→1 → print 41</text>
+<text x="810" y="700" font-size="9.6" font-weight="400" fill="#475569" text-anchor="start">each probe result =v; is read back from the context (16/16)</text>
+<text x="30" y="742" font-size="13.5" font-weight="700" fill="#334155" text-anchor="start">③  TRAINING &amp; DEPLOYMENT</text>
+<rect x="30" y="754" width="272" height="86" rx="9" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.4"/>
+<text x="42" y="772" font-size="11.2" font-weight="700" fill="#1d4ed8" text-anchor="start">BASE → EXTEND VOCAB</text>
+<text x="42" y="789.0" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">TinyStories base: 984,192 params</text>
+<text x="42" y="802.5" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">vocab 1024 · val 1.448 (ppl 4.25)</text>
+<text x="42" y="816.0" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">copy rows, add 28 action rows (tied)</text>
+<text x="42" y="829.5" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">→ 987,776 params · vocab 1052</text>
+<line x1="302" y1="797" x2="318" y2="797" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="318" y="754" width="272" height="86" rx="9" fill="#eef2ff" stroke="#6366f1" stroke-width="1.4"/>
+<text x="330" y="772" font-size="11.2" font-weight="700" fill="#3730a3" text-anchor="start">SFT · loss-masked, example-aligned</text>
+<text x="330" y="789.0" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">12 core families + 4 stack algorithms</text>
+<text x="330" y="802.5" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">(gcd · quad · sort3 · collatz)</text>
+<text x="330" y="816.0" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">+ ~21% prose replay from base.pt</text>
+<text x="330" y="829.5" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">ignore_index=−100 on prompt + =obs;</text>
+<line x1="590" y1="797" x2="606" y2="797" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="606" y="754" width="272" height="86" rx="9" fill="#fff1f2" stroke="#e11d48" stroke-width="1.4"/>
+<text x="618" y="772" font-size="11.2" font-weight="700" fill="#9f1239" text-anchor="start">GRPO RL · interpreter reward</text>
+<text x="618" y="789.0" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">verifiable reward, observation-masked,</text>
+<text x="618" y="802.5" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">SFT anchor · ~38 s CPU</text>
+<text x="618" y="816.0" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">unseen fn(a+b) op c: 7/80 → 80/80</text>
+<text x="618" y="829.5" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">+ 20/20 zero-shot sq(a+b)*c</text>
+<line x1="878" y1="797" x2="894" y2="797" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="894" y="754" width="272" height="86" rx="9" fill="#ecfdf5" stroke="#10b981" stroke-width="1.4"/>
+<text x="906" y="772" font-size="11.2" font-weight="700" fill="#047857" text-anchor="start">DEPLOY</text>
+<text x="906" y="789.0" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">export_web.py → 1.88 MB fp16</text>
+<text x="906" y="802.5" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">→ JS engine in docs/ (15/15 parity)</text>
+<text x="906" y="816.0" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">→ GitHub Pages live demo</text>
+<text x="906" y="829.5" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">PyTorch: tinyserve/ (tests + CI)</text>
+<text x="30" y="866" font-size="10.5" font-weight="650" fill="#64748b" text-anchor="start">held-out:</text>
+<rect x="96" y="852" width="127.60000000000001" height="21" rx="10.5" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.1"/>
+<text x="159.8" y="866.5" font-size="10.2" font-weight="600" fill="#334155" text-anchor="middle">240/240 core tasks</text>
+<rect x="229.60000000000002" y="852" width="121.4" height="21" rx="10.5" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.1"/>
+<text x="290.3" y="866.5" font-size="10.2" font-weight="600" fill="#334155" text-anchor="middle">80/80 stack algos</text>
+<rect x="357.0" y="852" width="183.4" height="21" rx="10.5" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.1"/>
+<text x="448.7" y="866.5" font-size="10.2" font-weight="600" fill="#334155" text-anchor="middle">12/12 length generalization</text>
+<rect x="546.4" y="852" width="158.6" height="21" rx="10.5" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.1"/>
+<text x="625.6999999999999" y="866.5" font-size="10.2" font-weight="600" fill="#334155" text-anchor="middle">60/60 compositional OOD</text>
+<rect x="711.0" y="852" width="133.8" height="21" rx="10.5" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.1"/>
+<text x="777.9" y="866.5" font-size="10.2" font-weight="600" fill="#334155" text-anchor="middle">16/16 binary search</text>
+<rect x="850.8" y="852" width="90.4" height="21" rx="10.5" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.1"/>
+<text x="896.0" y="866.5" font-size="10.2" font-weight="600" fill="#334155" text-anchor="middle">144/150 Iris</text>
+<rect x="947.1999999999999" y="852" width="146.20000000000002" height="21" rx="10.5" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.1"/>
+<text x="1020.3" y="866.5" font-size="10.2" font-weight="600" fill="#334155" text-anchor="middle">10/10 prose retention</text>
+<rect x="1099.3999999999999" y="852" width="96.60000000000001" height="21" rx="10.5" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.1"/>
+<text x="1147.6999999999998" y="866.5" font-size="10.2" font-weight="600" fill="#334155" text-anchor="middle">80/80 GRPO RL</text>
 </svg>
