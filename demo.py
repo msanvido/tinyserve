@@ -20,9 +20,12 @@ def live(prompt, eng, controller=None, tools=None, title=None):
             print(f"   [{mode}] {ev['piece']:<14} p={p1:5.1f}%  stack={ev['stack']} locals={ev['locals'][:4]} out={ev['out']}")
         elif ev["type"] == "observation":
             print(f"   [OBS ] injected {ev['piece']!r}   ({ev['text']!r})")
-        else:
+        elif ev["type"] == "compact":
+            print(f"   [CMP ] evicted {ev['evicted']} ISA tok -> kept {ev['kept']!r} (ctx={ev['context_pos']} pos)")
+        elif ev["type"] == "done":
             r = ev["result"]
             print(f"   => transcript : {r.full_text}")
+            print(f"   => context    : {r.context_text}  (pos={r.context_pos}, evicted={r.compacted_tokens})")
             print(f"   => output     : {r.output}   faults={r.faults}   success={r.success}   cost={r.cost} pos")
 
 

@@ -60,6 +60,7 @@ def export(weights_dir: str = "weights", out_dir: str = "docs"):
         "config": cfg.__dict__,
         "base_vocab": BASE,
         "action_names": ACTION_NAMES,
+        "compact_exec": bool(ck.get("compact_exec", False)),
         "total_bytes": byte_offset,
         "tensors": manifest,
     }

@@ -29,7 +29,7 @@ import torch
 import torch.nn.functional as F
 
 from tinyserve.algos import ALGO_FAMILIES, make_algo_task
-from tinyserve.isa import ACTION_NAMES, BASE, VOCAB_SIZE
+from tinyserve.isa import ACTION_ID, ACTION_NAMES, BASE, VOCAB_SIZE
 from tinyserve.model import Config, Transformer, apply_rope
 from tinyserve.tasks import EOS_ID, make_dataset
 from tinyserve.tokenizer import BPETokenizer
@@ -133,6 +133,87 @@ def sample_base_prose(base_path: str, tok: BPETokenizer, n_examples: int, device
     return examples
 
 
+def expand_compacted_examples(examples: list[dict]) -> list[dict]:
+    """Expand examples with <exec>...<end> blocks into exact inference-aligned compacted segments.
+
+    When compact_exec=True at inference, exiting a top-level <exec> block rewinds the KV cache
+    to before <exec> and keeps ONLY the injected observation tokens ('=v;' / '=ERR:...;').
+    Training each post-<end> continuation on the compacted prefix ensures zero train/test skew
+    and exact RoPE position alignment:
+      [P] [B1] [T1] [B2] [T2]  -->
+        1) [P] [B1]                        (loss on P_gen + B1_ops + <end>)
+        2) [P] [obs1] [T1] [B2]            (loss on T1 + B2_ops + <end>)
+        3) [P] [obs1] [T1] [obs2] [T2]     (loss on T2)
+    """
+    EXEC_ID = ACTION_ID["<exec>"]
+    IF_ID = ACTION_ID["<if>"]
+    END_ID = ACTION_ID["<end>"]
+    out: list[dict] = []
+
+    for ex in examples:
+        ids = ex["ids"]
+        mask = ex["loss_mask"]
+        if EXEC_ID not in ids:
+            out.append(ex)
+            continue
+
+        prefix_ids: list[int] = []
+        cur_ids: list[int] = []
+        cur_mask: list[int] = []
+        i = 0
+        n = len(ids)
+        saw_block = False
+
+        while i < n:
+            if ids[i] == EXEC_ID:
+                saw_block = True
+                depth = 0
+                j = i + 1
+                obs_ids: list[int] = []
+                while j < n:
+                    tok_id = ids[j]
+                    if tok_id == IF_ID:
+                        depth += 1
+                    elif tok_id == END_ID:
+                        if depth == 0:
+                            break
+                        depth -= 1
+                    elif mask[j] == 0:
+                        obs_ids.append(tok_id)
+                    j += 1
+                end_idx = min(j, n - 1)
+                block_ids = ids[i:end_idx + 1]
+                block_mask = mask[i:end_idx + 1]
+
+                seg_ids = prefix_ids + cur_ids + block_ids
+                seg_mask = [0] * len(prefix_ids) + cur_mask + block_mask
+                if len(seg_ids) >= 2 and any(seg_mask[1:]):
+                    out.append({"fam": ex["fam"], "ids": seg_ids, "loss_mask": seg_mask})
+
+                # Compact the completed block: keep ONLY injected observations (if any)
+                if obs_ids:
+                    prefix_ids = prefix_ids + cur_ids + obs_ids
+                else:
+                    prefix_ids = prefix_ids + cur_ids + block_ids
+                cur_ids = []
+                cur_mask = []
+                i = end_idx + 1
+            else:
+                cur_ids.append(ids[i])
+                cur_mask.append(mask[i])
+                i += 1
+
+        if not saw_block:
+            out.append(ex)
+        elif cur_ids and any(cur_mask):
+            seg_ids = prefix_ids + cur_ids
+            seg_mask = [0] * len(prefix_ids) + cur_mask
+            if len(seg_ids) >= 2 and any(seg_mask[1:]):
+                out.append({"fam": ex["fam"], "ids": seg_ids, "loss_mask": seg_mask})
+
+    return out
+
+
 def make_batch(examples: list[dict], indices: list[int], mask_obs: bool = True, max_seq_len: int = 256):
     """Build an example-aligned padded (x, y) batch with -100 on prompt/observation/pad targets."""
     seqs = [examples[i]["ids"][:max_seq_len] for i in indices]
@@ -169,6 +250,8 @@ def main():
     ap.add_argument("--seed", type=int, default=1337)
     ap.add_argument("--scratch", action="store_true", help="ablation: train from random init")
     ap.add_argument("--no-obs-mask", action="store_true", help="ablation: unmasked loss on prompts & observations")
+    ap.add_argument("--no-compact-exec", action="store_true",
+                    help="keep full <exec>...<end> bytecode in context after <end> instead of compacting to observations")
     a = ap.parse_args()
 
     device = a.device
@@ -178,9 +261,10 @@ def main():
     tok = BPETokenizer.load("weights/tokenizer.json")
     model, cfg = build_model(a.base, device, scratch=a.scratch)
     mask_obs = not a.no_obs_mask
+    compact_exec = not a.no_compact_exec
     print(f"device {device} | vocab {cfg.vocab_size} | params {sum(p.numel() for p in model.parameters()):,} | "
-          f"init={'scratch' if a.scratch else 'base.pt'} | loss_mask={'policy_only' if mask_obs else 'full_stream'} | "
-          f"prose_replay={a.n_prose:,}")
+          f"init={'scratch' if a.scratch else a.base} | loss_mask={'policy_only' if mask_obs else 'full_stream'} | "
+          f"compact_exec={compact_exec} | prose_replay={a.n_prose:,}")
 
     t0 = time.time()
     tr_compute = make_dataset(tok, a.n_train, seed=1, split="train")
@@ -189,6 +273,10 @@ def main():
     va_compute = make_dataset(tok, a.n_val, seed=2, split="train")
     va_algos = [make_algo_task(tok, random.Random(22 + i), ALGO_FAMILIES[i % len(ALGO_FAMILIES)], split="train") for i in range(400)] if a.n_algos > 0 else []
     va_all = va_algos[:160] + va_compute[:480]
+    if compact_exec:
+        tr_compute = expand_compacted_examples(tr_compute)
+        tr_algos = expand_compacted_examples(tr_algos)
+        va_all = expand_compacted_examples(va_all)
     tr_prose = sample_base_prose(a.prose_base, tok, a.n_prose, device=device, seed=42) if a.n_prose > 0 else []
     va_prose = sample_base_prose(a.prose_base, tok, 256, device=device, seed=999, n_unique=256) if a.n_prose > 0 else []
     tr = tr_compute + tr_algos + tr_prose
@@ -222,8 +310,9 @@ def main():
     seen_tokens = 0
     history = {"train": [], "val": [], "meta": {"steps": a.steps, "batch": a.batch, "lr": a.lr,
                                                  "n_train": a.n_train, "n_prose": a.n_prose,
-                                                 "init": "scratch" if a.scratch else "base.pt",
-                                                 "loss_mask": "policy_only" if mask_obs else "full_stream"}}
+                                                 "init": "scratch" if a.scratch else a.base,
+                                                 "loss_mask": "policy_only" if mask_obs else "full_stream",
+                                                 "compact_exec": compact_exec}}
     model.train()
     for step in range(a.steps):
         if step < warmup:
@@ -263,8 +352,9 @@ def main():
                     "val_prose_loss": pl,
                     "action_names": ACTION_NAMES,
                     "base_vocab": BASE,
-                    "init": "scratch" if a.scratch else "base.pt",
+                    "init": "scratch" if a.scratch else a.base,
                     "loss_mask": "policy_only" if mask_obs else "full_stream",
+                    "compact_exec": compact_exec,
                     "n_prose": a.n_prose,
                 }, a.out)
                 print(f"   saved {a.out}", flush=True)

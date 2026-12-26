@@ -42,6 +42,7 @@
     "<swap>",
     "<call>"
   ],
+  "compact_exec": true,
   "total_bytes": 1975552,
   "tensors": [
     {

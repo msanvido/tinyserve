@@ -27,7 +27,7 @@ import torch.nn.functional as F
 from tinyserve import GreedyController, SamplingController, TinyEngine
 from tinyserve.isa import ACTION_NAMES, BASE
 from tinyserve.tasks import EOS_ID, _eval_bin, _eval_fn, make_dataset
-from train import make_batch
+from train import expand_compacted_examples, make_batch
 
 
 def make_rl_prompt(rng: random.Random) -> tuple[str, list[int], str]:
@@ -56,14 +56,14 @@ def rollout_with_mask(eng: TinyEngine, prompt: str, ctrl, max_new: int = 64, see
     seq = list(p_ids)
     pmask = [0] * len(p_ids)
     result = None
-    for ev in eng.stream(prompt, ctrl, max_new=max_new, seed=seed, constrained=True):
+    for ev in eng.stream(prompt, ctrl, max_new=max_new, seed=seed, constrained=True, compact_exec=False):
         if ev["type"] == "token":
             seq.append(int(ev["id"]))
             pmask.append(1)
         elif ev["type"] == "observation":
             seq.append(int(ev["id"]))
             pmask.append(0)  # observation token -> masked out of RL gradient!
-        else:
+        elif ev["type"] == "done":
             result = ev["result"]
     return seq, pmask, result
 
@@ -135,6 +135,8 @@ def main():
         p.requires_grad_(False)
 
     anchor_ds = make_dataset(eng.tok, 2000, seed=314, split="train") if a.sft_anchor > 0 else []
+    if anchor_ds and eng.compact_exec:
+        anchor_ds = expand_compacted_examples(anchor_ds)
     opt = torch.optim.AdamW(eng.model.parameters(), lr=a.lr, betas=(0.9, 0.95), weight_decay=0.01)
 
     ok0, n_eval, len0, per0 = evaluate_rl(eng, eval_set)
@@ -234,6 +236,7 @@ def main():
                     "rl_eval_acc": ok / n_e,
                     "action_names": ACTION_NAMES,
                     "base_vocab": BASE,
+                    "compact_exec": eng.compact_exec,
                     "method": "observation_masked_grpo",
                 }
                 torch.save(payload, a.out)

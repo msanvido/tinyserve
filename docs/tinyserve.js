@@ -799,10 +799,11 @@ function topProbs(logits, validSet, temp = 0) {
 }
 
 export class TinyEngine {
-  constructor(model, tok) {
+  constructor(model, tok, { compactExec = false } = {}) {
     this.model = model;
     this.tok = tok;
     this.cfg = model.cfg;
+    this.compactExec = Boolean(compactExec);
   }
 
   static async load(baseUrl = ".") {
@@ -812,20 +813,33 @@ export class TinyEngine {
       fetch(`${base}/model.bin`).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status} model.bin`); return r.arrayBuffer(); }),
       fetch(`${base}/tokenizer.json`).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status} tokenizer.json`); return r.json(); }),
     ]);
-    return new TinyEngine(new TinyModel(meta, bin), new BPETokenizer(tokData.merges, tokData.vocab_size));
+    return new TinyEngine(
+      new TinyModel(meta, bin),
+      new BPETokenizer(tokData.merges, tokData.vocab_size),
+      { compactExec: Boolean(meta.compact_exec) },
+    );
   }
 
-  *stream(prompt, { maxNew = 220, constrained = true, temp = 0.0, topK = 50, tools = null } = {}) {
+  *stream(prompt, { maxNew = 220, constrained = true, temp = 0.0, topK = 50, tools = null, compactExec = null } = {}) {
+    const doCompact = compactExec === null ? this.compactExec : Boolean(compactExec);
     let ids = this.tok.encode(prompt).slice(0, this.cfg.max_seq_len);
     if (ids.length === 0) ids = [this.tok.specialId];
     const cache = this.model.newCache();
     let logits = null;
-    for (const id of ids) logits = this.model.step(id, cache);
+    let totalPos = 0;
+    for (const id of ids) {
+      logits = this.model.step(id, cache);
+      totalPos++;
+    }
 
     const interp = new Interpreter(this.tok, tools);
     const newIds = [];
     const fullIds = [];
+    const activeCtx = [...ids];
     const observations = [];
+    let execStartPos = null;
+    let blockObs = [];
+    let compactedTokens = 0;
     let eosHit = false, truncated = false;
 
     while (newIds.length < maxNew) {
@@ -863,6 +877,10 @@ export class TinyEngine {
       fullIds.push(t);
       const piece = t === this.tok.specialId ? "<|endoftext|>" : interp.piece(t);
       const wasExec = interp.inExec;
+      if (!wasExec && piece === "<exec>") {
+        execStartPos = cache.pos;
+        blockObs = [];
+      }
 
       if (t === this.tok.specialId) {
         eosHit = true;
@@ -882,15 +900,50 @@ export class TinyEngine {
       };
 
       if (interp.error !== null) break;
+
+      const exitedExec = wasExec && !interp.inExec && interp.error === null;
+      if (exitedExec && doCompact && execStartPos !== null && blockObs.length > 0) {
+        const oldPos = cache.pos;
+        cache.pos = execStartPos;
+        activeCtx.length = execStartPos;
+        const keptStr = blockObs.join("");
+        for (const oid of this.tok.encode(keptStr)) {
+          if (cache.pos >= this.cfg.max_seq_len) { truncated = true; break; }
+          activeCtx.push(oid);
+          logits = this.model.step(oid, cache);
+          totalPos++;
+        }
+        const evicted = Math.max(0, (oldPos + 1) - cache.pos);
+        compactedTokens += evicted;
+        execStartPos = null;
+        blockObs = [];
+        yield {
+          type: "compact", evicted, kept: keptStr, contextPos: cache.pos,
+          stack: [...interp.stack], locals: [...interp.locals], out: [...interp.out],
+          faults: [...interp.faults], trace: [...interp.trace],
+        };
+        if (truncated) break;
+        continue;
+      }
+      if (exitedExec) {
+        execStartPos = null;
+        blockObs = [];
+      }
+
       if (cache.pos >= this.cfg.max_seq_len) { truncated = true; break; }
+      activeCtx.push(t);
       logits = this.model.step(t, cache);
+      totalPos++;
 
       for (const s of interp.popObservations()) {
         observations.push(s);
+        if (interp.inExec) blockObs.push(s);
         for (const oid of this.tok.encode(s)) {
           if (cache.pos >= this.cfg.max_seq_len) { truncated = true; break; }
           fullIds.push(oid);
+          activeCtx.push(oid);
           logits = this.model.step(oid, cache);
+          totalPos++;
         }
         yield {
           type: "observation", text: s, isErr: s.startsWith("=ERR:"), inExec: interp.inExec,
@@ -907,6 +960,7 @@ export class TinyEngine {
       result: {
         text: interp.decode(newIds),
         fullText: interp.decode(fullIds),
+        contextText: interp.decode(activeCtx),
         output: [...interp.out],
         faults: [...interp.faults],
         trace: [...interp.trace],
@@ -916,7 +970,9 @@ export class TinyEngine {
         error: interp.error,
         truncated,
         tokens: newIds.length,
-        positions: cache.pos,
+        positions: totalPos,
+        contextPos: cache.pos,
+        compactedTokens,
       },
     };
   }

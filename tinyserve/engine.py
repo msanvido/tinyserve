@@ -53,6 +53,9 @@ class GenResult:
     cost: int = 0                  # forward positions processed (batch * seq_len)
     calls: int = 0                 # forward calls
     elapsed_ms: float = 0.0        # wall-clock inference time in milliseconds
+    context_text: str = ""         # final active context after ephemeral <exec> compaction
+    context_pos: int = 0           # final KV-cache length after compaction
+    compacted_tokens: int = 0      # total ISA tokens evicted from context on <end>
 
 
 class TinyEngine:
@@ -67,6 +70,7 @@ class TinyEngine:
         self.tok = BPETokenizer.load(f"{weights_dir}/tokenizer.json")
         self.device = torch.device(device)
         self.tools = tools            # optional: override/add tools, e.g. {"probe": make_probe_oracle(17)}
+        self.compact_exec = bool(ck.get("compact_exec", False))
         self.interp = None            # live Interpreter of the current stream() call
         self.H = self.cfg.n_heads
         self.D = self.cfg.d_model // self.H
@@ -159,23 +163,26 @@ class TinyEngine:
     def stream(self, prompt, controller=None, max_new: int = 220, seed: int = 0,
                constrained: bool = True, stop_on_end: bool = False, stop_on_eos: bool = True,
                tools: dict | None = None, start_in_exec: bool = False,
-               include_top5: bool = True):
+               include_top5: bool = True, compact_exec: bool | None = None):
         """Generator of live events:
              {"type": "token", "id", "piece", "was_exec", "in_exec", "top5",
               "stack", "locals", "out", "faults", "trace", "interp"}   one committed model token
              {"type": "observation", "id", "piece", "text", "is_err",
               "in_exec", "stack", "locals", "out", "faults", "trace"}  feedback injected after <print>/fault
+             {"type": "compact", "evicted", "kept", "context_pos"}     ISA opcodes evicted on top-level <end>
              {"type": "done", "result": GenResult}                     last event
 
-        Mode-switching:
-          - By default (start_in_exec=False, stop_on_end=False), generation starts in text mode,
-            enters ISA mode on <exec>, returns to text mode on top-level <end>, and stops on
-            <|endoftext|> (1023).
-          - Set stop_on_end=True to stop immediately after the first top-level <end>.
+        Mode-switching & ephemeral execution:
+          - Generation starts in TEXT mode, enters ISA mode on <exec>, returns to TEXT mode on
+            top-level <end>, and stops on <|endoftext|> (1023).
+          - When compact_exec is True (default from checkpoint metadata), exiting a top-level
+            <exec> block rewinds the KV cache back to before <exec> and keeps ONLY the injected
+            observation tokens ("=v;" / "=ERR:...;"), evicting all transient ISA tokens from context.
         """
         from .controllers import GreedyController
         t0 = time.perf_counter()
         controller = controller or GreedyController()
+        do_compact = self.compact_exec if compact_exec is None else bool(compact_exec)
         ids = self.tok.encode(prompt) if isinstance(prompt, str) else list(prompt)
         if not ids:
             ids = [self.tok.special_id]
@@ -193,7 +200,11 @@ class TinyEngine:
 
         new: list[int] = []
         full: list[int] = []
+        active_ctx: list[int] = list(ids)
         observations: list[str] = []
+        exec_start_pos: int | None = None
+        block_obs: list[str] = []
+        compacted_tokens = 0
         truncated = False
         eos_hit = False
 
@@ -210,6 +221,9 @@ class TinyEngine:
             full.append(t)
             piece = "<|endoftext|>" if t == self.tok.special_id else self.piece(t)
             was_exec = interp.in_exec
+            if (not was_exec) and piece == "<exec>":
+                exec_start_pos = cache.pos
+                block_obs = []
 
             if t == self.tok.special_id:
                 eos_hit = True
@@ -234,23 +248,58 @@ class TinyEngine:
 
             if interp.error is not None:
                 break
+
+            exited_exec = was_exec and (not interp.in_exec) and (interp.error is None)
+            if exited_exec and do_compact and exec_start_pos is not None and block_obs:
+                # Rewind KV cache to before <exec> and keep ONLY printed/fault observations
+                old_pos = cache.pos
+                cache.pos = exec_start_pos
+                active_ctx = active_ctx[:exec_start_pos]
+                kept_str = "".join(block_obs)
+                for oid in self.tok.encode(kept_str):
+                    if cache.pos >= self.cfg.max_seq_len:
+                        truncated = True
+                        break
+                    active_ctx.append(oid)
+                    logits = self._decode_one(oid, cache)
+                evicted = (old_pos + 1) - cache.pos
+                compacted_tokens += max(0, evicted)
+                exec_start_pos = None
+                block_obs = []
+                yield {
+                    "type": "compact",
+                    "evicted": max(0, evicted),
+                    "kept": kept_str,
+                    "context_pos": cache.pos,
+                }
+                if stop_on_end or truncated:
+                    break
+                continue
+
+            if exited_exec:
+                exec_start_pos = None
+                block_obs = []
             if stop_on_end and block_or_err:
                 break
 
             if cache.pos >= self.cfg.max_seq_len:
                 truncated = True
                 break
+            active_ctx.append(t)
             logits = self._decode_one(t, cache)
 
             # Inject observation feedback ("=v;" or "=ERR:...;") into context + KV cache
             for s in interp.pop_observations():
                 observations.append(s)
+                if interp.in_exec:
+                    block_obs.append(s)
                 is_err = s.startswith("=ERR:")
                 for oid in self.tok.encode(s):
                     if cache.pos >= self.cfg.max_seq_len:
                         truncated = True
                         break
                     full.append(oid)
+                    active_ctx.append(oid)
                     logits = self._decode_one(oid, cache)
                     yield {
                         "type": "observation", "id": oid,
@@ -283,17 +332,21 @@ class TinyEngine:
             cost=self.cost,
             calls=self.calls,
             elapsed_ms=(time.perf_counter() - t0) * 1000.0,
+            context_text=self.decode(active_ctx),
+            context_pos=cache.pos,
+            compacted_tokens=compacted_tokens,
         )
         yield {"type": "done", "result": result}
 
     def generate(self, prompt, controller=None, max_new: int = 220, seed: int = 0, on_token=None,
                  constrained: bool = True, stop_on_end: bool = False, stop_on_eos: bool = True,
-                 tools: dict | None = None, start_in_exec: bool = False) -> GenResult:
-        """Consume stream(); on_token(event) is called for every token / observation event."""
+                 tools: dict | None = None, start_in_exec: bool = False,
+                 compact_exec: bool | None = None) -> GenResult:
+        """Consume stream(); on_token(event) is called for every token / observation / compact event."""
         result = None
         for ev in self.stream(prompt, controller, max_new, seed, constrained, stop_on_end,
                               stop_on_eos, tools=tools, start_in_exec=start_in_exec,
-                              include_top5=(on_token is not None)):
+                              include_top5=(on_token is not None), compact_exec=compact_exec):
             if ev["type"] == "done":
                 result = ev["result"]
             elif on_token is not None:

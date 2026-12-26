@@ -20,7 +20,7 @@ just computed.
 pip install -r requirements.txt     # torch only
 python demo.py                      # live token-by-token stream across 6 capabilities
 python bench.py                     # ID + compositional OOD + binary search + Iris + speed
-python tests/test_quick.py          # 17 correctness, safety, algorithm & JS-parity checks
+python tests/test_quick.py          # 18 correctness, safety, algorithm & compaction checks
 python rl.py                        # observation-masked GRPO RL (~38s CPU, 7/80 -> 80/80, 0 teacher programs)
 python -m tinyserve.cli "gcd: 89 55 =>"
 python -m tinyserve.cli "quad: 1 0 4 =>"
@@ -32,18 +32,23 @@ python -m tinyserve.cli "<call:test>this function is called when a test value is
 No downloads required: `weights/fc.pt` (3.9 MB, vocab 1052), `weights/base.pt` (3.9 MB, vocab 1024,
 TinyStories base), and `weights/tokenizer.json` are included.
 
-## Three Simple Ideas Behind the Engine
+## Four Simple Ideas Behind the Engine
 
 1. **Mode-switched execution (`<exec> ... <end>`)**: Outside `<exec>`, the model writes ordinary
    English freely. The moment it emits `<exec>`, the engine turns on the stack machine and static
    ISA grammar mask; top-level `<end>` returns cleanly to prose.
-2. **Static grammar constraints + observable faults**: `valid_ids()` validates syntax, stack arity,
+2. **Ephemeral ISA context compaction**: On top-level `<end>`, the engine rewinds the context
+   back to before `<exec>` and keeps **only** the injected observation tokens (`=v;`, `=ERR:...;`),
+   evicting all transient stack opcodes from the active context (e.g. `collatz: 13 =>` shrinks from
+   220 tokens down to 43 active positions, freeing 177 ISA tokens!). `train.py` aligns training by
+   splitting multi-block traces into exact post-compaction segments.
+3. **Static grammar constraints + observable faults**: `valid_ids()` validates syntax, stack arity,
    and budgets purely statically (**0 speculative tool calls**) and intentionally does *not* mask
    runtime faults like division-by-zero — instead injecting `=ERR:div0;` so the model reacts
    honestly instead of silently hallucinating a wrong operator.
-3. **Policy-only loss masking + generative prose replay**: `train.py` uses example-aligned batches
+4. **Policy-only loss masking + generative prose replay**: `train.py` uses example-aligned batches
    with `ignore_index = -100` on prompts and injected observations (`=v;`, `=ERR:...;`), mixed with
-   ~24% zero-download prose stories sampled from `weights/base.pt` so the model keeps general
+   zero-download prose stories sampled from `weights/base.pt` so the model keeps general
    English fluency and knows *when NOT to emit `<exec>`*.
 
 ## Live Examples

@@ -251,4 +251,20 @@ assert (n2, f2(20)) == ("fee", 5)
 assert (n3, f3(7)) == ("half", -3)   # truncating toward zero, matching JS Math.trunc
 print("17. Python <-> JS parity (empty prompt, top-5 + immutable snapshots, JS/Python --tool parser)  OK")
 
-print("\nAll 17 checks passed!")
+# 18. Ephemeral <exec> context compaction (evict ISA opcodes on <end>, keep ONLY injected observations)
+assert eng.compact_exec is True
+r_cmp = eng.generate("Q: Maya buys 12 and 34 apples at 5 each. Total cost? A:", GreedyController())
+assert r_cmp.success and r_cmp.output == [230] and r_cmp.compacted_tokens > 0
+assert "<exec>" not in r_cmp.context_text and "<i32." not in r_cmp.context_text
+assert "=230;" in r_cmp.context_text and "Total cost is 230." in r_cmp.context_text
+
+r_col = eng.generate("collatz: 13 =>", GreedyController())
+assert r_col.success and r_col.output == [40, 20, 10, 5, 16, 8, 4, 2, 1]
+assert r_col.compacted_tokens >= 150 and r_col.context_pos < 60, (r_col.context_pos, r_col.compacted_tokens)
+
+r_2b = eng.generate("Q: Maya buys 12 books at 15 each and 8 pens at 4 each. Total cost? A:", GreedyController())
+assert r_2b.success and r_2b.blocks == 2 and r_2b.output == [180, 212]
+assert "<exec>" not in r_2b.context_text and "=180;" in r_2b.context_text and "=212;" in r_2b.context_text
+print(f"18. ephemeral <exec> compaction (collatz:13 freed {r_col.compacted_tokens} ISA tok -> {r_col.context_pos} pos; 2-block locals OK)  OK")
+
+print("\nAll 18 checks passed!")

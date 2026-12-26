@@ -151,6 +151,7 @@ def main():
     ap.add_argument("--weights", default="weights")
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--unconstrained", action="store_true", help="disable static ISA grammar masking")
+    ap.add_argument("--no-compact-exec", action="store_true", help="keep full <exec>...<end> opcodes in context after <end>")
     ap.add_argument("--stream", action="store_true", help="stream tokens live to stdout")
     ap.add_argument("--inspect", action="store_true", help="print step-by-step stack, locals, and top-5 probs")
     ap.add_argument("--step", action="store_true", help="pause after each token (Enter=step, c=continue, q=quit)")
@@ -175,6 +176,8 @@ def main():
     )
 
     eng = TinyEngine(a.weights, device=a.device, tools=tools or None)
+    if a.no_compact_exec:
+        eng.compact_exec = False
     use_color = (not a.no_color) and sys.stdout.isatty()
     res = None
 
@@ -188,7 +191,9 @@ def main():
                 res = ev["result"]
                 break
             step += 1
-            if ev["type"] == "observation":
+            if ev["type"] == "compact":
+                print(f"  {step:3d} [CMP ] evicted {ev['evicted']} ISA tok -> kept {ev['kept']!r}  (ctx={ev['context_pos']} pos)")
+            elif ev["type"] == "observation":
                 tag = "ERR " if ev["is_err"] else "OBS "
                 print(f"  {step:3d} [{tag}] {ev['piece']!r:<16} stack={ev['stack']} out={ev['out']}")
             else:
@@ -214,6 +219,8 @@ def main():
             if ev["type"] == "done":
                 res = ev["result"]
                 break
+            if ev["type"] == "compact":
+                continue
             if ev["piece"] == "<|endoftext|>":
                 continue
             sys.stdout.write(_color_piece(ev, use_color))
@@ -237,6 +244,8 @@ def main():
     tok_s = (res.cost / (res.elapsed_ms / 1000.0)) if res.elapsed_ms > 0 else 0.0
     print(f"prompt      : {a.prompt!r}")
     print(f"transcript  : {res.full_text}")
+    if res.compacted_tokens > 0:
+        print(f"context     : {res.context_text!r}  (active {res.context_pos} pos, evicted {res.compacted_tokens} ISA tok)")
     print(f"output      : {res.output}   faults={res.faults}   success={res.success}  error={res.error}")
     print(f"observations: {res.observations}")
     print(f"trace       : {res.trace}")

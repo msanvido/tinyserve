@@ -530,6 +530,12 @@
       font-size: 0.82rem;
     }
 
+    .tok.evicted {
+      opacity: 0.42;
+      text-decoration: line-through;
+      filter: saturate(0.45);
+    }
+
     .legend {
       display: flex;
       flex-wrap: wrap;
@@ -754,6 +760,11 @@
             <span>Static ISA mask</span>
           </label>
 
+          <label class="ctrl" title="On top-level <end>, evict transient ISA tokens from context and keep only injected =v; / =ERR:...; observations">
+            <input id="chk-compact" type="checkbox" checked>
+            <span>Compact &lt;exec&gt;</span>
+          </label>
+
           <label class="ctrl">
             <span>Temp</span>
             <input id="rng-temp" type="range" min="0" max="1.5" step="0.05" value="0">
@@ -820,13 +831,15 @@ zork(x) = x * x - 1</textarea>
               <span><span class="tok exec-bound">&lt;exec&gt;</span> mode switch</span>
               <span><span class="tok op">&lt;i32.add&gt;</span> stack op</span>
               <span><span class="tok call">&lt;call&gt;</span> external tool</span>
-              <span><span class="tok obs">=230;</span> injected observation</span>
+              <span><span class="tok obs">=230;</span> kept observation</span>
               <span><span class="tok err">=ERR:div0;</span> runtime fault</span>
+              <span><span class="tok op evicted">&lt;op&gt;</span> evicted from context</span>
             </div>
 
             <div class="summary-strip">
               <div class="stat"><span class="k">Output</span><span id="st-out" class="v">—</span></div>
               <div class="stat"><span class="k">Faults</span><span id="st-faults" class="v">none</span></div>
+              <div class="stat"><span class="k">Context</span><span id="st-ctx" class="v">—</span></div>
               <div class="stat"><span class="k">Status</span><span id="st-status" class="v">idle</span></div>
               <div class="stat"><span class="k">Speed</span><span id="st-speed" class="v">—</span></div>
             </div>
@@ -1076,6 +1089,7 @@ zork(x) = x * x - 1</textarea>
     const btnStop = document.getElementById("btn-stop");
     const btnCopy = document.getElementById("btn-copy");
     const chkConstrained = document.getElementById("chk-constrained");
+    const chkCompact = document.getElementById("chk-compact");
     const rngTemp = document.getElementById("rng-temp");
     const outTemp = document.getElementById("out-temp");
     const rngDelay = document.getElementById("rng-delay");
@@ -1091,6 +1105,7 @@ zork(x) = x * x - 1</textarea>
     const elModePill = document.getElementById("mode-pill");
     const elStOut = document.getElementById("st-out");
     const elStFaults = document.getElementById("st-faults");
+    const elStCtx = document.getElementById("st-ctx");
     const elStStatus = document.getElementById("st-status");
     const elStSpeed = document.getElementById("st-speed");
     const elProbList = document.getElementById("prob-list");
@@ -1291,10 +1306,30 @@ zork(x) = x * x - 1</textarea>
     // ------------------------------------------------------------------ Inference runner (Stream / Step / Instant)
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+    function markLastExecBlockEvicted() {
+      const spans = Array.from(elStreamBox.querySelectorAll(".tok"));
+      let startIdx = -1;
+      for (let i = spans.length - 1; i >= 0; i--) {
+        if (spans[i].textContent === "<exec>" && !spans[i].classList.contains("evicted")) {
+          startIdx = i;
+          break;
+        }
+      }
+      if (startIdx < 0) return;
+      for (let i = startIdx; i < spans.length; i++) {
+        const sp = spans[i];
+        if (!sp.classList.contains("obs") && !sp.classList.contains("err")) {
+          sp.classList.add("evicted");
+          sp.title += " · evicted from context on <end>";
+        }
+      }
+    }
+
     function currentSessionKey() {
       return JSON.stringify({
         prompt: elPrompt.value,
         constrained: chkConstrained.checked,
+        compactExec: chkCompact.checked,
         temp: parseFloat(rngTemp.value),
         maxNew: parseInt(rngMax.value, 10),
         secret: parseInt(rngSecret.value, 10),
@@ -1310,6 +1345,7 @@ zork(x) = x * x - 1</textarea>
     function startSession() {
       const prompt = elPrompt.value;
       const constrained = chkConstrained.checked;
+      const compactExec = chkCompact.checked;
       const temp = parseFloat(rngTemp.value);
       const maxNew = parseInt(rngMax.value, 10);
       const secret = parseInt(rngSecret.value, 10);
@@ -1329,16 +1365,18 @@ zork(x) = x * x - 1</textarea>
       renderTrace([]);
       elStOut.textContent = "—";
       elStFaults.textContent = "none";
+      elStCtx.textContent = "—";
       elStStatus.textContent = "running…";
       elStSpeed.textContent = "—";
       elModePill.textContent = "TEXT MODE";
       elModePill.className = "pill";
 
       session = {
-        gen: engine.stream(prompt, { maxNew, constrained, temp, tools }),
+        gen: engine.stream(prompt, { maxNew, constrained, compactExec, temp, tools }),
         key: currentSessionKey(),
         prompt,
         computeMs: 0,
+        evictedTotal: 0,
         done: false,
       };
     }
@@ -1357,6 +1395,9 @@ zork(x) = x * x - 1</textarea>
       }
       elStOut.textContent = finalRes.output.length ? JSON.stringify(finalRes.output) : "[]";
       elStFaults.textContent = finalRes.faults.length ? finalRes.faults.join(", ") : "none";
+      elStCtx.textContent = finalRes.compactedTokens > 0
+        ? `${finalRes.contextPos} pos (-${finalRes.compactedTokens} ISA)`
+        : `${finalRes.contextPos} pos`;
 
       if (finalRes.error) {
         elStStatus.textContent = `ERR: ${finalRes.error}`;
@@ -1391,6 +1432,16 @@ zork(x) = x * x - 1</textarea>
       if (ev.type === "done") {
         finishSession(ev.result);
         return false;
+      }
+      if (ev.type === "compact") {
+        session.evictedTotal += ev.evicted;
+        markLastExecBlockEvicted();
+        if (renderLive) {
+          elStCtx.textContent = `${ev.contextPos} pos (-${session.evictedTotal} ISA)`;
+          elProbStep.textContent = `compacted (-${ev.evicted} ISA tok)`;
+          elProbList.innerHTML = `<div style="color:var(--muted);font-size:0.82rem;">Evicted <strong>${ev.evicted}</strong> ISA tokens on <code>&lt;end&gt;</code>; kept <code>${escapeHtml(ev.kept)}</code> in active context (${ev.contextPos} pos).</div>`;
+        }
+        return true;
       }
 
       const idx = stepSnapshots.length;
@@ -1470,7 +1521,7 @@ zork(x) = x * x - 1</textarea>
     });
 
     // Reset paused session label whenever prompt/settings change
-    for (const el of [elPrompt, chkConstrained, rngTemp, rngMax, rngSecret, elToolsInput]) {
+    for (const el of [elPrompt, chkConstrained, chkCompact, rngTemp, rngMax, rngSecret, elToolsInput]) {
       el.addEventListener("input", updateStreamButtonLabel);
       el.addEventListener("change", updateStreamButtonLabel);
     }
@@ -1494,6 +1545,7 @@ zork(x) = x * x - 1</textarea>
         const dt = (performance.now() - t0).toFixed(0);
         elStatus.textContent = `Ready · 987,776 params · 1.88 MB fp16 · ${dt}ms`;
         elStatus.className = "pill ready";
+        chkCompact.checked = engine.compactExec;
         btnStream.disabled = false;
         btnStep.disabled = false;
         btnInstant.disabled = false;
