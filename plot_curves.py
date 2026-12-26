@@ -4,9 +4,10 @@
 
 Reads weights/train_log.json and weights/rl_log.json and writes crisp, GitHub-friendly SVGs
 (light card background so they render cleanly in both light and dark themes) to assets/:
-  - assets/sft_loss.svg   (v4 SFT: log-scale val policy loss + train/prose loss over 4,000 steps)
-  - assets/ablation.svg   (3-way controlled 600-step ablation: base+mask vs scratch vs unmasked)
-  - assets/grpo_rl.svg    (50-step observation-masked GRPO accuracy + zero-shot transfer/retention)
+  - assets/architecture.svg (clean vector architecture diagram of the mode-switched decode loop)
+  - assets/sft_loss.svg     (v4 SFT: log-scale val policy loss + train/prose loss over 4,000 steps)
+  - assets/ablation.svg     (3-way controlled 600-step ablation: base+mask vs scratch vs unmasked)
+  - assets/grpo_rl.svg      (50-step observation-masked GRPO accuracy + zero-shot transfer/retention)
 """
 from __future__ import annotations
 
@@ -40,7 +41,7 @@ def plot_sft(train_log: dict, out_path: str):
     parts: list[str] = []
 
     parts.append(f'<text x="24" y="28" font-size="15.5" font-weight="700" fill="#0f172a">'
-                 f'tiny-serve v4 SFT Training Curves (987K params · 75k compute + 20k prose replay)</text>')
+                 f'tiny-serve v4 SFT Training Curves (988K params · 75k core + 20k algos + 20k prose)</text>')
 
     # ---------------- Panel 1: Val policy loss (log10 scale) ----------------
     x0, y0, pw, ph = 64, 58, 360, 232
@@ -56,7 +57,9 @@ def plot_sft(train_log: dict, out_path: str):
         ty = sy(tick)
         parts.append(f'<line x1="{x0}" y1="{ty:.1f}" x2="{x0+pw}" y2="{ty:.1f}" stroke="#e2e8f0" stroke-dasharray="3,3"/>')
         parts.append(f'<text x="{x0-8}" y="{ty+4:.1f}" text-anchor="end" font-size="10.5" fill="#64748b" font-family="{MONO}">{tick:g}</text>')
-    for st in (0, 1000, 2000, 3000, 4000):
+    for st in (0, 1000, 2000, 3000, 4000, max_step):
+        if st == 4000 and max_step == 4000:
+            continue
         tx = sx(st)
         parts.append(f'<line x1="{tx:.1f}" y1="{y0}" x2="{tx:.1f}" y2="{y0+ph}" stroke="#e2e8f0" stroke-dasharray="3,3"/>')
         parts.append(f'<text x="{tx:.1f}" y="{y0+ph+16}" text-anchor="middle" font-size="10.5" fill="#64748b" font-family="{MONO}">{st}</text>')
@@ -85,11 +88,13 @@ def plot_sft(train_log: dict, out_path: str):
         ty = sy2(tick)
         parts.append(f'<line x1="{x1}" y1="{ty:.1f}" x2="{x1+pw}" y2="{ty:.1f}" stroke="#e2e8f0" stroke-dasharray="3,3"/>')
         parts.append(f'<text x="{x1-8}" y="{ty+4:.1f}" text-anchor="end" font-size="10.5" fill="#64748b" font-family="{MONO}">{tick:.1f}</text>')
-    for st in (0, 1000, 2000, 3000, 4000):
+    for st in (0, 1000, 2000, 3000, 4000, max_step):
+        if st == 4000 and max_step == 4000:
+            continue
         tx = sx2(st)
         parts.append(f'<line x1="{tx:.1f}" y1="{y1}" x2="{tx:.1f}" y2="{y1+ph}" stroke="#e2e8f0" stroke-dasharray="3,3"/>')
         parts.append(f'<text x="{tx:.1f}" y="{y1+ph+16}" text-anchor="middle" font-size="10.5" fill="#64748b" font-family="{MONO}">{st}</text>')
-    parts.append(f'<text x="{x1+pw/2:.1f}" y="{y1+ph+36}" text-anchor="middle" font-size="11" fill="#475569">training step (step 0 train loss 5.58 clipped above 2.2)</text>')
+    parts.append(f'<text x="{x1+pw/2:.1f}" y="{y1+ph+36}" text-anchor="middle" font-size="11" fill="#475569">training step (step 0 train loss {tr[0]["train_loss"]:.2f} clipped above 2.2)</text>')
 
     tr_clip = [(sx2(p["step"]), sy2(p["train_loss"])) for p in tr if p["step"] >= 250]
     pr_pts = [(sx2(p["step"]), sy2(p["prose_loss"])) for p in val if p.get("prose_loss") is not None]
@@ -104,9 +109,9 @@ def plot_sft(train_log: dict, out_path: str):
     lx, ly = x1 + 14, y1 + 18
     parts.append(f'<rect x="{lx-6}" y="{ly-12}" width="218" height="36" rx="6" fill="#ffffff" fill-opacity="0.92" stroke="#e2e8f0"/>')
     parts.append(f'<line x1="{lx}" y1="{ly}" x2="{lx+18}" y2="{ly}" stroke="#f59e0b" stroke-width="2.5"/>')
-    parts.append(f'<text x="{lx+24}" y="{ly+4}" font-size="10.5" fill="#334155">val prose loss (1.87 → 1.79)</text>')
+    parts.append(f'<text x="{lx+24}" y="{ly+4}" font-size="10.5" fill="#334155">val prose loss ({val[0]["prose_loss"]:.2f} → {val[-1]["prose_loss"]:.2f})</text>')
     parts.append(f'<line x1="{lx}" y1="{ly+15}" x2="{lx+18}" y2="{ly+15}" stroke="#10b981" stroke-width="2.2"/>')
-    parts.append(f'<text x="{lx+24}" y="{ly+19}" font-size="10.5" fill="#334155">mixed batch train loss (0.90 → 0.41)</text>')
+    parts.append(f'<text x="{lx+24}" y="{ly+19}" font-size="10.5" fill="#334155">mixed batch train loss ({tr[1]["train_loss"]:.2f} → {tr[-1]["train_loss"]:.2f})</text>')
 
     with open(out_path, "w") as f:
         f.write(_svg_wrap(W, H, "\n".join(parts)))
@@ -245,16 +250,126 @@ def plot_grpo(rl_log: dict, out_path: str):
         f.write(_svg_wrap(W, H, "\n".join(parts)))
 
 
+def plot_architecture(out_path: str):
+    W, H = 900, 420
+    parts: list[str] = []
+    # Arrowhead markers
+    parts.append(
+        '<defs>'
+        '<marker id="arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">'
+        '<path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>'
+        '</marker>'
+        '<marker id="arrBlue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">'
+        '<path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>'
+        '</marker>'
+        '<marker id="arrAmber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">'
+        '<path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/>'
+        '</marker>'
+        '</defs>'
+    )
+
+    parts.append(f'<text x="24" y="30" font-size="16" font-weight="700" fill="#0f172a">'
+                 f'tiny-serve Architecture — Mode-Switched Inline Action-Token Execution</text>')
+
+    # Prompt bar at top
+    parts.append('<rect x="24" y="46" width="852" height="36" rx="8" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.2"/>')
+    parts.append('<text x="38" y="69" font-size="11.5" font-weight="700" fill="#475569">PROMPT</text>')
+    parts.append(f'<text x="104" y="69" font-size="12" fill="#0f172a" font-family="{MONO}">'
+                 f'"Q: Share 24 apples among 0 friends. How many each? A:"</text>')
+
+    # Arrow down from prompt to Transformer
+    parts.append('<line x1="150" y1="82" x2="150" y2="112" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>')
+
+    # Box 1: Transformer LM
+    parts.append('<rect x="24" y="114" width="252" height="104" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.6"/>')
+    parts.append('<text x="40" y="138" font-size="13" font-weight="700" fill="#1d4ed8">1. Tiny Transformer (988K)</text>')
+    parts.append('<text x="40" y="158" font-size="11.5" fill="#1e293b">4-layer Llama · d=128 · RoPE</text>')
+    parts.append(f'<text x="40" y="176" font-size="11" fill="#475569" font-family="{MONO}">vocab = 1024 BPE + 28 actions</text>')
+    parts.append('<text x="40" y="196" font-size="11" fill="#1d4ed8" font-weight="600">→ outputs next-token logits</text>')
+
+    # Arrow 1 -> 2
+    parts.append('<line x1="276" y1="166" x2="318" y2="166" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>')
+
+    # Box 2: Static ISA Grammar Mask + Controller
+    parts.append('<rect x="320" y="114" width="252" height="104" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.6"/>')
+    parts.append('<text x="336" y="138" font-size="13" font-weight="700" fill="#5b21b6">2. Static Mask + Controller</text>')
+    parts.append('<text x="336" y="158" font-size="11.5" fill="#1e293b">• TEXT mode: free prose + &lt;exec&gt;</text>')
+    parts.append('<text x="336" y="175" font-size="11.5" fill="#1e293b">• EXEC mode: valid stack ops</text>')
+    parts.append('<text x="336" y="192" font-size="11" fill="#6d28d9" font-weight="600">0 speculative tool calls</text>')
+    parts.append('<text x="336" y="207" font-size="10.5" fill="#64748b">faults (div0/ovf/neg) stay allowed</text>')
+
+    # Arrow 2 -> 3
+    parts.append('<line x1="572" y1="166" x2="614" y2="166" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>')
+
+    # Box 3: Inline Stack Interpreter
+    parts.append('<rect x="616" y="114" width="260" height="148" rx="10" fill="#ecfdf5" stroke="#10b981" stroke-width="1.6"/>')
+    parts.append('<text x="632" y="138" font-size="13" font-weight="700" fill="#047857">3. Inline Stack Interpreter</text>')
+    parts.append('<text x="632" y="158" font-size="11.5" fill="#1e293b">Executes every token immediately:</text>')
+    parts.append(f'<text x="632" y="177" font-size="11" fill="#065f46" font-family="{MONO}">• &lt;exec&gt; / &lt;end&gt;  mode switch</text>')
+    parts.append(f'<text x="632" y="194" font-size="11" fill="#065f46" font-family="{MONO}">• i32 ALU + stack + 8 locals</text>')
+    parts.append(f'<text x="632" y="211" font-size="11" fill="#065f46" font-family="{MONO}">• &lt;call&gt;name  external tools</text>')
+    parts.append(f'<text x="632" y="228" font-size="11" fill="#92400e" font-family="{MONO}">• &lt;print&gt;  → "=v;" obs</text>')
+    parts.append(f'<text x="632" y="245" font-size="11" fill="#b91c1c" font-family="{MONO}">• trap     → "=ERR:div0;"</text>')
+
+    # Feedback loop arrow from Box 3 back to Box 1 (Observation Injection)
+    parts.append('<path d="M 616 240 L 150 240 L 150 220" fill="none" stroke="#d97706" stroke-width="2.2" marker-end="url(#arrAmber)"/>')
+    parts.append('<rect x="234" y="227" width="332" height="24" rx="12" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.2"/>')
+    parts.append('<text x="400" y="243" text-anchor="middle" font-size="11" font-weight="650" fill="#92400e">'
+                 'append emitted token + injected observations (=v; / =ERR:div0;)</text>')
+
+    # Live transcript visual strip at bottom
+    parts.append('<rect x="24" y="278" width="852" height="126" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>')
+    parts.append('<text x="40" y="300" font-size="12" font-weight="700" fill="#0f172a">Example Live Token Stream (mode switch + observable fault recovery):</text>')
+
+    chips = [
+        (" Compute ", "#e2e8f0", "#0f172a"),
+        ("<exec>", "#dbeafe", "#1d4ed8"),
+        ("<i32.const>", "#ede9fe", "#5b21b6"),
+        ("24", "#e2e8f0", "#0f172a"),
+        ("<i32.const>", "#ede9fe", "#5b21b6"),
+        ("0", "#e2e8f0", "#0f172a"),
+        ("<i32.div>", "#ede9fe", "#5b21b6"),
+        ("=ERR:div0;", "#fee2e2", "#991b1b"),
+        ("<end>", "#dbeafe", "#1d4ed8"),
+        (" Cannot divide by zero.", "#dcfce7", "#166534"),
+    ]
+    cx = 40.0
+    cy = 314
+    for txt, bg, fg in chips:
+        cw = max(24.0, len(txt) * 7.1 + 12.0)
+        esc = txt.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        parts.append(f'<rect x="{cx:.1f}" y="{cy}" width="{cw:.1f}" height="24" rx="6" fill="{bg}"/>')
+        parts.append(f'<text x="{cx + cw/2:.1f}" y="{cy + 16}" text-anchor="middle" font-size="10.8" font-weight="650" fill="{fg}" font-family="{MONO}">{esc}</text>')
+        cx += cw + 5.0
+
+    # 2-row aligned legend inside card
+    leg = [
+        ("#e2e8f0", "#0f172a", "TEXT mode (unconstrained)", 40, 366),
+        ("#dbeafe", "#1d4ed8", "mode switch (<exec> / <end>)", 270, 366),
+        ("#ede9fe", "#5b21b6", "action opcodes (executed inline)", 520, 366),
+        ("#fee2e2", "#991b1b", "engine-injected obs / fault (loss masked)", 40, 388),
+        ("#dcfce7", "#166534", "prose recovery conditioned on observation", 360, 388),
+    ]
+    for bg, fg, label, lx, ly in leg:
+        esc = label.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        parts.append(f'<rect x="{lx}" y="{ly-10}" width="11" height="11" rx="3" fill="{bg}" stroke="{fg}" stroke-width="0.8"/>')
+        parts.append(f'<text x="{lx+16}" y="{ly}" font-size="10.5" fill="#475569">{esc}</text>')
+
+    with open(out_path, "w") as f:
+        f.write(_svg_wrap(W, H, "\n".join(parts)))
+
+
 def main():
     os.makedirs("assets", exist_ok=True)
     with open("weights/train_log.json") as f:
         train_log = json.load(f)
     with open("weights/rl_log.json") as f:
         rl_log = json.load(f)
+    plot_architecture("assets/architecture.svg")
     plot_sft(train_log, "assets/sft_loss.svg")
     plot_ablation("assets/ablation.svg")
     plot_grpo(rl_log, "assets/grpo_rl.svg")
-    print("Generated assets/sft_loss.svg, assets/ablation.svg, assets/grpo_rl.svg")
+    print("Generated assets/{architecture,sft_loss,ablation,grpo_rl}.svg")
 
 
 if __name__ == "__main__":

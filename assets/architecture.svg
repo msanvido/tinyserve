@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 420" width="900" height="420" style="font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;background:#ffffff;border-radius:10px">
+<rect width="900" height="420" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+<defs><marker id="arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/></marker><marker id="arrBlue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/></marker><marker id="arrAmber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/></marker></defs>
+<text x="24" y="30" font-size="16" font-weight="700" fill="#0f172a">tiny-serve Architecture — Mode-Switched Inline Action-Token Execution</text>
+<rect x="24" y="46" width="852" height="36" rx="8" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.2"/>
+<text x="38" y="69" font-size="11.5" font-weight="700" fill="#475569">PROMPT</text>
+<text x="104" y="69" font-size="12" fill="#0f172a" font-family="ui-monospace, 'SF Mono', Menlo, monospace">"Q: Share 24 apples among 0 friends. How many each? A:"</text>
+<line x1="150" y1="82" x2="150" y2="112" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="24" y="114" width="252" height="104" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.6"/>
+<text x="40" y="138" font-size="13" font-weight="700" fill="#1d4ed8">1. Tiny Transformer (988K)</text>
+<text x="40" y="158" font-size="11.5" fill="#1e293b">4-layer Llama · d=128 · RoPE</text>
+<text x="40" y="176" font-size="11" fill="#475569" font-family="ui-monospace, 'SF Mono', Menlo, monospace">vocab = 1024 BPE + 28 actions</text>
+<text x="40" y="196" font-size="11" fill="#1d4ed8" font-weight="600">→ outputs next-token logits</text>
+<line x1="276" y1="166" x2="318" y2="166" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="320" y="114" width="252" height="104" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.6"/>
+<text x="336" y="138" font-size="13" font-weight="700" fill="#5b21b6">2. Static Mask + Controller</text>
+<text x="336" y="158" font-size="11.5" fill="#1e293b">• TEXT mode: free prose + &lt;exec&gt;</text>
+<text x="336" y="175" font-size="11.5" fill="#1e293b">• EXEC mode: valid stack ops</text>
+<text x="336" y="192" font-size="11" fill="#6d28d9" font-weight="600">0 speculative tool calls</text>
+<text x="336" y="207" font-size="10.5" fill="#64748b">faults (div0/ovf/neg) stay allowed</text>
+<line x1="572" y1="166" x2="614" y2="166" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="616" y="114" width="260" height="148" rx="10" fill="#ecfdf5" stroke="#10b981" stroke-width="1.6"/>
+<text x="632" y="138" font-size="13" font-weight="700" fill="#047857">3. Inline Stack Interpreter</text>
+<text x="632" y="158" font-size="11.5" fill="#1e293b">Executes every token immediately:</text>
+<text x="632" y="177" font-size="11" fill="#065f46" font-family="ui-monospace, 'SF Mono', Menlo, monospace">• &lt;exec&gt; / &lt;end&gt;  mode switch</text>
+<text x="632" y="194" font-size="11" fill="#065f46" font-family="ui-monospace, 'SF Mono', Menlo, monospace">• i32 ALU + stack + 8 locals</text>
+<text x="632" y="211" font-size="11" fill="#065f46" font-family="ui-monospace, 'SF Mono', Menlo, monospace">• &lt;call&gt;name  external tools</text>
+<text x="632" y="228" font-size="11" fill="#92400e" font-family="ui-monospace, 'SF Mono', Menlo, monospace">• &lt;print&gt;  → "=v;" obs</text>
+<text x="632" y="245" font-size="11" fill="#b91c1c" font-family="ui-monospace, 'SF Mono', Menlo, monospace">• trap     → "=ERR:div0;"</text>
+<path d="M 616 240 L 150 240 L 150 220" fill="none" stroke="#d97706" stroke-width="2.2" marker-end="url(#arrAmber)"/>
+<rect x="234" y="227" width="332" height="24" rx="12" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.2"/>
+<text x="400" y="243" text-anchor="middle" font-size="11" font-weight="650" fill="#92400e">append emitted token + injected observations (=v; / =ERR:div0;)</text>
+<rect x="24" y="278" width="852" height="126" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+<text x="40" y="300" font-size="12" font-weight="700" fill="#0f172a">Example Live Token Stream (mode switch + observable fault recovery):</text>
+<rect x="40.0" y="314" width="75.9" height="24" rx="6" fill="#e2e8f0"/>
+<text x="78.0" y="330" text-anchor="middle" font-size="10.8" font-weight="650" fill="#0f172a" font-family="ui-monospace, 'SF Mono', Menlo, monospace"> Compute </text>
+<rect x="120.9" y="314" width="54.6" height="24" rx="6" fill="#dbeafe"/>
+<text x="148.2" y="330" text-anchor="middle" font-size="10.8" font-weight="650" fill="#1d4ed8" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;exec&gt;</text>
+<rect x="180.5" y="314" width="90.1" height="24" rx="6" fill="#ede9fe"/>
+<text x="225.6" y="330" text-anchor="middle" font-size="10.8" font-weight="650" fill="#5b21b6" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;i32.const&gt;</text>
+<rect x="275.6" y="314" width="26.2" height="24" rx="6" fill="#e2e8f0"/>
+<text x="288.7" y="330" text-anchor="middle" font-size="10.8" font-weight="650" fill="#0f172a" font-family="ui-monospace, 'SF Mono', Menlo, monospace">24</text>
+<rect x="306.8" y="314" width="90.1" height="24" rx="6" fill="#ede9fe"/>
+<text x="351.9" y="330" text-anchor="middle" font-size="10.8" font-weight="650" fill="#5b21b6" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;i32.const&gt;</text>
+<rect x="401.9" y="314" width="24.0" height="24" rx="6" fill="#e2e8f0"/>
+<text x="413.9" y="330" text-anchor="middle" font-size="10.8" font-weight="650" fill="#0f172a" font-family="ui-monospace, 'SF Mono', Menlo, monospace">0</text>
+<rect x="430.9" y="314" width="75.9" height="24" rx="6" fill="#ede9fe"/>
+<text x="468.8" y="330" text-anchor="middle" font-size="10.8" font-weight="650" fill="#5b21b6" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;i32.div&gt;</text>
+<rect x="511.8" y="314" width="83.0" height="24" rx="6" fill="#fee2e2"/>
+<text x="553.3" y="330" text-anchor="middle" font-size="10.8" font-weight="650" fill="#991b1b" font-family="ui-monospace, 'SF Mono', Menlo, monospace">=ERR:div0;</text>
+<rect x="599.8" y="314" width="47.5" height="24" rx="6" fill="#dbeafe"/>
+<text x="623.5" y="330" text-anchor="middle" font-size="10.8" font-weight="650" fill="#1d4ed8" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;end&gt;</text>
+<rect x="652.3" y="314" width="175.3" height="24" rx="6" fill="#dcfce7"/>
+<text x="739.9" y="330" text-anchor="middle" font-size="10.8" font-weight="650" fill="#166534" font-family="ui-monospace, 'SF Mono', Menlo, monospace"> Cannot divide by zero.</text>
+<rect x="40" y="356" width="11" height="11" rx="3" fill="#e2e8f0" stroke="#0f172a" stroke-width="0.8"/>
+<text x="56" y="366" font-size="10.5" fill="#475569">TEXT mode (unconstrained)</text>
+<rect x="270" y="356" width="11" height="11" rx="3" fill="#dbeafe" stroke="#1d4ed8" stroke-width="0.8"/>
+<text x="286" y="366" font-size="10.5" fill="#475569">mode switch (&lt;exec&gt; / &lt;end&gt;)</text>
+<rect x="520" y="356" width="11" height="11" rx="3" fill="#ede9fe" stroke="#5b21b6" stroke-width="0.8"/>
+<text x="536" y="366" font-size="10.5" fill="#475569">action opcodes (executed inline)</text>
+<rect x="40" y="378" width="11" height="11" rx="3" fill="#fee2e2" stroke="#991b1b" stroke-width="0.8"/>
+<text x="56" y="388" font-size="10.5" fill="#475569">engine-injected obs / fault (loss masked)</text>
+<rect x="360" y="378" width="11" height="11" rx="3" fill="#dcfce7" stroke="#166534" stroke-width="0.8"/>
+<text x="376" y="388" font-size="10.5" fill="#475569">prose recovery conditioned on observation</text>
+</svg>

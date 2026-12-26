@@ -9,25 +9,7 @@ moment it is generated**, and observations (`=v;` or runtime faults `=ERR:div0;`
 `=ERR:neg;`) are injected directly back into the context so the next tokens condition on what was
 just computed.
 
-```text
-  "Q: Share 24 apples among 0 friends. How many each? A:"
-       │
-       ▼
-  transformer ──► logits ──► static ISA mask (TEXT: free prose + <exec>
-       ▲                                      EXEC: valid stack opcodes)
-       │                                │
-       │                        controller picks t
-       │                                ▼
-       │                Interpreter.feed(t) runs INLINE:
-       │                  • <exec>  -> enter stack-machine mode
-       │                  • ops     -> exact i32 ALU / 8 locals / pluggable tools
-       │                  • <print> -> injects "=v;" into context
-       │                  • div0/ovf/neg -> traps cleanly, injects "=ERR:...;"
-       │                  • <end>   -> exit back to prose mode
-       └─── append token + observation tokens ◄──┘
-
-  output:  Compute <exec><i32.const>24<i32.const>0<i32.div>=ERR:div0;<end> Cannot divide by zero.
-```
+![tiny-serve architecture](assets/architecture.svg)
 
 ## Quickstart
 
@@ -35,12 +17,13 @@ just computed.
 pip install -r requirements.txt     # torch only
 python demo.py                      # live token-by-token stream across 6 capabilities
 python bench.py                     # ID + compositional OOD + binary search + Iris + speed
-python tests/test_quick.py          # 14 correctness & safety invariant checks
+python tests/test_quick.py          # 15 correctness, safety & algorithm checks
 python rl.py                        # observation-masked GRPO RL (~38s CPU, 7/80 -> 80/80, 0 teacher programs)
+python -m tinyserve.cli "gcd: 89 55 =>"
+python -m tinyserve.cli "quad: 1 0 4 =>"
+python -m tinyserve.cli "collatz: 13 =>"
 python -m tinyserve.cli "compute the root of 4"
 python -m tinyserve.cli "<call:test>this function is called when a test value is requested</call>ad 4 to the test value" --tool test=10
-python -m tinyserve.cli "expr: (12 + 34) * (20 - 8) =>"
-python -m tinyserve.cli "search: 0..63 =>" --secret 41
 ```
 
 No downloads required: `weights/fc.pt` (3.9 MB, vocab 1052), `weights/base.pt` (3.9 MB, vocab 1024,
@@ -96,7 +79,16 @@ transcript  :  First <exec><i32.const>12<i32.const>15<i32.mul><dup><local.set>0<
                Next <exec><i32.const>8<i32.const>4<i32.mul><local.get>0<i32.add><print>=212;<end> Total is 212.
 output      : [180, 212]   success=True
 
-# 7. Free English stays in TEXT mode (0 spurious <exec>, preserved via base.pt generative replay)
+# 7. Stack algorithm length generalization: 9-step Fibonacci Euclidean GCD (trained ONLY on <= 4 steps!)
+$ python -m tinyserve.cli "gcd: 89 55 =>"
+output      : [34, 21, 13, 8, 5, 3, 2, 1, 0, 1]   success=True
+
+# 8. Quadratic solver with observable '=ERR:neg;' fault recovery (x^2 + 4 = 0)
+$ python -m tinyserve.cli "quad: 1 0 4 =>"
+transcript  : <exec>...<i32.sqrt>=ERR:neg;<end> No real roots.
+output      : []   faults=['neg']   success=True
+
+# 9. Free English stays in TEXT mode (0 spurious <exec>, preserved via base.pt generative replay)
 $ python -m tinyserve.cli "the quick fox jumped over" --max_new 24
 transcript  :  the tree. He was very happy to see the tree and the tree.
 output      : []   faults=[]   error=None
@@ -121,7 +113,9 @@ output      : []   faults=[]   error=None
 
 | evaluation | score | details |
 |---|---:|---|
-| **In-distribution** (240 tasks, 12 families) | **240/240 (100.0%)** | Greedy & `temp=0.8`; at `temp=1.5`: 208/240 (0 err) vs 184/240 (36 err) unconstrained |
+| **Core In-distribution** (240 tasks, 12 families) | **240/240 (100.0%)** | Greedy (`239/240` at `temp=0.8`); `temp=1.5`: 205/240 (0 err) vs 187/240 (31 err) |
+| **Modular Stack Algorithms** (`tinyserve/algos.py`, 80 tasks) | **80/80 (100.0%)** | `gcd` 20/20, `quad` 20/20, `sort3` 20/20, `collatz` 20/20 |
+| **Algorithmic Length Generalization** (12 OOD deep runs) | **12/12 (100.0%)** | `gcd` 5–10 steps (6/6, incl. `gcd(233,144)`) · `collatz` 9–10 steps (6/6, incl. `collatz(13)`) |
 | **Compositional OOD** (3 held-out patterns) | **60/60 (100.0%)** | `mix(a)*b` 20/20, `sq(a-b)` 20/20, `(a+b)*(c-d)` 20/20 |
 | **Verbal OOD grounding** (`twice` + `week`) | **5/5 (100.0%)** | Never paired in training; composes `twice=2` × `week=7` zero-shot |
 | **Zero-shot dynamic `<call>` tools** | **5/5 (100.0%)** | Unseen tool names `test`, `gizmo`, `zork`, `magic` (0-arg, 1-arg, 2-tool) |
@@ -155,7 +149,8 @@ tinyserve/
   isa.py          23 action tokens, signed i32 Interpreter, static validator, observable faults
   engine.py       Inline decode loop, observation injection, mode-switched stream()/generate()
   controllers.py  Greedy, Sampling (top-k/top-p/rep-penalty), GoalGreedy, MustPrintGuard
-  tasks.py        8 compositional/interactive/prose task families + OOD splits + loss masks
+  tasks.py        12 core compositional/interactive/prose/dynamic-tool families + OOD splits
+  algos.py        4 modular stack algorithms (gcd, quad, sort3, collatz) + length-gen splits
   cli.py          One-shot CLI (supports --secret, --sample, --unconstrained, --device)
 weights/          fc.pt (v4, vocab 1052), base.pt (TinyStories, vocab 1024), tokenizer.json, *_log.json
 train.py          Loss-masked example-aligned SFT + base.pt prose replay (+ ablations)

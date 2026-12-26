@@ -64,8 +64,20 @@ def main():
         rp = eng.generate(p, GreedyController(), max_new=24)
         print(f"   {p!r} -> {rp.text!r}  (blocks={rp.blocks}, out={rp.output})")
 
-    # 6) Summary of additional capabilities (lossless tool override, clamp, controllers)
-    print("\n=== 10. Quick Capability Checks ===")
+    # 6) Summary of additional capabilities (lossless tool override, clamp, modular stack algorithms, controllers)
+    print("\n=== 10. Modular Stack Algorithms (tinyserve/algos.py) ===")
+    for prompt, note in [
+        ("gcd: 89 55 =>", "Euclidean GCD — 9-step OOD Fibonacci length generalization (train <= 4)!"),
+        ("quad: 1 -5 6 =>", "Quadratic solver x^2 - 5x + 6 = 0 -> roots [2, 3]"),
+        ("quad: 1 0 4 =>", "Quadratic x^2 + 4 = 0 -> traps '=ERR:neg;' -> 'No real roots.'"),
+        ("sort3: 74 12 50 =>", "3-element compare-and-swap sorting network -> [12, 50, 74]"),
+        ("collatz: 13 =>", "Collatz 3n+1 — 9-step OOD length generalization (train <= 8)!"),
+    ]:
+        ra = eng.generate(prompt, GreedyController(), max_new=220)
+        extra = f" text={ra.text.split('<end>')[-1]!r}" if ra.faults else ""
+        print(f"   {prompt:<22} out={ra.output!s:<26} faults={ra.faults}{extra}  ({note})")
+
+    print("\n=== 11. Quick Capability Checks ===")
     checks = [
         ("expr: 837 * 946 =>", None, "exact 3-digit mul (791,802)"),
         ("expr: mix(72) * 5 =>", None, "held-out OOD mix(a)*b"),

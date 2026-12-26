@@ -139,7 +139,7 @@ class TinyEngine:
         return logits
 
     # ------------------------------------------------------------------ streaming decode loop
-    def stream(self, prompt, controller=None, max_new: int = 128, seed: int = 0,
+    def stream(self, prompt, controller=None, max_new: int = 220, seed: int = 0,
                constrained: bool = True, stop_on_end: bool = False, stop_on_eos: bool = True,
                tools: dict | None = None, start_in_exec: bool = False):
         """Generator of live events:
@@ -239,7 +239,7 @@ class TinyEngine:
         )
         yield {"type": "done", "result": result}
 
-    def generate(self, prompt, controller=None, max_new: int = 128, seed: int = 0, on_token=None,
+    def generate(self, prompt, controller=None, max_new: int = 220, seed: int = 0, on_token=None,
                  constrained: bool = True, stop_on_end: bool = False, stop_on_eos: bool = True,
                  tools: dict | None = None, start_in_exec: bool = False) -> GenResult:
         """Consume stream(); on_token(event) is called for every token / observation event."""

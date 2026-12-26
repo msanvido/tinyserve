@@ -28,6 +28,7 @@ import time
 import torch
 import torch.nn.functional as F
 
+from tinyserve.algos import ALGO_FAMILIES, make_algo_task
 from tinyserve.isa import ACTION_NAMES, BASE, VOCAB_SIZE
 from tinyserve.model import Config, Transformer, apply_rope
 from tinyserve.tasks import EOS_ID, make_dataset
@@ -46,7 +47,8 @@ def build_model(base_path: str | None, device: str, scratch: bool = False):
     sd = model.state_dict()
     for k, v in ck["model"].items():
         if k in ("model.embed_tokens.weight", "lm_head.weight"):
-            sd[k][:BASE] = v.to(device)         # rows 0..1023 copied; 23 new action rows keep N(0, 0.02)
+            n = min(sd[k].shape[0], v.shape[0])
+            sd[k][:n] = v[:n].to(device)
         elif k in sd:
             sd[k] = v.to(device)
     model.load_state_dict(sd)
@@ -153,12 +155,14 @@ def make_batch(examples: list[dict], indices: list[int], mask_obs: bool = True, 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="weights/base.pt")
+    ap.add_argument("--prose-base", default="weights/base.pt", help="frozen base checkpoint for prose replay")
     ap.add_argument("--out", default="weights/fc.pt")
     ap.add_argument("--log", default="weights/train_log.json", help="JSON metrics log path")
-    ap.add_argument("--steps", type=int, default=4000)
+    ap.add_argument("--steps", type=int, default=4500)
     ap.add_argument("--batch", type=int, default=32)
     ap.add_argument("--lr", type=float, default=2.0e-3)
     ap.add_argument("--n_train", type=int, default=75000)
+    ap.add_argument("--n_algos", type=int, default=20000, help="modular stack algorithms (gcd, quad, sort3, collatz)")
     ap.add_argument("--n_val", type=int, default=2500)
     ap.add_argument("--n_prose", type=int, default=20000, help="generative prose replay samples from base.pt")
     ap.add_argument("--device", default="auto")
@@ -180,14 +184,18 @@ def main():
 
     t0 = time.time()
     tr_compute = make_dataset(tok, a.n_train, seed=1, split="train")
+    algo_rng = random.Random(11)
+    tr_algos = [make_algo_task(tok, algo_rng, algo_rng.choice(ALGO_FAMILIES), split="train") for _ in range(a.n_algos)]
     va_compute = make_dataset(tok, a.n_val, seed=2, split="train")
-    tr_prose = sample_base_prose(a.base, tok, a.n_prose, device=device, seed=42) if a.n_prose > 0 else []
-    va_prose = sample_base_prose(a.base, tok, 256, device=device, seed=999, n_unique=256) if a.n_prose > 0 else []
-    tr = tr_compute + tr_prose
+    va_algos = [make_algo_task(tok, random.Random(22 + i), ALGO_FAMILIES[i % len(ALGO_FAMILIES)], split="train") for i in range(400)] if a.n_algos > 0 else []
+    va_all = va_algos[:160] + va_compute[:480]
+    tr_prose = sample_base_prose(a.prose_base, tok, a.n_prose, device=device, seed=42) if a.n_prose > 0 else []
+    va_prose = sample_base_prose(a.prose_base, tok, 256, device=device, seed=999, n_unique=256) if a.n_prose > 0 else []
+    tr = tr_compute + tr_algos + tr_prose
     tr_toks = sum(len(ex["ids"]) for ex in tr)
     tr_act = sum(sum(ex["loss_mask"]) for ex in tr)
-    print(f"data: {len(tr_compute):,} compute + {len(tr_prose):,} prose = {len(tr):,} train "
-          f"({tr_toks:,} tok, {tr_act:,} supervised) | {len(va_compute):,} val  ({time.time() - t0:.1f}s)")
+    print(f"data: {len(tr_compute):,} compute + {len(tr_algos):,} algos + {len(tr_prose):,} prose = {len(tr):,} train "
+          f"({tr_toks:,} tok, {tr_act:,} supervised) | {len(va_all):,} val  ({time.time() - t0:.1f}s)")
 
     decay = [p for p in model.parameters() if p.dim() >= 2]
     no_decay = [p for p in model.parameters() if p.dim() < 2]
@@ -240,7 +248,7 @@ def main():
             history["train"].append({"step": step, "lr": round(lr, 7), "train_loss": round(float(loss.item()), 4)})
             print(f"step {step:5d}  lr {lr:.2e}  train_loss {loss.item():.4f}  ({tps:,.0f} tok/s)", flush=True)
         if (step + 1) % 500 == 0 or step == a.steps - 1:
-            vl = eval_loss(va_compute)
+            vl = eval_loss(va_all)
             pl = eval_loss(va_prose, n_max=256) if va_prose else float("nan")
             history["val"].append({"step": step + 1, "policy_loss": round(vl, 4),
                                    "prose_loss": None if math.isnan(pl) else round(pl, 4)})

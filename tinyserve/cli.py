@@ -47,7 +47,7 @@ def main():
     ap.add_argument("prompt")
     ap.add_argument("--sample", action="store_true", help="sampling (temp 0.8, top-k 50) instead of greedy")
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--max_new", type=int, default=128)
+    ap.add_argument("--max_new", type=int, default=220)
     ap.add_argument("--weights", default="weights")
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--unconstrained", action="store_true", help="disable static ISA grammar masking")

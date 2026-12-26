@@ -20,6 +20,7 @@ import time
 import torch
 
 from tinyserve import TinyEngine, GreedyController, SamplingController, make_probe_oracle
+from tinyserve.algos import ALGO_FAMILIES, make_algo_task, make_ood_algo_tasks
 from tinyserve.tasks import (
     FAMILIES, OOD_SEARCH_SECRETS, make_ood_dyntool_tasks, make_ood_expr_tasks,
     make_ood_verbal_tasks, make_task,
@@ -85,6 +86,33 @@ def bench_ood(eng):
     d_ok = sum(int(_check_task(eng.generate(t["prompt"], GreedyController(), max_new=128, tools=t["tools"]), t)) for t in d_ood)
     print(f"\n2c) Zero-shot dynamic <call> tools ('test', 'gizmo', 'zork', 'magic' NEVER in training): "
           f"{d_ok}/{len(d_ood)} ({100*d_ok/len(d_ood):.1f}%)")
+
+    # Modular stack algorithms (ID 20/algo + zero-shot length generalization!)
+    arng = random.Random(888)
+    algo_tasks = [make_algo_task(eng.tok, arng, fam, split="train") for fam in ALGO_FAMILIES for _ in range(20)]
+    aper = {}
+    a_ok = 0
+    for t in algo_tasks:
+        res = eng.generate(t["prompt"], GreedyController(), max_new=220)
+        ok = _check_task(res, t)
+        s = aper.setdefault(t["fam"], [0, 0])
+        s[0] += int(ok); s[1] += 1
+        a_ok += int(ok)
+    print(f"\n2d) Modular stack algorithms (ID, 20/algo, 4 algos): {a_ok}/{len(algo_tasks)} ({100*a_ok/len(algo_tasks):.1f}%)")
+    print("      " + "  ".join(f"{f} {aper[f][0]}/{aper[f][1]}" for f in ALGO_FAMILIES))
+
+    a_ood = make_ood_algo_tasks(eng.tok)
+    ao_per = {}
+    ao_ok = 0
+    for t in a_ood:
+        res = eng.generate(t["prompt"], GreedyController(), max_new=220)
+        ok = _check_task(res, t)
+        s = ao_per.setdefault(t["fam"], [0, 0])
+        s[0] += int(ok); s[1] += 1
+        ao_ok += int(ok)
+    print(f"\n2e) Zero-shot algorithmic length generalization (gcd 5-10 steps, collatz 9-10 steps): "
+          f"{ao_ok}/{len(a_ood)} ({100*ao_ok/len(a_ood):.1f}%)")
+    print("      " + "  ".join(f"{k} {v[0]}/{v[1]}" for k, v in ao_per.items()))
 
     # Held-out interactive binary search secrets
     search_ok = 0

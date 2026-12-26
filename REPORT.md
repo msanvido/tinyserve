@@ -28,19 +28,19 @@ Three principles make the system simple to explain and reliable in practice:
    the model preserves English fluency and learns *when NOT to emit `<exec>`*.
 
 On held-out evaluation:
-* **240/240 (100.0%)** across all 12 task families (greedy and sampling `temp=0.8`); at `temp=1.5`,
-  static constrained decoding lifts accuracy from **184/240 (36 errors) → 208/240 (0 errors)**
+* **240/240 (100.0%)** across all 12 core task families + **80/80 (100.0%)** across all 4 modular
+  stack algorithms (`gcd`, `quad`, `sort3`, `collatz`) in `tinyserve/algos.py`
+* **12/12 (100.0%)** zero-shot **algorithmic length generalization**: Euclidean GCD trained on 1–4
+  steps generalizes to 5–10 step Fibonacci pairs (`6/6`, incl. `gcd(233, 144)`); Collatz trained on
+  1–8 steps generalizes to 9–10 step trajectories (`6/6`, incl. `collatz(13)`)
 * **60/60 (100.0%)** zero-shot **compositional OOD expressions** across 3 held-out operator
   combinations (`mix(a) * b`, `sq(a - b)`, `(a + b) * (c - d)`) never seen during training
-* **5/5 (100.0%)** zero-shot **verbal OOD grounding** (`("twice", "week")` never paired in
-  training — e.g. `"the quick fox jumped over twice per day, how many times did he jump in a week?"` → `14`)
+* **5/5 (100.0%)** zero-shot **verbal OOD grounding** (`("twice", "week")` never paired in training)
 * **5/5 (100.0%)** zero-shot **dynamic `<call>` external tools** (`test`, `gizmo`, `zork`, `magic`
   never seen in training — 0-arg, 1-arg, and 2-tool composition)
 * **16/16 (100.0%)** **interactive binary search** (`search: 0..63 =>`) on 16 held-out secrets
-  (`s % 4 == 1`), averaging **5.00** adaptive probes driven causally by `=0;` / `=1;` / `=2;`
-* **144/150 (96.0%)** on the real 150-flower Iris dataset (`150/150` exact match to the classic tree)
-* **10/10 (100.0%)** prose retention on free English prompts (e.g. `"the quick fox jumped over"`
-  stays in `TEXT` mode with **0 spurious `<exec>` calls**)
+* **144/150 (96.0%)** on the real 150-flower Iris dataset (`150/150` exact match to classic tree)
+* **10/10 (100.0%)** prose retention on free English prompts (0 spurious `<exec>` calls)
 * **Controlled ablation (600 steps)**: masking observation tokens jumps held-out binary search from
   **1/16 (6.2%) → 13/16 (81.2%)**, and initializing from `base.pt` yields **6.7× lower policy loss**
   than training from scratch.
@@ -49,30 +49,7 @@ On held-out evaluation:
 
 ## 1. The Architecture in One Diagram
 
-```text
-  prompt: "Q: Share 24 apples among 0 friends. How many each? A:"
-             │ tokenize (1024 BPE)
-             ▼
-          transformer ──► next-token logits
-             ▲                     │
-             │             static ISA mask
-             │      (TEXT mode: 0..1023 + <exec>
-             │       EXEC mode: valid ISA opcodes)
-             │                     │
-             │             controller picks token t
-             │                     ▼
-             │      Interpreter.feed(t) executes INLINE:
-             │        • <exec>  -> enter EXEC mode
-             │        • ops     -> mutate stack / 8 locals / call tools
-             │        • <print> -> queue "=v;" observation
-             │        • div0/ovf/neg -> trap cleanly, queue "=ERR:...;"
-             │        • <end>   -> exit EXEC mode back to TEXT
-             │                     │
-             └─── append t + observation tokens ◄──┘
-                    (bounded by max_seq_len = 256)
-
-  transcript:  Compute <exec><i32.const>24<i32.const>0<i32.div>[=ERR:div0;]<end> Cannot divide by zero.
-```
+![tiny-serve architecture](assets/architecture.svg)
 
 **Core thesis:** keep exact arithmetic, scratchpad state, and external tools *outside* the neural
 weights in an inspectable discrete interpreter, and let the sub-1M parameter model focus exclusively
@@ -138,22 +115,32 @@ emitted as first-class observations (`=ERR:div0;`) so the model can respond hone
 | `imperative` (9%) | `compute the root of 4`, `subtract 7 from 25` | Bare imperative math WITHOUT `Q:/A:` or `expr:` (`sqrt`, `pow`, `abs`, `<swap>` reverse subtraction). |
 | `dyn_tool` (10%) | `<call:test>...</call>ad 4 to the test value` | Prompt-declared dynamic external tools via `<call>name` (0-arg, 1-arg, 2-tool, distractor). **`test`, `gizmo`, `zork`, `magic` strictly held out.** |
 
+**Modular stack algorithms (`tinyserve/algos.py`, 20k–25k examples, zero new opcodes):**
+
+| algorithm | prompt example | stack & control-flow mechanics |
+|---|---|---|
+| `gcd` | `gcd: 48 18 =>` / `compute the gcd of 48 and 18` | Euclidean stack loop (`<dup>`, `<swap>`, `<drop>`, `local 0`, `<i32.rem>`, `<print>`) until `=0;`. Trained on **1–4 steps**; OOD tests **5–10 step** Fibonacci pairs. |
+| `quad` | `quad: 1 -5 6 =>` / `quad: 1 0 4 =>` | Integer quadratic solver: $D = b^2 - 4ac$, `<i32.sqrt>` traps `=ERR:neg;` → `"No real roots."` when $D < 0$, else prints both roots. |
+| `sort3` | `sort3: 74 12 50 =>` | 3-stage compare-and-swap sorting network over `locals[0..3]`. |
+| `collatz` | `collatz: 13 =>` | $3n+1$ observation loop with `<if>/<else>` inside every iteration until `=1;`. Trained on **1–8 steps**; OOD tests **9–10 step** seeds. |
+
+> **Why retrain for new algorithms?** The *interpreter* (`isa.py`) already executes all four algorithms with zero changes. Retraining is only needed because our 988K `base.pt` was pretrained purely on TinyStories and doesn't know what `"gcd"` or `"quad"` means. Two zero-retraining alternatives exist: registering an algorithm as an external `<call>` tool, or attaching this inline-ISA engine to a larger pretrained code/math LLM.
+
 ### 4.2 Objective & Hyperparameters (`python train.py`)
 
 * **Base init**: `weights/base.pt` (TinyStories 1024-vocab pretrain, val loss 1.448); rows `0..1023`
-  copied, 28 new action rows initialized `~ N(0, 0.02)`.
+  copied, 28 new action rows initialized `~ N(0, 0.02)`. Supports `--base weights/fc.pt` resumption.
 * **Example-aligned batching**: each batch row is one complete example starting at position 0
   (zero cross-document attention leakage across `<|endoftext|>`).
 * **Policy-only loss masking**: cross-entropy uses `ignore_index = -100` on prompts, padding, AND
-  injected observation tokens (`=v;`, `=ERR:...;`). Gradients train only the model's emitted
-  reasoning text, action tokens, digits, and EOS.
+  injected observation tokens (`=v;`, `=ERR:...;`).
 * **Zero-download generative prose replay**: `train.py` samples 3,072 stories directly from frozen
   `weights/base.pt` (`temp=0.95, top_k=80`) and expands them into 20,000 full-story and lowercase
-  word-boundary slices (~21% of the 95,000-example mix) with zero `<exec>` tokens.
-* **Schedule**: `4,000` steps, `batch=32`, AdamW (`lr=2.0e-3`, 150-step warmup, cosine decay to
+  word-boundary slices with zero `<exec>` tokens.
+* **Schedule**: `4,500` steps, `batch=32`, AdamW (`lr=2.0e-3`, 150-step warmup, cosine decay to
   `1.0e-4`, `wd=0.1` on 2D weights, `grad_clip=1.0`, seed `1337`).
-* **Runtime**: `590.9s` on Apple M1 Pro CPU (~21,800 tok/s); final **val policy loss `0.0006`**,
-  **val prose loss `1.7922`**.
+* **Runtime**: `765.9s` on Apple M1 Pro CPU (~21,700 tok/s); final **val policy loss `0.0006`**,
+  **val prose loss `1.7741`**.
 
 ![SFT training curves](assets/sft_loss.svg)
 
@@ -193,6 +180,8 @@ Per-family (greedy): `expr 20/20`, `div_err 20/20`, `sort2 20/20`, `clamp 20/20`
 | benchmark | result | notes |
 |---|---:|---|
 | **Compositional OOD expressions** (60 tasks) | **60/60 (100.0%)** | `mix(a)*b` 20/20, `sq(a-b)` 20/20, `(a+b)*(c-d)` 20/20 — never seen in training |
+| **Modular stack algorithms (ID)** (80 tasks) | **80/80 (100.0%)** | `gcd` 20/20, `quad` 20/20, `sort3` 20/20, `collatz` 20/20 |
+| **Zero-shot algorithmic length gen** (12 deep runs) | **12/12 (100.0%)** | `gcd` 5–10 steps (`6/6`, incl. `gcd(233,144)`), `collatz` 9–10 steps (`6/6`, incl. `collatz(13)`) |
 | **Verbal OOD grounding** (`('twice', 'week')`) | **5/5 (100.0%)** | Zero-shot composition of `twice=2` and `week=7` (never paired in training) |
 | **Zero-shot dynamic `<call>` tools** (`test`, `gizmo`, `zork`, `magic`) | **5/5 (100.0%)** | Unseen tool names invoked via prefix-trie validated `<call>name` (0-arg, 1-arg, 2-tool) |
 | **Interactive binary search (held-out secrets)** | **16/16 (100.0%)** | All 16 secrets (`s % 4 == 1`) never returned `=1;` during training; mean **5.00** probes |

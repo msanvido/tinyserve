@@ -30,6 +30,7 @@ from __future__ import annotations
 import math
 import random
 
+from .algos import ALGO_FAMILIES, make_algo_task, make_ood_algo_tasks
 from .isa import (
     ACTION_ID, FN_TOKEN, Interpreter, _check_i32, _i32_pow, _i32_sqrt, _trunc_div, _trunc_rem,
     make_probe_oracle,
@@ -296,6 +297,8 @@ def make_task(tok, rng: random.Random, fam: str | None = None, split: str = "tra
               secret: int | None = None) -> dict:
     if fam is None:
         fam = rng.choices(FAMILIES, weights=FAMILY_WEIGHTS, k=1)[0]
+    if fam in ALGO_FAMILIES:
+        return make_algo_task(tok, rng, fam, split=split)
 
     EX, END, PRINT = A["<exec>"], A["<end>"], A["<print>"]
     GET, SET, DUP, SWAP, CALL = A["<local.get>"], A["<local.set>"], A["<dup>"], A["<swap>"], A["<call>"]

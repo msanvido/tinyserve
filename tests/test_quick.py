@@ -182,4 +182,22 @@ lp, m_rl = seq_logprobs(eng.model, [seq_rl], [pmask_rl], eng.device)
 assert int(m_rl.sum().item()) == len(res_rl.new_ids) and torch.isfinite(lp).all()
 print("14. GRPO observation masking (prompt + '=v;' masked to 0, finite log-probs)  OK")
 
-print("\nAll 14 checks passed!")
+# 15. Modular stack algorithms (tinyserve/algos.py): gcd (incl. long OOD Fibonacci), quad (+ =ERR:neg;), sort3, collatz (long OOD)
+r_g1 = eng.generate("gcd: 48 18 =>", GreedyController())
+assert r_g1.success and r_g1.output[-1] == 6, r_g1
+r_g2 = eng.generate("gcd: 89 55 =>", GreedyController())  # 9 iterations (train capped at 4!)
+assert r_g2.success and r_g2.output[-1] == 1 and len(r_g2.output) >= 9, r_g2
+
+r_q1 = eng.generate("quad: 1 -5 6 =>", GreedyController())  # (x-2)(x-3)=0 -> [2, 3]
+assert r_q1.success and r_q1.output == [2, 3], r_q1
+r_q2 = eng.generate("quad: 1 0 4 =>", GreedyController())   # D = -16 < 0 -> =ERR:neg; -> 'No real roots.'
+assert r_q2.success and r_q2.faults == ["neg"] and "No real roots." in r_q2.text, r_q2
+
+r_s3 = eng.generate("sort3: 74 12 50 =>", GreedyController())
+assert r_s3.success and r_s3.output == [12, 50, 74], r_s3
+
+r_c = eng.generate("collatz: 13 =>", GreedyController())  # 9-step OOD (train capped at 8!)
+assert r_c.success and r_c.output == [40, 20, 10, 5, 16, 8, 4, 2, 1], r_c
+print("15. modular stack algos: gcd (9-step OOD Fibonacci), quad (roots + No real roots), sort3, collatz (9-step OOD)  OK")
+
+print("\nAll 15 checks passed!")
