@@ -1,0 +1,419 @@
+{
+  "format": "tinyserve-fp16-v1",
+  "config": {
+    "vocab_size": 1052,
+    "d_model": 128,
+    "n_layers": 4,
+    "n_heads": 4,
+    "d_ff": 384,
+    "max_seq_len": 256,
+    "rope_theta": 10000.0,
+    "norm_eps": 1e-06,
+    "tie_embeddings": true
+  },
+  "base_vocab": 1024,
+  "action_names": [
+    "<i32.const>",
+    "<i32.add>",
+    "<i32.sub>",
+    "<i32.mul>",
+    "<i32.div>",
+    "<i32.eqz>",
+    "<i32.lt>",
+    "<local.get>",
+    "<local.set>",
+    "<drop>",
+    "<call:double>",
+    "<call:inc>",
+    "<call:sq>",
+    "<call:mix>",
+    "<if>",
+    "<else>",
+    "<print>",
+    "<end>",
+    "<exec>",
+    "<dup>",
+    "<i32.neg>",
+    "<i32.rem>",
+    "<call:probe>",
+    "<i32.sqrt>",
+    "<i32.pow>",
+    "<i32.abs>",
+    "<swap>",
+    "<call>"
+  ],
+  "total_bytes": 1975552,
+  "tensors": [
+    {
+      "name": "model.embed_tokens.weight",
+      "shape": [
+        1052,
+        128
+      ],
+      "numel": 134656,
+      "byte_offset": 0,
+      "byte_length": 269312
+    },
+    {
+      "name": "model.layers.0.input_layernorm.weight",
+      "shape": [
+        128
+      ],
+      "numel": 128,
+      "byte_offset": 269312,
+      "byte_length": 256
+    },
+    {
+      "name": "model.layers.0.self_attn.q_proj.weight",
+      "shape": [
+        128,
+        128
+      ],
+      "numel": 16384,
+      "byte_offset": 269568,
+      "byte_length": 32768
+    },
+    {
+      "name": "model.layers.0.self_attn.k_proj.weight",
+      "shape": [
+        128,
+        128
+      ],
+      "numel": 16384,
+      "byte_offset": 302336,
+      "byte_length": 32768
+    },
+    {
+      "name": "model.layers.0.self_attn.v_proj.weight",
+      "shape": [
+        128,
+        128
+      ],
+      "numel": 16384,
+      "byte_offset": 335104,
+      "byte_length": 32768
+    },
+    {
+      "name": "model.layers.0.self_attn.o_proj.weight",
+      "shape": [
+        128,
+        128
+      ],
+      "numel": 16384,
+      "byte_offset": 367872,
+      "byte_length": 32768
+    },
+    {
+      "name": "model.layers.0.post_attention_layernorm.weight",
+      "shape": [
+        128
+      ],
+      "numel": 128,
+      "byte_offset": 400640,
+      "byte_length": 256
+    },
+    {
+      "name": "model.layers.0.mlp.gate_proj.weight",
+      "shape": [
+        384,
+        128
+      ],
+      "numel": 49152,
+      "byte_offset": 400896,
+      "byte_length": 98304
+    },
+    {
+      "name": "model.layers.0.mlp.up_proj.weight",
+      "shape": [
+        384,
+        128
+      ],
+      "numel": 49152,
+      "byte_offset": 499200,
+      "byte_length": 98304
+    },
+    {
+      "name": "model.layers.0.mlp.down_proj.weight",
+      "shape": [
+        128,
+        384
+      ],
+      "numel": 49152,
+      "byte_offset": 597504,
+      "byte_length": 98304
+    },
+    {
+      "name": "model.layers.1.input_layernorm.weight",
+      "shape": [
+        128
+      ],
+      "numel": 128,
+      "byte_offset": 695808,
+      "byte_length": 256
+    },
+    {
+      "name": "model.layers.1.self_attn.q_proj.weight",
+      "shape": [
+        128,
+        128
+      ],
+      "numel": 16384,
+      "byte_offset": 696064,
+      "byte_length": 32768
+    },
+    {
+      "name": "model.layers.1.self_attn.k_proj.weight",
+      "shape": [
+        128,
+        128
+      ],
+      "numel": 16384,
+      "byte_offset": 728832,
+      "byte_length": 32768
+    },
+    {
+      "name": "model.layers.1.self_attn.v_proj.weight",
+      "shape": [
+        128,
+        128
+      ],
+      "numel": 16384,
+      "byte_offset": 761600,
+      "byte_length": 32768
+    },
+    {
+      "name": "model.layers.1.self_attn.o_proj.weight",
+      "shape": [
+        128,
+        128
+      ],
+      "numel": 16384,
+      "byte_offset": 794368,
+      "byte_length": 32768
+    },
+    {
+      "name": "model.layers.1.post_attention_layernorm.weight",
+      "shape": [
+        128
+      ],
+      "numel": 128,
+      "byte_offset": 827136,
+      "byte_length": 256
+    },
+    {
+      "name": "model.layers.1.mlp.gate_proj.weight",
+      "shape": [
+        384,
+        128
+      ],
+      "numel": 49152,
+      "byte_offset": 827392,
+      "byte_length": 98304
+    },
+    {
+      "name": "model.layers.1.mlp.up_proj.weight",
+      "shape": [
+        384,
+        128
+      ],
+      "numel": 49152,
+      "byte_offset": 925696,
+      "byte_length": 98304
+    },
+    {
+      "name": "model.layers.1.mlp.down_proj.weight",
+      "shape": [
+        128,
+        384
+      ],
+      "numel": 49152,
+      "byte_offset": 1024000,
+      "byte_length": 98304
+    },
+    {
+      "name": "model.layers.2.input_layernorm.weight",
+      "shape": [
+        128
+      ],
+      "numel": 128,
+      "byte_offset": 1122304,
+      "byte_length": 256
+    },
+    {
+      "name": "model.layers.2.self_attn.q_proj.weight",
+      "shape": [
+        128,
+        128
+      ],
+      "numel": 16384,
+      "byte_offset": 1122560,
+      "byte_length": 32768
+    },
+    {
+      "name": "model.layers.2.self_attn.k_proj.weight",
+      "shape": [
+        128,
+        128
+      ],
+      "numel": 16384,
+      "byte_offset": 1155328,
+      "byte_length": 32768
+    },
+    {
+      "name": "model.layers.2.self_attn.v_proj.weight",
+      "shape": [
+        128,
+        128
+      ],
+      "numel": 16384,
+      "byte_offset": 1188096,
+      "byte_length": 32768
+    },
+    {
+      "name": "model.layers.2.self_attn.o_proj.weight",
+      "shape": [
+        128,
+        128
+      ],
+      "numel": 16384,
+      "byte_offset": 1220864,
+      "byte_length": 32768
+    },
+    {
+      "name": "model.layers.2.post_attention_layernorm.weight",
+      "shape": [
+        128
+      ],
+      "numel": 128,
+      "byte_offset": 1253632,
+      "byte_length": 256
+    },
+    {
+      "name": "model.layers.2.mlp.gate_proj.weight",
+      "shape": [
+        384,
+        128
+      ],
+      "numel": 49152,
+      "byte_offset": 1253888,
+      "byte_length": 98304
+    },
+    {
+      "name": "model.layers.2.mlp.up_proj.weight",
+      "shape": [
+        384,
+        128
+      ],
+      "numel": 49152,
+      "byte_offset": 1352192,
+      "byte_length": 98304
+    },
+    {
+      "name": "model.layers.2.mlp.down_proj.weight",
+      "shape": [
+        128,
+        384
+      ],
+      "numel": 49152,
+      "byte_offset": 1450496,
+      "byte_length": 98304
+    },
+    {
+      "name": "model.layers.3.input_layernorm.weight",
+      "shape": [
+        128
+      ],
+      "numel": 128,
+      "byte_offset": 1548800,
+      "byte_length": 256
+    },
+    {
+      "name": "model.layers.3.self_attn.q_proj.weight",
+      "shape": [
+        128,
+        128
+      ],
+      "numel": 16384,
+      "byte_offset": 1549056,
+      "byte_length": 32768
+    },
+    {
+      "name": "model.layers.3.self_attn.k_proj.weight",
+      "shape": [
+        128,
+        128
+      ],
+      "numel": 16384,
+      "byte_offset": 1581824,
+      "byte_length": 32768
+    },
+    {
+      "name": "model.layers.3.self_attn.v_proj.weight",
+      "shape": [
+        128,
+        128
+      ],
+      "numel": 16384,
+      "byte_offset": 1614592,
+      "byte_length": 32768
+    },
+    {
+      "name": "model.layers.3.self_attn.o_proj.weight",
+      "shape": [
+        128,
+        128
+      ],
+      "numel": 16384,
+      "byte_offset": 1647360,
+      "byte_length": 32768
+    },
+    {
+      "name": "model.layers.3.post_attention_layernorm.weight",
+      "shape": [
+        128
+      ],
+      "numel": 128,
+      "byte_offset": 1680128,
+      "byte_length": 256
+    },
+    {
+      "name": "model.layers.3.mlp.gate_proj.weight",
+      "shape": [
+        384,
+        128
+      ],
+      "numel": 49152,
+      "byte_offset": 1680384,
+      "byte_length": 98304
+    },
+    {
+      "name": "model.layers.3.mlp.up_proj.weight",
+      "shape": [
+        384,
+        128
+      ],
+      "numel": 49152,
+      "byte_offset": 1778688,
+      "byte_length": 98304
+    },
+    {
+      "name": "model.layers.3.mlp.down_proj.weight",
+      "shape": [
+        128,
+        384
+      ],
+      "numel": 49152,
+      "byte_offset": 1876992,
+      "byte_length": 98304
+    },
+    {
+      "name": "model.norm.weight",
+      "shape": [
+        128
+      ],
+      "numel": 128,
+      "byte_offset": 1975296,
+      "byte_length": 256
+    }
+  ]
+}

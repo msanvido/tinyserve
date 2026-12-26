@@ -2,6 +2,9 @@
 
 **A ~550-line LLM inference engine whose tokens execute inline on a scratchpad.**
 
+**[▶ Live In-Browser Demo (GitHub Pages)](https://msanvido.github.io/tinyserve/)** — runs the actual
+987,776-parameter transformer locally in your browser (`1.88 MB` fp16 weights, pure JS, zero server).
+
 A **987,776-parameter** Llama-style transformer switches cleanly between natural language and a
 28-opcode WebAssembly-flavoured stack ISA (`<exec> ... <end>`), including a generic **`<call> <name>`**
 opcode for calling arbitrary prompt-declared external tools. Every action token is executed **the
@@ -17,7 +20,7 @@ just computed.
 pip install -r requirements.txt     # torch only
 python demo.py                      # live token-by-token stream across 6 capabilities
 python bench.py                     # ID + compositional OOD + binary search + Iris + speed
-python tests/test_quick.py          # 15 correctness, safety & algorithm checks
+python tests/test_quick.py          # 16 correctness, safety & algorithm checks
 python rl.py                        # observation-masked GRPO RL (~38s CPU, 7/80 -> 80/80, 0 teacher programs)
 python -m tinyserve.cli "gcd: 89 55 =>"
 python -m tinyserve.cli "quad: 1 0 4 =>"
@@ -132,13 +135,18 @@ output      : []   faults=[]   error=None
 
 ![Observation-masked GRPO RL curves](assets/grpo_rl.svg)
 
-## Interactive Visual Demos
+## Interactive Web Demos
 
-* `demos/lab.html` — 4 interactive tabs: ① Compositional Expression Compiler (`837 * 946 = 791,802`
-  & held-out OOD trees), ② Interactive Binary Search (live narrowing `[lo, hi]` bar driven by
-  `=0;` / `=1;` / `=2;`), ③ Division-by-Zero Fault Recovery (`=ERR:div0;`), ④ Prose + Inline `<exec>`.
-* `demos/iris.html` — live sliders over the 150 real Iris flowers and the model's nested-`<if>`
-  decision regions.
+* **[Live In-Browser Inference (`docs/index.html` · GitHub Pages)](https://msanvido.github.io/tinyserve/)** —
+  real client-side JavaScript inference on the exported `1.88 MB` fp16 weights (`docs/model.bin`)
+  with exact PyTorch parity (`15/15` verified). Type any prompt, toggle the static ISA grammar
+  mask, adjust temperature, change the binary search secret, define custom `<call>` external tools,
+  and inspect the live stack, locals, and top-5 next-token probabilities step-by-step. To run
+  locally: `python3 -m http.server -d docs 8080`.
+* `demos/lab.html` — static explorer of pre-recorded model traces across 4 tabs (Compositional OOD,
+  Binary Search, Division-by-Zero Fault Recovery, Prose + Inline `<exec>`).
+* `demos/iris.html` — static live-slider explorer over the 150 real Iris flowers and the model's
+  nested-`<if>` decision regions.
 
 ## Repository Map
 
@@ -146,7 +154,7 @@ output      : []   faults=[]   error=None
 tinyserve/
   model.py        Config + Llama-style Transformer forward
   tokenizer.py    51-line byte-level BPE encode/decode
-  isa.py          23 action tokens, signed i32 Interpreter, static validator, observable faults
+  isa.py          28 action tokens, signed i32 Interpreter, static validator, observable faults
   engine.py       Inline decode loop, observation injection, mode-switched stream()/generate()
   controllers.py  Greedy, Sampling (top-k/top-p/rep-penalty), GoalGreedy, MustPrintGuard
   tasks.py        12 core compositional/interactive/prose/dynamic-tool families + OOD splits
@@ -159,6 +167,8 @@ plot_curves.py    Zero-dependency SVG chart generator -> assets/{sft_loss,ablati
 assets/           Training loss, ablation, and GRPO RL SVG charts
 demo.py           Live token-by-token CLI showcase
 bench.py          ID + OOD + binary search + real Iris + prose retention benchmark
+export_web.py     Export weights/fc.pt -> docs/{model.bin,model.json,tokenizer.json} (fp16, 1.88 MB)
+docs/             GitHub Pages live in-browser inference app (index.html, tinyserve.js, fp16 weights)
 tests/test_quick.py
 demos/{lab.html, iris.html}
 REPORT.md         Full technical report & ablations
