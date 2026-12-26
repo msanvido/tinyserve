@@ -129,7 +129,9 @@ emitted as first-class observations (`=ERR:div0;`) so the model can respond hone
 ### 4.2 Objective & Hyperparameters (`python train.py`)
 
 * **Base init**: `weights/base.pt` (TinyStories 1024-vocab pretrain, val loss 1.448); rows `0..1023`
-  copied, 28 new action rows initialized `~ N(0, 0.02)`. Supports `--base weights/fc.pt` resumption.
+  copied, 28 new action rows initialized `~ N(0, 0.02)`. Supports `--base weights/fc.pt` resumption. The base checkpoint itself is
+  reproducible from scratch: `python pretrain/train_base.py` (TinyStories download → BPE tokenizer →
+  3000-step pretrain, val 1.4484 on rerun; see `pretrain/README.md`).
 * **Example-aligned batching**: each batch row is one complete example starting at position 0
   (zero cross-document attention leakage across `<|endoftext|>`).
 * **Policy-only loss masking**: cross-entropy uses `ignore_index = -100` on prompts, padding, AND

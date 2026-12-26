@@ -31,6 +31,8 @@ python -m tinyserve.cli "<call:test>this function is called when a test value is
 
 No downloads required: `weights/fc.pt` (3.9 MB, vocab 1052), `weights/base.pt` (3.9 MB, vocab 1024,
 TinyStories base), and `weights/tokenizer.json` are included.
+`weights/base.pt` is reproducible from scratch with `python pretrain/train_base.py` (TinyStories
+download → BPE → 3000-step pretrain; see `pretrain/README.md`).
 
 ## Four Simple Ideas Behind the Engine
 
@@ -165,6 +167,7 @@ tinyserve/
   tasks.py        12 core compositional/interactive/prose/dynamic-tool families + OOD splits
   algos.py        4 modular stack algorithms (gcd, quad, sort3, collatz) + length-gen splits
   cli.py          CLI with --stream, --inspect (top-5 + stack), --temp, --secret, --tool
+pretrain/         how weights/base.pt is made: TinyStories download + BPE trainer + 3000-step pretrain
 weights/          fc.pt (v4, vocab 1052), base.pt (TinyStories, vocab 1024), tokenizer.json, *_log.json
 train.py          Loss-masked example-aligned SFT + base.pt prose replay (+ ablations)
 rl.py             Observation-masked GRPO RL post-training (verifiable interpreter reward + SFT anchor)

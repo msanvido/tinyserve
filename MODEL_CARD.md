@@ -4,7 +4,8 @@
 
 A **987,776-parameter** Llama-style transformer (`d_model=128`, `4` layers, `4` heads, `d_ff=384`,
 `max_seq_len=256`, RoPE, RMSNorm, SwiGLU, tied embeddings) with a vocabulary of **1052** tokens:
-1024 byte-level BPE text tokens from TinyStories plus **28 action tokens** (`1024..1051`) forming a
+1024 byte-level BPE text tokens (vocab-1024 tokenizer; its 767 merges were trained on TinyShakespeare
+and are used for every checkpoint) plus **28 action tokens** (`1024..1051`) forming a
 mode-switched WebAssembly-flavoured stack ISA (`tinyserve/isa.py`), including `<call> <name>` for
 calling arbitrary prompt-declared external tools.
 
@@ -16,7 +17,7 @@ observations (`=v;`, `=ERR:div0;`, `=ERR:ovf;`, `=ERR:neg;`) injected back into 
 ## Training (`python train.py`)
 
 1. **Base checkpoint**: `weights/base.pt` (984,192 params, vocab 1024, pretrained on TinyStories,
-   val loss 1.448).
+   val loss 1.448; reproducible from scratch via `python pretrain/train_base.py` — see `pretrain/README.md`).
 2. **Fine-tuning (v4)**: Embedding table extended by 28 rows `~ N(0, 0.02)`. Trained on 75,000
    core examples from 12 families (`expr`, `div_err`, `sort2`, `clamp`, `iris`, `adapt`, `search`,
    `word`, `verbal`, `chain_exec`, `imperative`, `dyn_tool`) + 20,000–25,000 modular stack
