@@ -1,0 +1,296 @@
+/* Shared design tokens, color-scheme support, top bar, and token chip styles for tiny-serve web demos */
+
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --bg-subtle: #f8fafc;
+  --surface: #ffffff;
+  --surface-2: #f1f5f9;
+  --border: #d8dee9;
+  --border-soft: #e6ebf2;
+  --text: #0f172a;
+  --muted: #526071;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: #eff6ff;
+  --exec-bg: #dbeafe;
+  --exec-ink: #1d4ed8;
+  --exec-border: #93c5fd;
+  --op-bg: #f3e8ff;
+  --op-ink: #6d28d9;
+  --op-border: #d8b4fe;
+  --call-bg: #e0f2fe;
+  --call-ink: #0369a1;
+  --call-border: #7dd3fc;
+  --obs-bg: #fef3c7;
+  --obs-ink: #92400e;
+  --obs-border: #fcd34d;
+  --err-bg: #fee2e2;
+  --err-ink: #b91c1c;
+  --err-border: #fca5a5;
+  --ok-bg: #dcfce7;
+  --ok-ink: #15803d;
+  --ok-border: #86efac;
+  --imm-bg: #dcfce7;
+  --imm-ink: #166534;
+  --imm-border: #86efac;
+  --shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
+    --bg: #0b111c;
+    --bg-subtle: #111827;
+    --surface: #151e2e;
+    --surface-2: #1c2638;
+    --border: #2a374c;
+    --border-soft: #1f2b3d;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #60a5fa;
+    --accent-hover: #3b82f6;
+    --accent-soft: #172554;
+    --exec-bg: #1e3a5f;
+    --exec-ink: #93c5fd;
+    --exec-border: #2563eb;
+    --op-bg: #2e1d4c;
+    --op-ink: #d8b4fe;
+    --op-border: #6d28d9;
+    --call-bg: #0c354c;
+    --call-ink: #7dd3fc;
+    --call-border: #0284c7;
+    --obs-bg: #422b09;
+    --obs-ink: #fcd34d;
+    --obs-border: #b45309;
+    --err-bg: #451419;
+    --err-ink: #fca5a5;
+    --err-border: #b91c1c;
+    --ok-bg: #0f3521;
+    --ok-ink: #86efac;
+    --ok-border: #15803d;
+    --imm-bg: #0f3521;
+    --imm-ink: #86efac;
+    --imm-border: #15803d;
+    --shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  }
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+  --bg: #0b111c;
+  --bg-subtle: #111827;
+  --surface: #151e2e;
+  --surface-2: #1c2638;
+  --border: #2a374c;
+  --border-soft: #1f2b3d;
+  --text: #f1f5f9;
+  --muted: #94a3b8;
+  --accent: #60a5fa;
+  --accent-hover: #3b82f6;
+  --accent-soft: #172554;
+  --exec-bg: #1e3a5f;
+  --exec-ink: #93c5fd;
+  --exec-border: #2563eb;
+  --op-bg: #2e1d4c;
+  --op-ink: #d8b4fe;
+  --op-border: #6d28d9;
+  --call-bg: #0c354c;
+  --call-ink: #7dd3fc;
+  --call-border: #0284c7;
+  --obs-bg: #422b09;
+  --obs-ink: #fcd34d;
+  --obs-border: #b45309;
+  --err-bg: #451419;
+  --err-ink: #fca5a5;
+  --err-border: #b91c1c;
+  --ok-bg: #0f3521;
+  --ok-ink: #86efac;
+  --ok-border: #15803d;
+  --imm-bg: #0f3521;
+  --imm-ink: #86efac;
+  --imm-border: #15803d;
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.5;
+  accent-color: var(--accent);
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code { font-family: var(--font-mono); font-size: 0.88em; }
+
+button, input, textarea, select { font: inherit; color: inherit; }
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Shared brand mark, nav tabs, pills, buttons */
+.brand-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 0.96rem;
+  color: var(--text);
+  text-decoration: none;
+  flex-shrink: 0;
+}
+.brand-mark:hover { text-decoration: none; }
+
+.spark {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--accent);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.view-tabs {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  gap: 2px;
+}
+
+.view-tabs a {
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.view-tabs a:hover { color: var(--text); text-decoration: none; }
+
+.view-tabs a[aria-current="page"] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.pill.ready { background: var(--ok-bg); color: var(--ok-ink); border-color: var(--ok-border); }
+.pill.loading { background: var(--obs-bg); color: var(--obs-ink); border-color: var(--obs-border); }
+.pill.err { background: var(--err-bg); color: var(--err-ink); border-color: var(--err-border); }
+.pill.exec { background: var(--exec-bg); color: var(--exec-ink); border-color: var(--exec-border); }
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s, border-color 0.12s, opacity 0.12s;
+}
+.btn:hover:not(:disabled) { background: var(--surface-2); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn.danger { color: var(--err-ink); border-color: var(--err-border); background: var(--err-bg); }
+.btn.sm { padding: 4px 10px; font-size: 0.77rem; border-radius: 7px; }
+
+.icon-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.92rem;
+  flex-shrink: 0;
+}
+.icon-btn:hover { background: var(--surface-2); color: var(--text); }
+
+/* 2-state theme toggle button icons (CSS-only reflection of resolved scheme) */
+.theme-toggle .icon-sun { display: none; }
+.theme-toggle .icon-moon { display: inline; }
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-toggle .icon-sun { display: inline; }
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-toggle .icon-moon { display: none; }
+}
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-toggle .icon-sun { display: inline; }
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-toggle .icon-moon { display: none; }
+
+/* Shared token chips */
+.tok {
+  display: inline;
+  padding: 1px 4px;
+  margin: 0 1px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+}
+.tok.exec-bound { background: var(--exec-bg); color: var(--exec-ink); border-color: var(--exec-border); font-weight: 700; }
+.tok.op { background: var(--op-bg); color: var(--op-ink); border-color: var(--op-border); }
+.tok.call { background: var(--call-bg); color: var(--call-ink); border-color: var(--call-border); font-weight: 600; }
+.tok.imm { background: var(--imm-bg); color: var(--imm-ink); border-color: var(--imm-border); font-weight: 600; }
+.tok.obs { background: var(--obs-bg); color: var(--obs-ink); border-color: var(--obs-border); font-weight: 700; }
+.tok.obs.ephemeral { border-style: dashed; font-weight: 600; opacity: 0.88; }
+.tok.err { background: var(--err-bg); color: var(--err-ink); border-color: var(--err-border); font-weight: 700; }
+.tok.evicted { opacity: 0.38; text-decoration: line-through; filter: grayscale(0.5); }

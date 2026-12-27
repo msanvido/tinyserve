@@ -3,148 +3,178 @@
     {
       "step": 0,
       "lr": 1.33e-05,
-      "train_loss": 5.5555
+      "train_loss": 7.0539
     },
     {
       "step": 250,
-      "lr": 0.0019975,
-      "train_loss": 0.9292
+      "lr": 0.0019984,
+      "train_loss": 1.0539
     },
     {
       "step": 500,
-      "lr": 0.0019698,
-      "train_loss": 0.2875
+      "lr": 0.00198,
+      "train_loss": 0.8041
     },
     {
       "step": 750,
-      "lr": 0.0019122,
-      "train_loss": 0.2097
+      "lr": 0.0019416,
+      "train_loss": 0.9441
     },
     {
       "step": 1000,
-      "lr": 0.0018266,
-      "train_loss": 0.8401
+      "lr": 0.0018841,
+      "train_loss": 0.8111
     },
     {
       "step": 1250,
-      "lr": 0.0017157,
-      "train_loss": 0.7237
+      "lr": 0.0018086,
+      "train_loss": 0.5772
     },
     {
       "step": 1500,
-      "lr": 0.0015831,
-      "train_loss": 0.4558
+      "lr": 0.0017168,
+      "train_loss": 0.7304
     },
     {
       "step": 1750,
-      "lr": 0.0014333,
-      "train_loss": 0.8475
+      "lr": 0.0016107,
+      "train_loss": 0.4925
     },
     {
       "step": 2000,
-      "lr": 0.0012709,
-      "train_loss": 0.4637
+      "lr": 0.0014924,
+      "train_loss": 0.6039
     },
     {
       "step": 2250,
-      "lr": 0.0011014,
-      "train_loss": 0.6257
+      "lr": 0.0013647,
+      "train_loss": 0.5635
     },
     {
       "step": 2500,
-      "lr": 0.0009303,
-      "train_loss": 1.0276
+      "lr": 0.0012302,
+      "train_loss": 0.6163
     },
     {
       "step": 2750,
-      "lr": 0.000763,
-      "train_loss": 0.7033
+      "lr": 0.0010918,
+      "train_loss": 0.8226
     },
     {
       "step": 3000,
-      "lr": 0.000605,
-      "train_loss": 0.6994
+      "lr": 0.0009525,
+      "train_loss": 0.8302
     },
     {
       "step": 3250,
-      "lr": 0.0004615,
-      "train_loss": 0.494
+      "lr": 0.0008154,
+      "train_loss": 0.727
     },
     {
       "step": 3500,
-      "lr": 0.0003372,
-      "train_loss": 0.5105
+      "lr": 0.0006832,
+      "train_loss": 0.3242
     },
     {
       "step": 3750,
-      "lr": 0.000236,
-      "train_loss": 0.7757
+      "lr": 0.000559,
+      "train_loss": 0.2352
     },
     {
       "step": 4000,
-      "lr": 0.0001613,
-      "train_loss": 0.5418
+      "lr": 0.0004453,
+      "train_loss": 0.4628
     },
     {
       "step": 4250,
-      "lr": 0.0001154,
-      "train_loss": 0.8932
+      "lr": 0.0003446,
+      "train_loss": 0.2744
     },
     {
-      "step": 4499,
+      "step": 4500,
+      "lr": 0.0002591,
+      "train_loss": 0.2973
+    },
+    {
+      "step": 4750,
+      "lr": 0.0001907,
+      "train_loss": 0.5809
+    },
+    {
+      "step": 5000,
+      "lr": 0.0001407,
+      "train_loss": 0.5191
+    },
+    {
+      "step": 5250,
+      "lr": 0.0001102,
+      "train_loss": 0.4964
+    },
+    {
+      "step": 5499,
       "lr": 0.0001,
-      "train_loss": 0.5755
+      "train_loss": 0.3156
     }
   ],
   "val": [
     {
       "step": 500,
-      "policy_loss": 0.1215,
-      "prose_loss": 1.966
+      "policy_loss": 0.1561,
+      "prose_loss": 1.9598
     },
     {
       "step": 1000,
-      "policy_loss": 0.0418,
-      "prose_loss": 1.9563
+      "policy_loss": 0.0834,
+      "prose_loss": 1.9636
     },
     {
       "step": 1500,
-      "policy_loss": 0.0259,
-      "prose_loss": 1.9321
+      "policy_loss": 0.0663,
+      "prose_loss": 1.9491
     },
     {
       "step": 2000,
-      "policy_loss": 0.0128,
-      "prose_loss": 1.8603
+      "policy_loss": 0.0496,
+      "prose_loss": 1.8887
     },
     {
       "step": 2500,
-      "policy_loss": 0.0068,
-      "prose_loss": 1.8218
+      "policy_loss": 0.0359,
+      "prose_loss": 1.8875
     },
     {
       "step": 3000,
-      "policy_loss": 0.0033,
-      "prose_loss": 1.7771
+      "policy_loss": 0.0313,
+      "prose_loss": 1.8373
     },
     {
       "step": 3500,
-      "policy_loss": 0.0012,
-      "prose_loss": 1.7514
+      "policy_loss": 0.0262,
+      "prose_loss": 1.8043
     },
     {
       "step": 4000,
-      "policy_loss": 0.001,
-      "prose_loss": 1.7404
+      "policy_loss": 0.0222,
+      "prose_loss": 1.7805
     },
     {
       "step": 4500,
-      "policy_loss": 0.0009,
-      "prose_loss": 1.7361
+      "policy_loss": 0.0206,
+      "prose_loss": 1.7716
+    },
+    {
+      "step": 5000,
+      "policy_loss": 0.0205,
+      "prose_loss": 1.7725
+    },
+    {
+      "step": 5500,
+      "policy_loss": 0.0201,
+      "prose_loss": 1.7738
     }
   ],
   "meta": {
-    "steps": 4500,
+    "steps": 5500,
     "batch": 32,
     "lr": 0.002,
     "n_train": 75000,

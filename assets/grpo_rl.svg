@@ -59,23 +59,23 @@
 <rect x="698" y="103" width="128" height="15" rx="3" fill="#e2e8f0"/>
 <rect x="698" y="103" width="128.0" height="15" rx="3" fill="#16a34a"/>
 <text x="832" y="115" font-size="10.5" font-weight="700" fill="#16a34a" font-family="ui-monospace, 'SF Mono', Menlo, monospace">100.0%</text>
-<text x="690" y="144" text-anchor="end" font-size="10.5" fill="#1e293b">SFT In-Dist (240 tasks)</text>
+<text x="690" y="144" text-anchor="end" font-size="10.5" fill="#1e293b">SFT ID (240)</text>
 <rect x="698" y="132" width="128" height="15" rx="3" fill="#e2e8f0"/>
 <rect x="698" y="132" width="127.0" height="15" rx="3" fill="#2563eb"/>
 <text x="832" y="144" font-size="10.5" font-weight="700" fill="#2563eb" font-family="ui-monospace, 'SF Mono', Menlo, monospace">99.2%</text>
-<text x="690" y="173" text-anchor="end" font-size="10.5" fill="#1e293b">OOD Expr (60 tasks)</text>
+<text x="690" y="173" text-anchor="end" font-size="10.5" fill="#1e293b">OOD Expr (60)</text>
 <rect x="698" y="161" width="128" height="15" rx="3" fill="#e2e8f0"/>
 <rect x="698" y="161" width="128.0" height="15" rx="3" fill="#2563eb"/>
 <text x="832" y="173" font-size="10.5" font-weight="700" fill="#2563eb" font-family="ui-monospace, 'SF Mono', Menlo, monospace">100.0%</text>
-<text x="690" y="202" text-anchor="end" font-size="10.5" fill="#1e293b">Binary Search (16 held-out)</text>
+<text x="690" y="202" text-anchor="end" font-size="10.5" fill="#1e293b">Search (16)</text>
 <rect x="698" y="190" width="128" height="15" rx="3" fill="#e2e8f0"/>
 <rect x="698" y="190" width="128.0" height="15" rx="3" fill="#2563eb"/>
 <text x="832" y="202" font-size="10.5" font-weight="700" fill="#2563eb" font-family="ui-monospace, 'SF Mono', Menlo, monospace">100.0%</text>
-<text x="690" y="231" text-anchor="end" font-size="10.5" fill="#1e293b">Dynamic &lt;call&gt; (5 unseen)</text>
+<text x="690" y="231" text-anchor="end" font-size="10.5" fill="#1e293b">Dyn &lt;call&gt; (5)</text>
 <rect x="698" y="219" width="128" height="15" rx="3" fill="#e2e8f0"/>
 <rect x="698" y="219" width="128.0" height="15" rx="3" fill="#2563eb"/>
 <text x="832" y="231" font-size="10.5" font-weight="700" fill="#2563eb" font-family="ui-monospace, 'SF Mono', Menlo, monospace">100.0%</text>
-<text x="690" y="260" text-anchor="end" font-size="10.5" fill="#1e293b">Prose Retention (10 prompts)</text>
+<text x="690" y="260" text-anchor="end" font-size="10.5" fill="#1e293b">Prose (10)</text>
 <rect x="698" y="248" width="128" height="15" rx="3" fill="#e2e8f0"/>
 <rect x="698" y="248" width="128.0" height="15" rx="3" fill="#2563eb"/>
 <text x="832" y="260" font-size="10.5" font-weight="700" fill="#2563eb" font-family="ui-monospace, 'SF Mono', Menlo, monospace">100.0%</text>

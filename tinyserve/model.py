@@ -1,15 +1,15 @@
-"""The model: a ~987K-parameter Llama-style transformer (config borrowed from tiny-llm).
+"""The model: a 987K-parameter Llama-style transformer (987,264 params).
 
     token embedding -> N x [ RMSNorm -> causal self-attention (RoPE) -> residual
                              RMSNorm -> SwiGLU MLP -> residual ] -> RMSNorm -> lm_head -> logits
 
-Vocab 1052 = 1024 BPE text tokens + 28 action tokens (see isa.py). Parameter names match
+Vocab 1048 = 1024 BPE text tokens + 24 action tokens (see isa.py). Parameter names match
 HuggingFace LlamaForCausalLM. Forward pass only — inference lives in engine.py.
 """
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 
 import torch
 import torch.nn as nn
@@ -125,15 +125,6 @@ class Block(nn.Module):
         x = x + self.self_attn(self.input_layernorm(x), cos, sin)  # pre-norm + residual
         x = x + self.mlp(self.post_attention_layernorm(x))
         return x
-
-
-class Embeddings(nn.Module):
-    def __init__(self, cfg: Config):
-        super().__init__()
-        self.embed_tokens = nn.Embedding(cfg.vocab_size, cfg.d_model)
-
-    def forward(self, ids):
-        return self.embed_tokens(ids)
 
 
 class TransformerModel(nn.Module):

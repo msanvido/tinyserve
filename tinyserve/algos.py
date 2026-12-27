@@ -6,8 +6,8 @@ autoregressive observation-driven looping:
 
   1. gcd      Euclidean algorithm ('gcd: a b =>' / 'compute the gcd of a and b')
               Stack loop using <dup>, <swap>, <drop>, <local.set>/<local.get>, <i32.rem>,
-              <print>. Trained ONLY on 1..4 iterations; OOD evaluates 5..10 iterations
-              (e.g. Fibonacci pairs gcd(89, 55), gcd(233, 144), gcd(837, 946))!
+              <observe>, and final <print>. Trained ONLY on 1..4 iterations; OOD evaluates
+              5..10 iterations (e.g. Fibonacci pairs gcd(89, 55), gcd(233, 144), gcd(837, 946))!
 
   2. quad     Integer quadratic solver ('quad: a b c =>' for a*x^2 + b*x + c = 0, a > 0)
               Computes discriminant D = b^2 - 4ac, calls <i32.sqrt>.
@@ -20,12 +20,11 @@ autoregressive observation-driven looping:
 
   4. collatz  Collatz 3n+1 trajectory ('collatz: n =>')
               Variable-length observation loop with <if>/<else> inside every iteration
-              (even -> n/2, odd -> 3n+1) until '=1;'. Trained ONLY on 1..5 steps; OOD
-              evaluates 6..9 step trajectories (e.g. collatz(3), collatz(6), collatz(13))!
+              (even -> n/2, odd -> 3n+1) until '=1;'. Trained ONLY on 1..8 steps; OOD
+              evaluates 9..10 step trajectories (e.g. collatz(12), collatz(13), collatz(84))!
 """
 from __future__ import annotations
 
-import math
 import random
 
 from .isa import ACTION_ID, Interpreter, _i32_sqrt, _trunc_div
@@ -88,7 +87,7 @@ def _gcd_steps(a: int, b: int) -> int:
 
 def make_gcd_task(tok, rng: random.Random, split: str = "train",
                   pair: tuple[int, int] | None = None) -> dict:
-    """Euclidean GCD using <dup>, <swap>, <drop>, <local.get/set>, <i32.rem>, <print>.
+    """Euclidean GCD using <dup>, <swap>, <drop>, <local.get/set>, <i32.rem>, <observe>, <print>.
     Training strictly caps iterations to 1..4 so 5..10 step Fibonacci pairs test length gen!
     """
     if pair is None:
@@ -152,7 +151,7 @@ def make_gcd_task(tok, rng: random.Random, split: str = "train",
 
 
 # ------------------------------------------------------------------ 2. Quadratic Solver
-def make_quad_task(tok, rng: random.Random, split: str = "train",
+def make_quad_task(tok, rng: random.Random,
                    coeffs: tuple[int, int, int] | None = None) -> dict:
     """Solve a*x^2 + b*x + c = 0 (a > 0):
       D = b^2 - 4*a*c; sqrt(D) traps '=ERR:neg;' when D < 0 -> ' No real roots.'
@@ -237,7 +236,7 @@ def make_quad_task(tok, rng: random.Random, split: str = "train",
 
 
 # ------------------------------------------------------------------ 3. 3-Element Sorting Network
-def make_sort3_task(tok, rng: random.Random, split: str = "train",
+def make_sort3_task(tok, rng: random.Random,
                     triple: tuple[int, int, int] | None = None) -> dict:
     """3-stage compare-and-swap sorting network over locals[0..2] (scratch local[3])."""
     if triple is None:
@@ -308,7 +307,7 @@ COLLATZ_OOD_POOL = [12, 13, 24, 26, 80, 84]                                    #
 def make_collatz_task(tok, rng: random.Random, split: str = "train",
                       n: int | None = None) -> dict:
     """Collatz 3n+1 loop with <if>/<else> inside every autoregressive observation step.
-    Trained ONLY on 1..5 step seeds; OOD evaluates 6..9 step seeds (length generalization!).
+    Trained ONLY on 1..8 step seeds; OOD evaluates 9..10 step seeds (length generalization!).
     """
     if n is None:
         pool = COLLATZ_TRAIN_POOL if split == "train" else COLLATZ_OOD_POOL
@@ -355,9 +354,9 @@ def make_algo_task(tok, rng: random.Random, fam: str, split: str = "train") -> d
     if fam == "gcd":
         return make_gcd_task(tok, rng, split=split)
     if fam == "quad":
-        return make_quad_task(tok, rng, split=split)
+        return make_quad_task(tok, rng)
     if fam == "sort3":
-        return make_sort3_task(tok, rng, split=split)
+        return make_sort3_task(tok, rng)
     if fam == "collatz":
         return make_collatz_task(tok, rng, split=split)
     raise ValueError(f"unknown algorithm family: {fam!r}")

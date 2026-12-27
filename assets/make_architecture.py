@@ -18,18 +18,13 @@ def rect(x, y, w, h, fill, stroke=None, rx=10, sw=1.5, dash=None):
     st = f' stroke="{stroke}" stroke-width="{sw}"' if stroke else ''
     add(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}" fill="{fill}"{st}{d}/>')
 
-def text(x, y, t, size=12, fill="#0f172a", weight="400", anchor="start", mono=False, ls=None):
+def text(x, y, t, size=12, fill="#0f172a", weight="400", anchor="start", mono=False):
     ff = f' font-family="{MONO}"' if mono else ''
-    lsp = f' letter-spacing="{ls}"' if ls else ''
-    add(f'<text x="{x}" y="{y}" font-size="{size}" font-weight="{weight}" fill="{fill}" text-anchor="{anchor}"{ff}{lsp}>{esc(t)}</text>')
+    add(f'<text x="{x}" y="{y}" font-size="{size}" font-weight="{weight}" fill="{fill}" text-anchor="{anchor}"{ff}>{esc(t)}</text>')
 
 def lines(x, y, rows, size=11, fill="#1e293b", lh=16.5, mono=False):
     for i, r in enumerate(rows):
-        if isinstance(r, tuple):
-            t, f, m = r
-            text(x, y + i * lh, t, size=size, fill=f, mono=m)
-        else:
-            text(x, y + i * lh, r, size=size, fill=fill, mono=mono)
+        text(x, y + i * lh, r, size=size, fill=fill, mono=mono)
 
 def arrow(x1, y1, x2, y2, color="#475569", mark="arr", sw=2.2):
     add(f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="{color}" stroke-width="{sw}" marker-end="url(#{mark})"/>')
@@ -46,11 +41,10 @@ add('<rect width="1200" height="886" rx="12" fill="#ffffff" stroke="#e2e8f0" str
 add('<defs>'
     '<marker id="arr" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/></marker>'
     '<marker id="arrAmber" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/></marker>'
-    '<marker id="arrTeal" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#0d9488"/></marker>'
     '</defs>')
 
 text(28, 36, "tiny-serve — an LLM that executes its own tokens", size=21, weight="700", fill="#0f172a")
-text(28, 57, "987,776-param Llama-style transformer · vocab 1052 = 1024 BPE + 28 action tokens · context 256 · PyTorch engine + in-browser JS engine (1.88 MB fp16)", size=12, fill="#475569")
+text(28, 57, "987,264-param Llama-style transformer · vocab 1048 = 1024 BPE + 24 action tokens · context 256 · PyTorch engine + in-browser JS engine (1.88 MB fp16)", size=12, fill="#475569")
 rect(916, 16, 256, 26, "#0f172a", None, rx=13)
 text(1044, 33, "▶ msanvido.github.io/tinyserve", size=11.5, fill="#ffffff", weight="650", anchor="middle")
 
@@ -72,12 +66,12 @@ lines(44, 148, [
 # box 2 model
 rect(258, 102, 232, 196, "#eff6ff", "#3b82f6", rx=10, sw=1.6)
 text(272, 126, "TRANSFORMER", size=12.5, weight="700", fill="#1d4ed8")
-text(272, 141, "987,776 params", size=11.5, weight="650", fill="#1d4ed8", mono=True)
+text(272, 141, "987,264 params", size=11.5, weight="650", fill="#1d4ed8", mono=True)
 lines(272, 163, [
     "4 layers · d128 · 4 heads · RoPE",
     "RMSNorm · SwiGLU · tied emb",
     "ctx 256 · fp32 3.9 MB (1.88 fp16)",
-    "vocab = 1024 BPE + 28 action tokens",
+    "vocab = 1024 BPE + 24 action tokens",
 ], size=11, fill="#1e293b", lh=17)
 text(272, 245, "→ next-token logits", size=11.5, weight="700", fill="#1d4ed8", mono=True)
 text(272, 263, "controller: greedy · sampling · guards", size=10.5, fill="#475569")
@@ -103,9 +97,9 @@ lines(800, 162, [
     "signed i32 ALU  + − × ÷ rem sqrt pow abs neg",
     "stack  <dup> <swap> <drop> · 8 i32 locals",
     "<if> <else> <end> · <i32.eqz> <i32.lt>",
-    "tools  <call:double|inc|sq|mix|probe>",
-    "       + dynamic  <call> name  (prompt-declared)",
-    "<print> → =v;    faults → =ERR:div0; =ERR:ovf; =ERR:neg;",
+    "unified <call> name  (built-ins: double/inc/sq/mix/probe",
+    "                      + prompt-declared external tools)",
+    "<print>/<observe> → =v;   faults → =ERR:div0|ovf|neg;",
 ], size=10.6, fill="#065f46", lh=17, mono=False)
 
 arrow(238, 200, 258, 200)
@@ -128,7 +122,6 @@ text(46, 452, "prompt:", size=11.5, fill="#64748b", weight="650")
 text(98, 452, '"compute the root of 4"', size=12.5, fill="#0f172a", weight="700", mono=True)
 
 chips = [
-    ("Compute ", "text", "TEXT"),
     ("<exec>", "mode", "EXEC · []"),
     ("<i32.const>4", "act", "stack [4]"),
     ("<i32.sqrt>", "act", "stack [2]"),
@@ -180,12 +173,12 @@ tb = [
     ("BASE → EXTEND VOCAB", "#eff6ff", "#3b82f6", "#1d4ed8", [
         "TinyStories base: 984,192 params",
         "vocab 1024 · val 1.448 (ppl 4.25)",
-        "copy rows, add 28 action rows (tied)",
-        "→ 987,776 params · vocab 1052"]),
+        "copy rows, add 24 action rows (tied)",
+        "→ 987,264 params · vocab 1048"]),
     ("SFT · loss-masked, example-aligned", "#eef2ff", "#6366f1", "#3730a3", [
         "12 core families + 4 stack algorithms",
         "(gcd · quad · sort3 · collatz)",
-        "+ ~21% prose replay from base.pt",
+        "+ prose replay from base.pt",
         "ignore_index=−100 on prompt + =obs;"]),
     ("GRPO RL · interpreter reward", "#fff1f2", "#e11d48", "#9f1239", [
         "verifiable reward, observation-masked,",
@@ -194,7 +187,7 @@ tb = [
         "+ 20/20 zero-shot sq(a+b)*c"]),
     ("DEPLOY", "#ecfdf5", "#10b981", "#047857", [
         "export_web.py → 1.88 MB fp16",
-        "→ JS engine in docs/ (15/15 parity)",
+        "→ JS engine in docs/ (22/22 parity)",
         "→ GitHub Pages live demo",
         "PyTorch: tinyserve/ (tests + CI)"]),
 ]
@@ -209,8 +202,8 @@ for i, (title, f, st, tc, rows) in enumerate(tb):
 
 # ---------------- results strip
 text(30, 866, "held-out:", size=10.5, fill="#64748b", weight="650")
-pills = ["240/240 core tasks", "80/80 stack algos", "12/12 length generalization", "60/60 compositional OOD",
-         "16/16 binary search", "144/150 Iris", "10/10 prose retention", "80/80 GRPO RL"]
+pills = ["238/240 core tasks", "79/80 stack algos", "12/12 length generalization", "60/60 compositional OOD",
+         "16/16 binary search", "144/150 Iris", "10/10 prose retention", "22/22 Py↔JS parity"]
 px = 96
 for p in pills:
     wdt = len(p) * 6.2 + 16
@@ -221,5 +214,6 @@ for p in pills:
 add('</svg>')
 svg = "\n".join(s)
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
-open(OUT, "w").write(svg)
+with open(OUT, "w") as f:
+    f.write(svg)
 print("wrote", OUT, len(svg), "bytes")

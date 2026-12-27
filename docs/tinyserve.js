@@ -5,9 +5,9 @@
  *   - BPETokenizer   : byte-level BPE matching tinyserve/tokenizer.py
  *   - TinyModel      : 4-layer Llama transformer (RoPE, RMSNorm, SwiGLU, tied embeddings)
  *                      loading raw IEEE-754 fp16 weights (~1.88 MB) from docs/model.bin
- *   - Interpreter    : 28-opcode WebAssembly-flavoured stack machine + static grammar validator
+ *   - Interpreter    : 24-opcode WebAssembly-flavoured stack machine + static grammar validator
  *                      (mode-switched <exec>...<end>, exact BigInt-checked i32, observable faults,
- *                       and dynamic pluggable <call>name external tools)
+ *                       and unified <call> <name> built-in & external tools)
  *   - TinyEngine     : live streaming decode loop yielding tokens, observations, stack/locals,
  *                      and top-5 next-token probabilities for real-time visualization.
  */
@@ -17,15 +17,14 @@ export const ACTION_NAMES = [
   "<i32.const>", "<i32.add>", "<i32.sub>", "<i32.mul>", "<i32.div>",
   "<i32.eqz>", "<i32.lt>",
   "<local.get>", "<local.set>", "<drop>",
-  "<call:double>", "<call:inc>", "<call:sq>", "<call:mix>",
   "<if>", "<else>",
   "<print>", "<end>",
-  "<exec>", "<dup>", "<i32.neg>", "<i32.rem>", "<call:probe>",
+  "<exec>", "<dup>", "<i32.neg>", "<i32.rem>",
   "<i32.sqrt>", "<i32.pow>", "<i32.abs>", "<swap>", "<call>", "<observe>",
 ];
 export const ACTION_ID = Object.fromEntries(ACTION_NAMES.map((n, i) => [n, BASE + i]));
 export const ID_ACTION = Object.fromEntries(ACTION_NAMES.map((n, i) => [BASE + i, n]));
-export const VOCAB_SIZE = BASE + ACTION_NAMES.length; // 1053
+export const VOCAB_SIZE = BASE + ACTION_NAMES.length; // 1048
 
 const N_LOCALS = 8;
 const MAX_STACK = 16;
@@ -44,7 +43,6 @@ const BINARY_OPS = new Set([
   "<i32.add>", "<i32.sub>", "<i32.mul>", "<i32.div>", "<i32.rem>", "<i32.pow>", "<i32.lt>",
 ]);
 const UNARY_OPS = new Set(["<i32.eqz>", "<i32.neg>", "<i32.sqrt>", "<i32.abs>"]);
-const TOOL_NAMES = new Set(["<call:double>", "<call:inc>", "<call:sq>", "<call:mix>", "<call:probe>"]);
 
 // ------------------------------------------------------------------ IEEE-754 float16 decode
 function f16ToF32(h) {
@@ -142,6 +140,10 @@ export class BPETokenizer {
 
 // ------------------------------------------------------------------ Exact BigInt i32 helpers
 function checkI32(v) {
+  if (typeof v === "number") {
+    if (!Number.isFinite(v)) throw new TypeError("non-finite tool result");
+    v = Math.trunc(v);
+  }
   const b = BigInt(v);
   if (b < I32_MIN || b > I32_MAX) throw new RangeError("ovf");
   return Number(b);
@@ -184,36 +186,28 @@ export function makeProbeOracle(secret) {
 }
 
 export const DEFAULT_TOOLS = {
-  "<call:double>": (x) => 2 * x,
-  "<call:inc>": (x) => x + 1,
-  "<call:sq>": (x) => BigInt(x) * BigInt(x),
-  "<call:mix>": (x) => ((((7 * x + 3) % 97) + 97) % 97),
-  "<call:probe>": makeProbeOracle(42),
+  double: (x) => 2 * x,
+  inc: (x) => x + 1,
+  sq: (x) => BigInt(x) * BigInt(x),
+  mix: (x) => ((((7 * x + 3) % 97) + 97) % 97),
+  probe: makeProbeOracle(42),
 };
 
-// ------------------------------------------------------------------ 28-Opcode Stack Interpreter
+// ------------------------------------------------------------------ 24-Opcode Stack Interpreter
 export class Interpreter {
   constructor(tok, tools = null, startInExec = false) {
     this.tok = tok;
-    this.tools = { ...DEFAULT_TOOLS };
-    this.dynamicTools = new Map(); // bareName -> { fn, arity }
-    this._callSeqs = new Map();    // bareName -> number[]
-    if (tools) {
-      for (const [k, raw] of Object.entries(tools)) {
-        const isNum = typeof raw === "number";
-        const fn = isNum ? (() => raw) : raw;
-        const arity = isNum ? 0 : (fn.length === 0 ? 0 : 1);
-        let bare = k;
-        if (k.startsWith("<call:") && k.endsWith(">")) {
-          bare = k.slice(6, -1);
-          this.tools[k] = fn;
-        } else if (`<call:${bare}>` in this.tools) {
-          this.tools[`<call:${bare}>`] = fn;
-        }
-        if (bare) {
-          this.dynamicTools.set(bare, { fn, arity });
-          this._callSeqs.set(bare, this.tok.encode(bare));
-        }
+    this.tools = new Map();     // bareName -> { fn, arity }
+    this._callSeqs = new Map(); // bareName -> number[]
+    const merged = { ...DEFAULT_TOOLS, ...(tools || {}) };
+    for (const [k, raw] of Object.entries(merged)) {
+      const isNum = typeof raw === "number";
+      const fn = isNum ? (() => raw) : raw;
+      const arity = isNum ? 0 : (fn.length === 0 ? 0 : 1);
+      const bare = (k.startsWith("<call:") && k.endsWith(">")) ? k.slice(6, -1) : k;
+      if (bare) {
+        this.tools.set(bare, { fn, arity });
+        this._callSeqs.set(bare, this.tok.encode(bare));
       }
     }
     this.inExec = Boolean(startInExec);
@@ -271,8 +265,8 @@ export class Interpreter {
     this._obsKeep.push(true);
   }
 
-  _execDynamicCall(name) {
-    const entry = this.dynamicTools.get(name);
+  _execCall(name) {
+    const entry = this.tools.get(name);
     if (!entry) throw new Error(`unknown tool '${name}'`);
     this.calls++;
     if (this.calls > MAX_CALLS) throw new Error("call limit");
@@ -304,8 +298,8 @@ export class Interpreter {
 
     if (kind === "call") {
       const name = this.tok.decode(callIds).trim();
-      if (!name) { this.error = "empty dynamic <call> name"; return false; }
-      try { this._execDynamicCall(name); }
+      if (!name) { this.error = "empty <call> name"; return false; }
+      try { this._execCall(name); }
       catch (e) { this.error = `<call>:${name}: ${e.message}`; return false; }
       return true;
     }
@@ -377,17 +371,6 @@ export class Interpreter {
     } else if (name === "<i32.lt>") {
       const b = this._pop(), a = this._pop();
       this._push(a < b ? 1 : 0);
-    } else if (name in this.tools) {
-      const x = this._pop();
-      this.calls++;
-      if (this.calls > MAX_CALLS) throw new Error("call limit");
-      try {
-        const r = checkI32(this.tools[name](x));
-        this._push(r);
-        this.trace.push(`${name}(${x}) -> ${r}`);
-      } catch (e) {
-        this._fault(e instanceof RangeError ? "ovf" : "tool", name);
-      }
     } else if (name === "<observe>") {
       const x = this._pop();
       this.trace.push(`observe ${x}`);
@@ -493,11 +476,25 @@ export class Interpreter {
     if (this.pending === null) { this.error = `unexpected text '${this.tok.decode([tid])}' inside <exec>`; return true; }
     if (this.pending === "call") {
       this.callIds.push(tid);
-      let ok = false;
-      for (const seq of this._callSeqs.values()) {
-        if (seq.length >= this.callIds.length && this.callIds.every((v, i) => seq[i] === v)) { ok = true; break; }
+      const k = this.callIds.length;
+      let exact = null;
+      let hasLonger = false;
+      for (const [name, seq] of this._callSeqs.entries()) {
+        if (seq.length >= k && this.callIds.every((v, i) => seq[i] === v)) {
+          if (seq.length === k) exact = name;
+          else hasLonger = true;
+        }
       }
-      if (!ok) { this.error = `unknown dynamic tool prefix '${this.tok.decode(this.callIds)}'`; return true; }
+      if (exact === null && !hasLonger) {
+        this.error = `unknown tool prefix '${this.tok.decode(this.callIds)}'`;
+        return true;
+      }
+      if (exact !== null && !hasLonger) {
+        this.pending = null;
+        this.callIds = [];
+        try { this._execCall(exact); }
+        catch (e) { this.error = `<call>:${exact}: ${e.message}`; return true; }
+      }
       return false;
     }
 
@@ -514,9 +511,9 @@ export class Interpreter {
     return false;
   }
 
-  _hasCallableDynamicTool(effDepth, effCalls) {
-    if (effCalls >= MAX_CALLS || this.dynamicTools.size === 0) return false;
-    for (const { arity } of this.dynamicTools.values()) {
+  _hasCallableTool(effDepth, effCalls) {
+    if (effCalls >= MAX_CALLS || this.tools.size === 0) return false;
+    for (const { arity } of this.tools.values()) {
       if ((arity === 0 && effDepth < MAX_STACK) || (arity === 1 && effDepth >= 1)) return true;
     }
     return false;
@@ -543,7 +540,7 @@ export class Interpreter {
       }
       for (const [name, aid] of Object.entries(ACTION_ID)) {
         if (name === "<exec>") continue;
-        if (name === "<call>" && this.dynamicTools.size === 0) continue;
+        if (name === "<call>" && this.tools.size === 0) continue;
         if (name === "<if>" && this.frames.length >= MAX_DEPTH) continue;
         if (name === "<else>" && (!this.frames.length || this.frames[this.frames.length - 1].inElse)) continue;
         allowed.push(aid);
@@ -559,7 +556,7 @@ export class Interpreter {
       const k = this.callIds.length;
       let matchedArity = null;
       const nextToks = new Set();
-      for (const [name, { arity }] of this.dynamicTools.entries()) {
+      for (const [name, { arity }] of this.tools.entries()) {
         if (!((arity === 0 && effDepth < MAX_STACK) || (arity === 1 && effDepth >= 1))) continue;
         const seq = this._callSeqs.get(name);
         if (seq.length >= k && this.callIds.every((v, i) => seq[i] === v)) {
@@ -596,20 +593,12 @@ export class Interpreter {
       else if (name === "<local.set>") { if (effDepth >= 1) allowed.push(aid); }
       else if (BINARY_OPS.has(name)) { if (effDepth >= 2) allowed.push(aid); }
       else if (UNARY_OPS.has(name) || name === "<drop>" || name === "<observe>" || name === "<print>") { if (effDepth >= 1) allowed.push(aid); }
-      else if (TOOL_NAMES.has(name)) { if (effDepth >= 1 && effCalls < MAX_CALLS) allowed.push(aid); }
-      else if (name === "<call>") { if (this._hasCallableDynamicTool(effDepth, effCalls)) allowed.push(aid); }
+      else if (name === "<call>") { if (this._hasCallableTool(effDepth, effCalls)) allowed.push(aid); }
       else if (name === "<if>") { if (effDepth >= 1 && this.frames.length < MAX_DEPTH) allowed.push(aid); }
       else if (name === "<else>") { if (this.frames.length && !this.frames[this.frames.length - 1].inElse) allowed.push(aid); }
       else if (name === "<end>") allowed.push(aid);
     }
     return allowed;
-  }
-
-  popObservations() {
-    const obs = this.observations;
-    this.observations = [];
-    this._obsKeep = [];
-    return obs;
   }
 
   popObservationsMeta() {

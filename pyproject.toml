@@ -5,11 +5,19 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "tinyserve"
 version = "0.4.0"
-description = "Smallest inference engine whose tokens are commands: action tokens are executed the moment they are generated"
+description = "A tiny LLM inference engine whose action tokens execute inline on a deterministic stack machine"
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
+keywords = ["llm", "inference", "wasm", "constrained-decoding", "tool-use", "pytorch"]
 dependencies = ["torch>=2.1"]
+
+[project.scripts]
+tinyserve = "tinyserve.cli:main"
+
+[project.urls]
+Homepage = "https://msanvido.github.io/tinyserve/"
+Repository = "https://github.com/msanvido/tinyserve"
 
 [tool.setuptools]
 packages = ["tinyserve"]

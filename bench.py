@@ -1,9 +1,9 @@
-"""Comprehensive benchmark for tiny-serve (v3).
+"""Comprehensive benchmark for tiny-serve (v4).
 
     python bench.py
 
 Evaluates:
-  1. In-distribution accuracy across all 8 task families (160 held-out instances, seed 777)
+  1. In-distribution accuracy across all 12 task families (240 held-out instances, seed 777)
      - greedy constrained, sample (temp 0.8) constrained, hot sample (temp 1.5) constrained vs unconstrained
   2. Compositional OOD generalization (60 unseen expressions from 3 held-out operator combos)
   3. Interactive binary search on all 16 held-out secrets (s % 4 == 1)
@@ -62,7 +62,7 @@ def bench_accuracy(eng, n_per_family: int = 20, seed: int = 777):
 
 
 def bench_ood(eng):
-    ood = make_ood_expr_tasks(eng.tok, n_per_pattern=20, seed=999)
+    ood = make_ood_expr_tasks(n_per_pattern=20, seed=999)
     per = {}
     tot_ok = 0
     for t in ood:

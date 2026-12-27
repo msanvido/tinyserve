@@ -117,7 +117,7 @@ for prose_prompt in ("the quick fox jumped over", "Once upon a time"):
 print("10. prose retention: free English stays in TEXT mode (0 spurious <exec>)  OK")
 
 # 11. Zero-shot verbal grounding (('twice', 'week') NEVER paired in training!), multi-exec, and i32 overflow
-r_v = eng.generate("Q: the quick fox jumped over twice per day, how many times did he jump in a week? A:", GreedyController())
+r_v = eng.generate("Q: the quick fox jumped over the fence twice per day, how many times did he jump in a week? A:", GreedyController())
 assert r_v.success and r_v.output == [14] and "14" in r_v.text, r_v
 
 r_m = eng.generate("Q: Maya buys 12 books at 15 each and 8 pens at 4 each. Total cost? A:", GreedyController())
@@ -148,7 +148,7 @@ def my_test_fn():
     return 10
 
 r_d1 = eng.generate(
-    "<call:test>this function is called when a test value is requested</call>ad 4 to the test value",
+    "<call:test>this function is called when a test value is requested</call> add 4 to the test value",
     GreedyController(),
     tools={"test": my_test_fn},
 )

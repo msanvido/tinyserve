@@ -1,6 +1,6 @@
-"""Compositional, interactive, verbal-grounding, imperative-math, and dynamic-tool dataset (v4).
+"""Compositional, interactive, verbal-grounding, imperative-math, and dynamic-tool dataset.
 
-12 focused task families covering the full 28-opcode ISA:
+12 focused task families covering the full 24-opcode ISA:
 
   1. expr        Recursive depth 1..3 infix-to-RPN expressions (+, -, *, /, %, ^, sqrt, abs,
                  unary -, tools). Holds out 3 patterns: mix(a)*b, sq(a-b), (a+b)*(c-d).
@@ -10,7 +10,7 @@
   4. clamp       Nested <if>/<else> + 3 locals -> clamps x into [lo, hi].
   5. iris        Classic Iris decision tree -> real 150-flower evaluation.
   6. adapt       Traceable tool execution via <dup> (lossless for negative & 6-digit overrides).
-  7. search      Causal multi-turn binary search ('search: 0..63 =>') via <call:probe> +
+  7. search      Causal multi-turn binary search ('search: 0..63 =>') via <call>probe +
                  <dup>/<drop>. 16 held-out secrets (s % 4 == 1).
   8. word        Q:/A: word problems with inline <exec>...<end> (arithmetic, comparisons, faults).
   9. verbal      Lexical numbers ('once', 'twice', 'dozen', ...) + everyday units ('week=7d',
@@ -30,25 +30,27 @@ from __future__ import annotations
 import math
 import random
 
-from .algos import ALGO_FAMILIES, make_algo_task, make_ood_algo_tasks
+from .algos import ALGO_FAMILIES, EOS_ID, _AlgoBuilder as _Builder, _digits, _push_const, make_algo_task
 from .isa import (
-    ACTION_ID, FN_TOKEN, Interpreter, _check_i32, _i32_pow, _i32_sqrt, _trunc_div, _trunc_rem,
+    ACTION_ID, Interpreter, _check_i32, _i32_pow, _i32_sqrt, _trunc_div, _trunc_rem,
     make_probe_oracle,
 )
 
 A = ACTION_ID
-EOS_ID = 1023
 FAMILIES = [
     "expr", "div_err", "sort2", "clamp", "iris", "adapt",
     "search", "word", "verbal", "chain_exec", "imperative", "dyn_tool",
 ]
 FAMILY_WEIGHTS = [0.16, 0.06, 0.05, 0.05, 0.05, 0.06, 0.11, 0.09, 0.09, 0.06, 0.09, 0.13]
 
-CALLS = {f: A[FN_TOKEN[f]] for f in ("double", "inc", "sq", "mix", "probe")}
 BIN_TOK = {
     "+": A["<i32.add>"], "-": A["<i32.sub>"], "*": A["<i32.mul>"],
     "/": A["<i32.div>"], "%": A["<i32.rem>"], "^": A["<i32.pow>"],
 }
+
+
+def _call_tool(tok, name: str) -> list[int]:
+    return [A["<call>"]] + tok.encode(name)
 TRAIN_SEARCH_SECRETS = [s for s in range(64) if s % 4 != 1]      # 48 train secrets
 OOD_SEARCH_SECRETS = [s for s in range(64) if s % 4 == 1]        # 16 held-out secrets
 
@@ -76,7 +78,7 @@ _DYN_FORBIDDEN = frozenset(DYN_TOOL_OOD_NAMES) | frozenset({"double", "inc", "sq
 
 
 def _sample_dyn_name(rng: random.Random, pool: list[str], split: str) -> str:
-    """Sample a dynamic tool name: 50% dictionary words + 50% random 3..6 letter identifiers
+    """Sample a dynamic tool name: 75% dictionary words + 25% random 3..6 letter identifiers
     during training so the 988K model learns general zero-shot <call> induction instead of
     memorizing a closed list (strictly excluding DYN_TOOL_OOD_NAMES and built-in tools)."""
     if split != "train" or rng.random() < 0.75:
@@ -126,16 +128,6 @@ UNIT_CONVERSIONS = [
 ]
 
 
-def _digits(x: int) -> list[int]:
-    return [ord(ch) for ch in str(int(x))]
-
-
-def _push_const(x: int) -> list[int]:
-    if x < 0:
-        return [A["<i32.const>"]] + _digits(-x) + [A["<i32.neg>"]]
-    return [A["<i32.const>"]] + _digits(x)
-
-
 def _rand_int_balanced(rng: random.Random, max_digits: int = 3) -> int:
     d = rng.randint(1, max_digits)
     lo = 0 if d == 1 else 10 ** (d - 1)
@@ -170,40 +162,8 @@ def _eval_bin(op: str, a: int, b: int) -> int:
     raise ValueError(op)
 
 
-class _Builder:
-    def __init__(self, tok):
-        self.tok = tok
-        self.ids: list[int] = []
-        self.mask: list[int] = []
-
-    def prompt(self, text: str):
-        tids = self.tok.encode(text)
-        self.ids.extend(tids)
-        self.mask.extend([0] * len(tids))
-        return self
-
-    def emit(self, tids: list[int]):
-        self.ids.extend(tids)
-        self.mask.extend([1] * len(tids))
-        return self
-
-    def emit_text(self, text: str):
-        return self.emit(self.tok.encode(text))
-
-    def obs(self, text: str):
-        tids = self.tok.encode(text)
-        self.ids.extend(tids)
-        self.mask.extend([0] * len(tids))
-        return self
-
-    def finish(self):
-        self.ids.append(EOS_ID)
-        self.mask.append(1)
-        return self.ids, self.mask
-
-
 # ------------------------------------------------------------------ expression compiler
-def _make_expr_node(rng: random.Random, kind: str, split: str):
+def _make_expr_node(tok, rng: random.Random, kind: str, split: str):
     if kind == "bin3":
         a, b = _rand_int_balanced(rng, 3), _rand_int_balanced(rng, 3)
         op = rng.choice(["+", "-", "*"])
@@ -240,14 +200,14 @@ def _make_expr_node(rng: random.Random, kind: str, split: str):
     if kind == "unary":
         fn = rng.choice(["double", "inc", "sq", "mix"])
         a = rng.randrange(0, 100 if fn != "sq" else 50)
-        return f"{fn}({a})", _push_const(a) + [CALLS[fn]], _eval_fn(fn, a)
+        return f"{fn}({a})", _push_const(a) + _call_tool(tok, fn), _eval_fn(fn, a)
 
     if kind == "chain":
         fn1 = rng.choice(["double", "inc", "sq", "mix"])
         fn2 = rng.choice(["double", "inc", "sq", "mix"])
         a = rng.randrange(0, 15 if ("sq" in (fn1, fn2)) else 60)
         val = _eval_fn(fn1, _eval_fn(fn2, a))
-        return f"{fn1}({fn2}({a}))", _push_const(a) + [CALLS[fn2], CALLS[fn1]], val
+        return f"{fn1}({fn2}({a}))", _push_const(a) + _call_tool(tok, fn2) + _call_tool(tok, fn1), val
 
     if kind == "fn_op":  # [HOLDOUT: mix(a) * b]
         while True:
@@ -259,7 +219,7 @@ def _make_expr_node(rng: random.Random, kind: str, split: str):
         a = rng.randrange(0, 40 if fn == "sq" else 100)
         b = rng.randrange(0, 50)
         v1 = _eval_fn(fn, a)
-        return f"{fn}({a}) {op} {b}", _push_const(a) + [CALLS[fn]] + _push_const(b) + [BIN_TOK[op]], _eval_bin(op, v1, b)
+        return f"{fn}({a}) {op} {b}", _push_const(a) + _call_tool(tok, fn) + _push_const(b) + [BIN_TOK[op]], _eval_bin(op, v1, b)
 
     if kind == "fn_of_bin":  # [HOLDOUT: sq(a - b)]
         while True:
@@ -273,7 +233,7 @@ def _make_expr_node(rng: random.Random, kind: str, split: str):
         if fn == "mix" and op == "-" and a < b:
             a, b = b, a
         v1 = _eval_bin(op, a, b)
-        return f"{fn}({a} {op} {b})", _push_const(a) + _push_const(b) + [BIN_TOK[op], CALLS[fn]], _eval_fn(fn, v1)
+        return f"{fn}({a} {op} {b})", _push_const(a) + _push_const(b) + [BIN_TOK[op]] + _call_tool(tok, fn), _eval_fn(fn, v1)
 
     if kind == "paren_left":
         op1 = rng.choice(["+", "-"])
@@ -332,7 +292,7 @@ def make_task(tok, rng: random.Random, fam: str | None = None, split: str = "tra
 
     if fam == "expr":
         kind = rng.choice(EXPR_KINDS)
-        txt, code, val = _make_expr_node(rng, kind, split)
+        txt, code, val = _make_expr_node(tok, rng, kind, split)
         prompt = f"expr: {txt} =>"
         b.prompt(prompt).emit([EX] + code + [PRINT]).obs(f"={val};").emit([END])
         target = [val]
@@ -357,12 +317,12 @@ def make_task(tok, rng: random.Random, fam: str | None = None, split: str = "tra
             a = rng.randrange(220, 999)
             if rng.random() < 0.5:
                 prompt = f"expr: sq(sq({a})) =>"
-                code = _push_const(a) + [CALLS["sq"], CALLS["sq"]]
+                code = _push_const(a) + _call_tool(tok, "sq") + _call_tool(tok, "sq")
                 b.prompt(prompt).emit([EX] + code).obs("=ERR:ovf;").emit([END])
                 target, faults = [], ["ovf"]
             else:
                 prompt = f"Q: What is sq(sq({a}))? A:"
-                code = _push_const(a) + [CALLS["sq"], CALLS["sq"]]
+                code = _push_const(a) + _call_tool(tok, "sq") + _call_tool(tok, "sq")
                 b.prompt(prompt).emit_text(" Compute ").emit([EX] + code).obs("=ERR:ovf;").emit([END]).emit_text(" Overflow error.")
                 target, faults, expect_text = [], ["ovf"], "Overflow error."
         elif mode == 3:
@@ -454,7 +414,7 @@ def make_task(tok, rng: random.Random, fam: str | None = None, split: str = "tra
         v2 = _eval_bin(op, v, c)
         prompt = f"adapt: {fn}({a}) {op} {c} =>"
         b.prompt(prompt).emit(
-            [EX] + _push_const(a) + [CALLS[fn], DUP, PRINT]
+            [EX] + _push_const(a) + _call_tool(tok, fn) + [DUP, PRINT]
         ).obs(f"={v};").emit(
             _push_const(c) + [BIN_TOK[op], PRINT]
         ).obs(f"={v2};").emit([END])
@@ -473,7 +433,7 @@ def make_task(tok, rng: random.Random, fam: str | None = None, split: str = "tra
             res = 0 if mid < secret else (1 if mid == secret else 2)
             prefix = [] if first else [A["<drop>"]]
             first = False
-            b.emit(prefix + _push_const(mid) + [DUP, CALLS["probe"], A["<observe>"]]).obs(f"={res};")
+            b.emit(prefix + _push_const(mid) + [DUP] + _call_tool(tok, "probe") + [A["<observe>"]]).obs(f"={res};")
             if res == 1:
                 break
             elif res == 0:
@@ -799,7 +759,7 @@ def make_task(tok, rng: random.Random, fam: str | None = None, split: str = "tra
     )
 
 
-def make_ood_expr_tasks(tok, n_per_pattern: int = 20, seed: int = 999) -> list[dict]:
+def make_ood_expr_tasks(n_per_pattern: int = 20, seed: int = 999) -> list[dict]:
     rng = random.Random(seed)
     tasks: list[dict] = []
     for _ in range(n_per_pattern):
@@ -819,7 +779,7 @@ def make_ood_expr_tasks(tok, n_per_pattern: int = 20, seed: int = 999) -> list[d
 
 def make_ood_verbal_tasks() -> list[dict]:
     return [
-        dict(fam="ood:twice+week", prompt="Q: the quick fox jumped over twice per day, how many times did he jump in a week? A:", target=[14], faults=[], expect_text="14"),
+        dict(fam="ood:twice+week", prompt="Q: the quick fox jumped over the fence twice per day, how many times did he jump in a week? A:", target=[14], faults=[], expect_text="14"),
         dict(fam="ood:twice+week", prompt="Q: Maya swam twice per day, how many times did she swim in a week? A:", target=[14], faults=[], expect_text="14"),
         dict(fam="ood:twice+week", prompt="Q: the dog barked twice a day, how many times in a week? A:", target=[14], faults=[], expect_text="14"),
         dict(fam="ood:twice+week", prompt="Q: Leo ran twice per day, how many times in 3 weeks? A:", target=[42], faults=[], expect_text="42"),
@@ -832,7 +792,7 @@ def make_ood_dyntool_tasks() -> list[dict]:
     return [
         dict(
             fam="ood:dyn_tool",
-            prompt="<call:test>this function is called when a test value is requested</call>ad 4 to the test value",
+            prompt="<call:test>this function is called when a test value is requested</call> add 4 to the test value",
             target=[14], faults=[], expect_text="14", tools={"test": lambda: 10},
         ),
         dict(

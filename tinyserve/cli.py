@@ -4,7 +4,7 @@
     python -m tinyserve.cli "expr: (12 + 34) * (20 - 8) =>" --stream --delay 25
     python -m tinyserve.cli "gcd: 89 55 =>" --inspect
     python -m tinyserve.cli "search: 0..63 =>" --secret 41
-    python -m tinyserve.cli "<call:test>this function is called when a test value is requested</call>ad 4 to the test value" --tool test=10
+    python -m tinyserve.cli "<call:test>this function is called when a test value is requested</call> add 4 to the test value" --tool test=10
     python -m tinyserve.cli "<call:gizmo>computes gizmo on x</call> compute gizmo of 10 plus 5" --tool "gizmo(x)=3*x+2"
 """
 from __future__ import annotations
@@ -157,7 +157,7 @@ def main():
     ap.add_argument("--step", action="store_true", help="pause after each token (Enter=step, c=continue, q=quit)")
     ap.add_argument("--delay", type=int, default=0, help="animation delay in ms per token (with --stream)")
     ap.add_argument("--no-color", action="store_true", help="disable ANSI colors in --stream mode")
-    ap.add_argument("--secret", type=int, default=None, help="override <call:probe> secret for search: 0..63 =>")
+    ap.add_argument("--secret", type=int, default=None, help="override <call>probe secret for search: 0..63 =>")
     ap.add_argument("--tool", action="append", default=[],
                     help="register external tool: name=INT, 'name(x)=expr', or 'name=x: expr' (repeatable)")
     a = ap.parse_args()

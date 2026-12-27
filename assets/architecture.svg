@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 886" width="1200" height="886" style="font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;background:#ffffff">
 <rect width="1200" height="886" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
-<defs><marker id="arr" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/></marker><marker id="arrAmber" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/></marker><marker id="arrTeal" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#0d9488"/></marker></defs>
+<defs><marker id="arr" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/></marker><marker id="arrAmber" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/></marker></defs>
 <text x="28" y="36" font-size="21" font-weight="700" fill="#0f172a" text-anchor="start">tiny-serve — an LLM that executes its own tokens</text>
-<text x="28" y="57" font-size="12" font-weight="400" fill="#475569" text-anchor="start">987,776-param Llama-style transformer · vocab 1052 = 1024 BPE + 28 action tokens · context 256 · PyTorch engine + in-browser JS engine (1.88 MB fp16)</text>
+<text x="28" y="57" font-size="12" font-weight="400" fill="#475569" text-anchor="start">987,264-param Llama-style transformer · vocab 1048 = 1024 BPE + 24 action tokens · context 256 · PyTorch engine + in-browser JS engine (1.88 MB fp16)</text>
 <rect x="916" y="16" width="256" height="26" rx="13" fill="#0f172a"/>
 <text x="1044" y="33" font-size="11.5" font-weight="650" fill="#ffffff" text-anchor="middle">▶ msanvido.github.io/tinyserve</text>
 <text x="30" y="92" font-size="13.5" font-weight="700" fill="#334155" text-anchor="start">①  THE ENGINE LOOP — one token at a time</text>
@@ -18,11 +18,11 @@
 <text x="44" y="267" font-size="11" font-weight="400" fill="#334155" text-anchor="start">|  rewound, only =v; kept</text>
 <rect x="258" y="102" width="232" height="196" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.6"/>
 <text x="272" y="126" font-size="12.5" font-weight="700" fill="#1d4ed8" text-anchor="start">TRANSFORMER</text>
-<text x="272" y="141" font-size="11.5" font-weight="650" fill="#1d4ed8" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, monospace">987,776 params</text>
+<text x="272" y="141" font-size="11.5" font-weight="650" fill="#1d4ed8" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, monospace">987,264 params</text>
 <text x="272" y="163" font-size="11" font-weight="400" fill="#1e293b" text-anchor="start">4 layers · d128 · 4 heads · RoPE</text>
 <text x="272" y="180" font-size="11" font-weight="400" fill="#1e293b" text-anchor="start">RMSNorm · SwiGLU · tied emb</text>
 <text x="272" y="197" font-size="11" font-weight="400" fill="#1e293b" text-anchor="start">ctx 256 · fp32 3.9 MB (1.88 fp16)</text>
-<text x="272" y="214" font-size="11" font-weight="400" fill="#1e293b" text-anchor="start">vocab = 1024 BPE + 28 action tokens</text>
+<text x="272" y="214" font-size="11" font-weight="400" fill="#1e293b" text-anchor="start">vocab = 1024 BPE + 24 action tokens</text>
 <text x="272" y="245" font-size="11.5" font-weight="700" fill="#1d4ed8" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, monospace">→ next-token logits</text>
 <text x="272" y="263" font-size="10.5" font-weight="400" fill="#475569" text-anchor="start">controller: greedy · sampling · guards</text>
 <text x="272" y="279" font-size="10.5" font-weight="400" fill="#475569" text-anchor="start">0 speculative tool calls</text>
@@ -42,9 +42,9 @@
 <text x="800" y="179" font-size="10.6" font-weight="400" fill="#065f46" text-anchor="start">signed i32 ALU  + − × ÷ rem sqrt pow abs neg</text>
 <text x="800" y="196" font-size="10.6" font-weight="400" fill="#065f46" text-anchor="start">stack  &lt;dup&gt; &lt;swap&gt; &lt;drop&gt; · 8 i32 locals</text>
 <text x="800" y="213" font-size="10.6" font-weight="400" fill="#065f46" text-anchor="start">&lt;if&gt; &lt;else&gt; &lt;end&gt; · &lt;i32.eqz&gt; &lt;i32.lt&gt;</text>
-<text x="800" y="230" font-size="10.6" font-weight="400" fill="#065f46" text-anchor="start">tools  &lt;call:double|inc|sq|mix|probe&gt;</text>
-<text x="800" y="247" font-size="10.6" font-weight="400" fill="#065f46" text-anchor="start">       + dynamic  &lt;call&gt; name  (prompt-declared)</text>
-<text x="800" y="264" font-size="10.6" font-weight="400" fill="#065f46" text-anchor="start">&lt;print&gt; → =v;    faults → =ERR:div0; =ERR:ovf; =ERR:neg;</text>
+<text x="800" y="230" font-size="10.6" font-weight="400" fill="#065f46" text-anchor="start">unified &lt;call&gt; name  (built-ins: double/inc/sq/mix/probe</text>
+<text x="800" y="247" font-size="10.6" font-weight="400" fill="#065f46" text-anchor="start">                      + prompt-declared external tools)</text>
+<text x="800" y="264" font-size="10.6" font-weight="400" fill="#065f46" text-anchor="start">&lt;print&gt;/&lt;observe&gt; → =v;   faults → =ERR:div0|ovf|neg;</text>
 <line x1="238" y1="200" x2="258" y2="200" stroke="#475569" stroke-width="2.2" marker-end="url(#arr)"/>
 <line x1="490" y1="200" x2="510" y2="200" stroke="#475569" stroke-width="2.2" marker-end="url(#arr)"/>
 <line x1="766" y1="200" x2="786" y2="200" stroke="#475569" stroke-width="2.2" marker-end="url(#arr)"/>
@@ -57,30 +57,27 @@
 <rect x="30" y="428" width="1140" height="200" rx="10" fill="#fbfcfe" stroke="#cbd5e1" stroke-width="1.3"/>
 <text x="46" y="452" font-size="11.5" font-weight="650" fill="#64748b" text-anchor="start">prompt:</text>
 <text x="98" y="452" font-size="12.5" font-weight="700" fill="#0f172a" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&quot;compute the root of 4&quot;</text>
-<rect x="46" y="466" width="71.2" height="26" rx="6" fill="#e2e8f0"/>
-<text x="81.6" y="483.2" font-size="11.5" font-weight="650" fill="#0f172a" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">Compute </text>
-<text x="81.6" y="510" font-size="9.6" font-weight="400" fill="#475569" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">TEXT</text>
-<rect x="123.2" y="466" width="57.400000000000006" height="26" rx="6" fill="#dbeafe"/>
-<text x="151.9" y="483.2" font-size="11.5" font-weight="650" fill="#1d4ed8" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;exec&gt;</text>
-<text x="156.75" y="510" font-size="9.6" font-weight="400" fill="#475569" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">EXEC · []</text>
-<rect x="196.3" y="466" width="98.80000000000001" height="26" rx="6" fill="#ede9fe"/>
-<text x="245.70000000000002" y="483.2" font-size="11.5" font-weight="650" fill="#5b21b6" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;i32.const&gt;4</text>
-<text x="245.70000000000002" y="510" font-size="9.6" font-weight="400" fill="#475569" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">stack [4]</text>
-<rect x="301.1" y="466" width="85.0" height="26" rx="6" fill="#ede9fe"/>
-<text x="343.6" y="483.2" font-size="11.5" font-weight="650" fill="#5b21b6" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;i32.sqrt&gt;</text>
-<text x="343.6" y="510" font-size="9.6" font-weight="400" fill="#475569" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">stack [2]</text>
-<rect x="392.1" y="466" width="64.30000000000001" height="26" rx="6" fill="#ede9fe"/>
-<text x="424.25" y="483.2" font-size="11.5" font-weight="650" fill="#5b21b6" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;print&gt;</text>
-<text x="440.40000000000003" y="510" font-size="9.6" font-weight="400" fill="#475569" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">[] · emits =2;</text>
-<rect x="494.70000000000005" y="466" width="36.7" height="26" rx="6" fill="#fef3c7"/>
-<text x="513.0500000000001" y="483.2" font-size="11.5" font-weight="650" fill="#92400e" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">=2;</text>
-<text x="537.1" y="510" font-size="9.6" font-weight="400" fill="#475569" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">injected obs</text>
-<rect x="585.5" y="466" width="50.5" height="26" rx="6" fill="#dbeafe"/>
-<text x="610.75" y="483.2" font-size="11.5" font-weight="650" fill="#1d4ed8" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;end&gt;</text>
-<text x="639.7" y="510" font-size="9.6" font-weight="400" fill="#475569" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">TEXT (compacted)</text>
-<rect x="699.9" y="466" width="126.4" height="26" rx="6" fill="#dcfce7"/>
-<text x="763.1" y="483.2" font-size="11.5" font-weight="650" fill="#166534" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">The answer is 2.</text>
-<text x="763.1" y="510" font-size="9.6" font-weight="400" fill="#475569" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">prose, reads =2;</text>
+<rect x="46" y="466" width="57.400000000000006" height="26" rx="6" fill="#dbeafe"/>
+<text x="74.7" y="483.2" font-size="11.5" font-weight="650" fill="#1d4ed8" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;exec&gt;</text>
+<text x="79.55" y="510" font-size="9.6" font-weight="400" fill="#475569" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">EXEC · []</text>
+<rect x="119.1" y="466" width="98.80000000000001" height="26" rx="6" fill="#ede9fe"/>
+<text x="168.5" y="483.2" font-size="11.5" font-weight="650" fill="#5b21b6" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;i32.const&gt;4</text>
+<text x="168.5" y="510" font-size="9.6" font-weight="400" fill="#475569" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">stack [4]</text>
+<rect x="223.9" y="466" width="85.0" height="26" rx="6" fill="#ede9fe"/>
+<text x="266.4" y="483.2" font-size="11.5" font-weight="650" fill="#5b21b6" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;i32.sqrt&gt;</text>
+<text x="266.4" y="510" font-size="9.6" font-weight="400" fill="#475569" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">stack [2]</text>
+<rect x="314.9" y="466" width="64.30000000000001" height="26" rx="6" fill="#ede9fe"/>
+<text x="347.04999999999995" y="483.2" font-size="11.5" font-weight="650" fill="#5b21b6" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;print&gt;</text>
+<text x="363.2" y="510" font-size="9.6" font-weight="400" fill="#475569" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">[] · emits =2;</text>
+<rect x="417.5" y="466" width="36.7" height="26" rx="6" fill="#fef3c7"/>
+<text x="435.85" y="483.2" font-size="11.5" font-weight="650" fill="#92400e" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">=2;</text>
+<text x="459.9" y="510" font-size="9.6" font-weight="400" fill="#475569" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">injected obs</text>
+<rect x="508.3" y="466" width="50.5" height="26" rx="6" fill="#dbeafe"/>
+<text x="533.55" y="483.2" font-size="11.5" font-weight="650" fill="#1d4ed8" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">&lt;end&gt;</text>
+<text x="562.5" y="510" font-size="9.6" font-weight="400" fill="#475569" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">TEXT (compacted)</text>
+<rect x="622.7" y="466" width="126.4" height="26" rx="6" fill="#dcfce7"/>
+<text x="685.9000000000001" y="483.2" font-size="11.5" font-weight="650" fill="#166534" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">The answer is 2.</text>
+<text x="685.9000000000001" y="510" font-size="9.6" font-weight="400" fill="#475569" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, monospace">prose, reads =2;</text>
 <text x="46" y="548" font-size="10.5" font-weight="650" fill="#64748b" text-anchor="start">stack →</text>
 <text x="46" y="566" font-size="10.8" font-weight="400" fill="#64748b" text-anchor="start">the interpreter owns the state (stack, 8 locals) and the observations</text>
 <text x="46" y="584" font-size="10.8" font-weight="400" fill="#64748b" text-anchor="start">the model only emits tokens; it never computes — it reads =2; and answers in prose</text>
@@ -115,14 +112,14 @@
 <text x="42" y="772" font-size="11.2" font-weight="700" fill="#1d4ed8" text-anchor="start">BASE → EXTEND VOCAB</text>
 <text x="42" y="789.0" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">TinyStories base: 984,192 params</text>
 <text x="42" y="802.5" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">vocab 1024 · val 1.448 (ppl 4.25)</text>
-<text x="42" y="816.0" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">copy rows, add 28 action rows (tied)</text>
-<text x="42" y="829.5" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">→ 987,776 params · vocab 1052</text>
+<text x="42" y="816.0" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">copy rows, add 24 action rows (tied)</text>
+<text x="42" y="829.5" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">→ 987,264 params · vocab 1048</text>
 <line x1="302" y1="797" x2="318" y2="797" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>
 <rect x="318" y="754" width="272" height="86" rx="9" fill="#eef2ff" stroke="#6366f1" stroke-width="1.4"/>
 <text x="330" y="772" font-size="11.2" font-weight="700" fill="#3730a3" text-anchor="start">SFT · loss-masked, example-aligned</text>
 <text x="330" y="789.0" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">12 core families + 4 stack algorithms</text>
 <text x="330" y="802.5" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">(gcd · quad · sort3 · collatz)</text>
-<text x="330" y="816.0" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">+ ~21% prose replay from base.pt</text>
+<text x="330" y="816.0" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">+ prose replay from base.pt</text>
 <text x="330" y="829.5" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">ignore_index=−100 on prompt + =obs;</text>
 <line x1="590" y1="797" x2="606" y2="797" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>
 <rect x="606" y="754" width="272" height="86" rx="9" fill="#fff1f2" stroke="#e11d48" stroke-width="1.4"/>
@@ -135,14 +132,14 @@
 <rect x="894" y="754" width="272" height="86" rx="9" fill="#ecfdf5" stroke="#10b981" stroke-width="1.4"/>
 <text x="906" y="772" font-size="11.2" font-weight="700" fill="#047857" text-anchor="start">DEPLOY</text>
 <text x="906" y="789.0" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">export_web.py → 1.88 MB fp16</text>
-<text x="906" y="802.5" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">→ JS engine in docs/ (15/15 parity)</text>
+<text x="906" y="802.5" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">→ JS engine in docs/ (22/22 parity)</text>
 <text x="906" y="816.0" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">→ GitHub Pages live demo</text>
 <text x="906" y="829.5" font-size="9.9" font-weight="400" fill="#1e293b" text-anchor="start">PyTorch: tinyserve/ (tests + CI)</text>
 <text x="30" y="866" font-size="10.5" font-weight="650" fill="#64748b" text-anchor="start">held-out:</text>
 <rect x="96" y="852" width="127.60000000000001" height="21" rx="10.5" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.1"/>
-<text x="159.8" y="866.5" font-size="10.2" font-weight="600" fill="#334155" text-anchor="middle">240/240 core tasks</text>
+<text x="159.8" y="866.5" font-size="10.2" font-weight="600" fill="#334155" text-anchor="middle">238/240 core tasks</text>
 <rect x="229.60000000000002" y="852" width="121.4" height="21" rx="10.5" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.1"/>
-<text x="290.3" y="866.5" font-size="10.2" font-weight="600" fill="#334155" text-anchor="middle">80/80 stack algos</text>
+<text x="290.3" y="866.5" font-size="10.2" font-weight="600" fill="#334155" text-anchor="middle">79/80 stack algos</text>
 <rect x="357.0" y="852" width="183.4" height="21" rx="10.5" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.1"/>
 <text x="448.7" y="866.5" font-size="10.2" font-weight="600" fill="#334155" text-anchor="middle">12/12 length generalization</text>
 <rect x="546.4" y="852" width="158.6" height="21" rx="10.5" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.1"/>
@@ -153,6 +150,6 @@
 <text x="896.0" y="866.5" font-size="10.2" font-weight="600" fill="#334155" text-anchor="middle">144/150 Iris</text>
 <rect x="947.1999999999999" y="852" width="146.20000000000002" height="21" rx="10.5" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.1"/>
 <text x="1020.3" y="866.5" font-size="10.2" font-weight="600" fill="#334155" text-anchor="middle">10/10 prose retention</text>
-<rect x="1099.3999999999999" y="852" width="96.60000000000001" height="21" rx="10.5" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.1"/>
-<text x="1147.6999999999998" y="866.5" font-size="10.2" font-weight="600" fill="#334155" text-anchor="middle">80/80 GRPO RL</text>
+<rect x="1099.3999999999999" y="852" width="127.60000000000001" height="21" rx="10.5" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.1"/>
+<text x="1163.1999999999998" y="866.5" font-size="10.2" font-weight="600" fill="#334155" text-anchor="middle">22/22 Py↔JS parity</text>
 </svg>

@@ -34,9 +34,9 @@ const model = new TinyModel(meta, bin);
 const eng = new TinyEngine(model, tok, { compactExec: Boolean(meta.compact_exec) });
 
 // 1. Model metadata & compaction enabled
-assert.equal(meta.config.vocab_size, 1053);
+assert.equal(meta.config.vocab_size, 1048);
 assert.equal(eng.compactExec, true);
-console.log("1. fp16 web model load & compactExec metadata (vocab 1053)  OK");
+console.log("1. fp16 web model load & compactExec metadata (vocab 1048)  OK");
 
 // 2. Compositional expressions: 3-digit mul, negative numbers, remainder, nested parens, OOD
 for (const [prompt, expected] of [
@@ -146,7 +146,7 @@ console.log("7. interactive binary search (held-out secrets 1, 17, 41, 61; clean
   const rDiv0 = eng.generate("Q: Share 24 apples among 0 friends. How many each? A:");
   assert.ok(rDiv0.success && rDiv0.faults[0] === "div0" && rDiv0.text.includes("Cannot divide by zero"));
 
-  const rFox = eng.generate("Q: the quick fox jumped over twice per day, how many times did he jump in a week? A:");
+  const rFox = eng.generate("Q: the quick fox jumped over the fence twice per day, how many times did he jump in a week? A:");
   assert.ok(rFox.success && rFox.output[0] === 14 && rFox.text.includes("14"));
 
   const r2b = eng.generate("Q: Maya buys 12 books at 15 each and 8 pens at 4 each. Total cost? A:");
@@ -171,7 +171,7 @@ console.log("8. prose + inline <exec>, verbal OOD, 2-block locals, imperative ma
 {
   let testCalls = 0;
   const r1 = eng.generate(
-    "<call:test>this function is called when a test value is requested</call>ad 4 to the test value",
+    "<call:test>this function is called when a test value is requested</call> add 4 to the test value",
     { tools: { test: () => { testCalls++; return 10; } } },
   );
   assert.ok(r1.success && r1.output[0] === 14 && testCalls === 1, `testCalls=${testCalls}`);
@@ -202,7 +202,7 @@ console.log("9. zero-shot dynamic <call> tools (test, magic, gizmo; 0 speculativ
   assert.ok(rGNoArrow.success);
   assert.deepEqual(rGNoArrow.output, [1]);
 
-  const rGNat = eng.generate("compute the greatest common denominator of 10 and 20");
+  const rGNat = eng.generate("compute the greatest common divisor of 10 and 20");
   assert.ok(rGNat.success && rGNat.text.includes("The gcd is 10."));
   assert.deepEqual(rGNat.output, [10]);
 
@@ -259,13 +259,14 @@ console.log("11. prose retention (0 spurious <exec>) & empty prompt guard  OK");
 }
 console.log("12. ephemeral <exec> compaction + stream top-5 / compact events  OK");
 
-// 13. Web demo HTML inline module syntax check (docs/index.html & docs/chat.html)
+// 13. Web demo ES-module syntax check (docs/shared.js, docs/index.html, docs/chat.html)
+execFileSync(process.execPath, ["--check", path.join(docsDir, "shared.js")], { stdio: ["ignore", "inherit", "inherit"] });
 for (const file of ["index.html", "chat.html"]) {
   const html = fs.readFileSync(path.join(docsDir, file), "utf8");
   const m = html.match(/<script type="module">([\s\S]*?)<\/script>/);
   assert.ok(m, `missing inline module script in docs/${file}`);
   execFileSync(process.execPath, ["--input-type=module", "--check"], { input: m[1], stdio: ["pipe", "inherit", "inherit"] });
 }
-console.log("13. web demo HTML inline ES-module syntax (docs/index.html, docs/chat.html)  OK");
+console.log("13. web demo ES-module syntax (docs/shared.js, docs/index.html, docs/chat.html)  OK");
 
 console.log("\nAll 13 JS checks passed!");

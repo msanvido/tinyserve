@@ -49,12 +49,12 @@ def main():
          title="3. Observable Runtime Fault (div-by-zero -> '=ERR:div0;')")
 
     # 4) Mode-switched natural language + inline <exec>...<end> + dynamic pluggable tools
-    live("<call:test>this function is called when a test value is requested</call>ad 4 to the test value", eng,
+    live("<call:test>this function is called when a test value is requested</call> add 4 to the test value", eng,
          tools={"test": lambda: 10},
          title="4. Zero-Shot Dynamic Pluggable Tool (<call>test -> test()=10, +4 = 14)")
     live("compute the root of 4", eng,
          title="5. Bare Imperative Math (no Q:/A: needed -> <i32.sqrt>)")
-    live("Q: the quick fox jumped over twice per day, how many times did he jump in a week? A:", eng,
+    live("Q: the quick fox jumped over the fence twice per day, how many times did he jump in a week? A:", eng,
          title="6. Zero-Shot Verbal Grounding (('twice', 'week') held out from training!)")
     live("Q: Maya buys 12 books at 15 each and 8 pens at 4 each. Total cost? A:", eng,
          title="7. Two <exec> Blocks Sharing Persistent Scratchpad (locals[0])")

@@ -1,672 +1,306 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>tiny-serve — In-Browser Neural Execution Engine</title>
+  <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark")document.querySelector('meta[name="color-scheme"]').content=s;}catch{}</script>
+  <title>tiny-serve — Token Inspector</title>
+  <link rel="stylesheet" href="./shared.css">
   <style>
-    :root {
-      color-scheme: light dark;
-      --bg: #f8fafc;
-      --surface: #ffffff;
-      --surface-2: #f1f5f9;
-      --border: #cbd5e1;
-      --border-soft: #e2e8f0;
-      --text: #0f172a;
-      --muted: #475569;
-      --accent: #2563eb;
-      --accent-soft: #dbeafe;
-      --accent-ink: #1e40af;
-      --exec-bg: #eef2ff;
-      --exec-border: #818cf8;
-      --exec-ink: #3730a3;
-      --op-bg: #e0f2fe;
-      --op-border: #7dd3fc;
-      --op-ink: #075985;
-      --call-bg: #f3e8ff;
-      --call-border: #c084fc;
-      --call-ink: #6b21a8;
-      --obs-bg: #fef3c7;
-      --obs-border: #f59e0b;
-      --obs-ink: #92400e;
-      --err-bg: #fee2e2;
-      --err-border: #f87171;
-      --err-ink: #991b1b;
-      --ok-bg: #dcfce7;
-      --ok-border: #4ade80;
-      --ok-ink: #166534;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
-      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    }
+    body { background: var(--bg-subtle); }
 
-    @media (prefers-color-scheme: dark) {
-      :root:not([data-theme="light"]) {
-        --bg: #0b1120;
-        --surface: #111827;
-        --surface-2: #1e293b;
-        --border: #334155;
-        --border-soft: #1f2937;
-        --text: #f1f5f9;
-        --muted: #94a3b8;
-        --accent: #60a5fa;
-        --accent-soft: #1e3a5f;
-        --accent-ink: #bfdbfe;
-        --exec-bg: #1e1b4b;
-        --exec-border: #6366f1;
-        --exec-ink: #c7d2fe;
-        --op-bg: #0c2d48;
-        --op-border: #38bdf8;
-        --op-ink: #bae6fd;
-        --call-bg: #2e1065;
-        --call-border: #a855f7;
-        --call-ink: #e9d5ff;
-        --obs-bg: #451a03;
-        --obs-border: #f59e0b;
-        --obs-ink: #fde68a;
-        --err-bg: #450a0a;
-        --err-border: #ef4444;
-        --err-ink: #fecaca;
-        --ok-bg: #052e16;
-        --ok-border: #22c55e;
-        --ok-ink: #bbf7d0;
-      }
-    }
-
-    :root[data-theme="dark"] {
-      color-scheme: dark;
-      --bg: #0b1120;
-      --surface: #111827;
-      --surface-2: #1e293b;
-      --border: #334155;
-      --border-soft: #1f2937;
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --accent: #60a5fa;
-      --accent-soft: #1e3a5f;
-      --accent-ink: #bfdbfe;
-      --exec-bg: #1e1b4b;
-      --exec-border: #6366f1;
-      --exec-ink: #c7d2fe;
-      --op-bg: #0c2d48;
-      --op-border: #38bdf8;
-      --op-ink: #bae6fd;
-      --call-bg: #2e1065;
-      --call-border: #a855f7;
-      --call-ink: #e9d5ff;
-      --obs-bg: #451a03;
-      --obs-border: #f59e0b;
-      --obs-ink: #fde68a;
-      --err-bg: #450a0a;
-      --err-border: #ef4444;
-      --err-ink: #fecaca;
-      --ok-bg: #052e16;
-      --ok-border: #22c55e;
-      --ok-ink: #bbf7d0;
-    }
-
-    :root[data-theme="light"] {
-      color-scheme: light;
-    }
-
-    @supports (color: light-dark(white, black)) {
-      :root {
-        --bg: light-dark(#f8fafc, #0b1120);
-        --surface: light-dark(#ffffff, #111827);
-        --surface-2: light-dark(#f1f5f9, #1e293b);
-        --border: light-dark(#cbd5e1, #334155);
-        --border-soft: light-dark(#e2e8f0, #1f2937);
-        --text: light-dark(#0f172a, #f1f5f9);
-        --muted: light-dark(#475569, #94a3b8);
-        --accent: light-dark(#2563eb, #60a5fa);
-        --accent-soft: light-dark(#dbeafe, #1e3a5f);
-        --accent-ink: light-dark(#1e40af, #bfdbfe);
-      }
-    }
-
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: var(--sans);
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
       background: var(--bg);
-      color: var(--text);
-      line-height: 1.5;
-      accent-color: var(--accent);
+      border-bottom: 1px solid var(--border-soft);
+      padding: 0 18px;
+      height: 52px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
     }
-
-    a { color: var(--accent); text-decoration: none; }
-    a:hover { text-decoration: underline; }
+    .topbar-left, .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .topbar-links {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .topbar-links a { color: var(--muted); }
+    .topbar-links a:hover { color: var(--text); }
 
     .wrap {
       max-width: 1180px;
       margin: 0 auto;
-      padding: 20px 18px 48px;
-    }
-
-    header {
+      padding: 16px 18px 36px;
       display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: flex-start;
+      flex-direction: column;
       gap: 14px;
-      margin-bottom: 18px;
-      padding-bottom: 16px;
-      border-bottom: 1px solid var(--border-soft);
-    }
-
-    .brand h1 {
-      margin: 0;
-      font-size: 1.6rem;
-      letter-spacing: -0.02em;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-
-    .brand p {
-      margin: 6px 0 0;
-      color: var(--muted);
-      font-size: 0.94rem;
-      max-width: 720px;
-    }
-
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 0.76rem;
-      font-weight: 600;
-      padding: 3px 9px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--surface-2);
-      color: var(--muted);
-      font-family: var(--mono);
-    }
-
-    .pill.ready { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-ink); }
-    .pill.loading { background: var(--obs-bg); border-color: var(--obs-border); color: var(--obs-ink); }
-    .pill.exec { background: var(--exec-bg); border-color: var(--exec-border); color: var(--exec-ink); }
-    .pill.err { background: var(--err-bg); border-color: var(--err-border); color: var(--err-ink); }
-
-    .header-right {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-      font-size: 0.86rem;
-    }
-
-    .theme-group {
-      display: inline-flex;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      overflow: hidden;
-      background: var(--surface);
-    }
-
-    .theme-group button {
-      border: 0;
-      background: transparent;
-      color: var(--muted);
-      padding: 5px 9px;
-      font-size: 0.78rem;
-      cursor: pointer;
-    }
-
-    .theme-group button[aria-pressed="true"] {
-      background: var(--accent-soft);
-      color: var(--accent-ink);
-      font-weight: 600;
     }
 
     .card {
       background: var(--surface);
-      border: 1px solid var(--border-soft);
-      border-radius: 12px;
-      padding: 15px 16px;
-      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 14px 16px;
+      box-shadow: var(--shadow);
     }
-
     .card-head {
       display: flex;
-      justify-content: space-between;
       align-items: center;
+      justify-content: space-between;
       gap: 10px;
       flex-wrap: wrap;
       margin-bottom: 10px;
     }
-
     .card-title {
       margin: 0;
-      font-size: 0.85rem;
+      font-size: 0.78rem;
+      font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.05em;
       color: var(--muted);
-      font-weight: 700;
     }
 
-    /* Presets */
+    /* Preset strip */
     .presets {
       display: flex;
       flex-wrap: wrap;
-      gap: 7px;
-      margin-bottom: 12px;
+      gap: 6px;
+      margin-bottom: 10px;
     }
-
     .chip {
-      border: 1px solid var(--border);
-      background: var(--surface-2);
-      color: var(--text);
+      padding: 4px 10px;
       border-radius: 999px;
-      padding: 5px 11px;
-      font-size: 0.8rem;
+      border: 1px solid var(--border);
+      background: var(--bg-subtle);
+      color: var(--text);
+      font-size: 0.78rem;
+      font-weight: 500;
       cursor: pointer;
-      transition: border-color 0.12s ease, background 0.12s ease;
     }
+    .chip:hover { border-color: var(--accent); color: var(--accent); }
+    .chip.active { background: var(--accent); border-color: var(--accent); color: #ffffff; }
 
-    .chip:hover {
-      border-color: var(--accent);
-      background: var(--accent-soft);
-      color: var(--accent-ink);
-    }
-
-    .chip.active {
-      border-color: var(--accent);
-      background: var(--accent);
-      color: #ffffff;
-      font-weight: 600;
-    }
-
-    /* Prompt & Controls */
+    /* Prompt + primary action buttons */
     .prompt-row {
-      display: grid;
-      grid-template-columns: 1fr auto;
+      display: flex;
       gap: 10px;
       align-items: stretch;
     }
-
-    @media (max-width: 720px) {
-      .prompt-row { grid-template-columns: 1fr; }
-    }
-
-    textarea#prompt {
+    .prompt-row textarea {
+      flex: 1;
       width: 100%;
-      min-height: 62px;
-      resize: vertical;
-      font-family: var(--mono);
-      font-size: 0.92rem;
-      padding: 10px 12px;
-      border-radius: 9px;
+      min-height: 54px;
+      max-height: 140px;
+      padding: 9px 12px;
+      border-radius: 10px;
       border: 1px solid var(--border);
-      background: var(--bg);
-      color: var(--text);
+      background: var(--bg-subtle);
+      font-family: var(--font-mono);
+      font-size: 0.87rem;
       line-height: 1.45;
+      resize: vertical;
     }
+    .prompt-row textarea:focus { border-color: var(--accent); background: var(--surface); outline: none; }
 
-    textarea#prompt:focus,
-    textarea#tools-input:focus {
-      outline: 2px solid var(--accent);
-      outline-offset: 1px;
-    }
-
-    .btn-col {
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
+    .btn-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
       min-width: 196px;
     }
 
-    .btn-row {
-      display: flex;
-      gap: 7px;
-    }
-
-    .btn {
-      border: 1px solid var(--border);
-      background: var(--surface-2);
-      color: var(--text);
-      padding: 8px 13px;
-      border-radius: 8px;
-      font-size: 0.86rem;
-      font-weight: 600;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-
-    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-    .btn.primary { background: var(--accent); border-color: var(--accent); color: #ffffff; }
-    .btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
-    .btn.danger { background: var(--err-bg); border-color: var(--err-border); color: var(--err-ink); }
-    .btn.sm { padding: 4px 9px; font-size: 0.78rem; }
-
-    .controls {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 16px;
-      align-items: center;
-      margin-top: 12px;
-      padding-top: 12px;
+    /* Compact collapsible Options & Tools */
+    details.options-panel {
+      margin-top: 10px;
       border-top: 1px solid var(--border-soft);
-      font-size: 0.84rem;
-      color: var(--muted);
+      padding-top: 9px;
     }
-
-    .ctrl {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-    }
-
-    .ctrl output {
-      font-family: var(--mono);
-      color: var(--text);
-      font-weight: 600;
-      min-width: 3.1em;
-      text-align: right;
-    }
-
-    .ctrl input[type="range"] { width: 96px; cursor: pointer; }
-    .ctrl input[type="checkbox"] { width: 16px; height: 16px; cursor: pointer; }
-
-    details.tools-panel {
-      margin-top: 12px;
-      border: 1px solid var(--border-soft);
-      border-radius: 9px;
-      background: var(--bg);
-      padding: 8px 12px;
-    }
-
-    details.tools-panel summary {
+    details.options-panel summary {
       cursor: pointer;
-      font-size: 0.84rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 0.8rem;
       font-weight: 600;
-      color: var(--text);
+      color: var(--muted);
       user-select: none;
     }
+    details.options-panel summary:hover { color: var(--text); }
+    .opt-summary-pills {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      color: var(--muted);
+      font-weight: 500;
+    }
+
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+      margin-top: 10px;
+      font-size: 0.8rem;
+    }
+    .ctrl { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+    .ctrl output { font-family: var(--font-mono); font-weight: 600; color: var(--text); min-width: 34px; }
 
     .tools-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 14px;
-      margin-top: 10px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px dashed var(--border-soft);
     }
-
-    @media (max-width: 760px) {
-      .tools-grid { grid-template-columns: 1fr; }
-    }
-
-    textarea#tools-input {
+    .tools-grid textarea {
       width: 100%;
-      min-height: 86px;
-      font-family: var(--mono);
-      font-size: 0.82rem;
-      padding: 8px 10px;
+      min-height: 76px;
+      padding: 7px 9px;
       border-radius: 8px;
       border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--text);
+      background: var(--bg-subtle);
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      resize: vertical;
     }
+    .tool-badges { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
 
-    .tool-badges {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-top: 6px;
-    }
-
-    /* Main Stage */
+    /* Two-column stage */
     .stage {
       display: grid;
-      grid-template-columns: 1.55fr 1fr;
+      grid-template-columns: 1.45fr 1fr;
       gap: 14px;
-      margin-top: 14px;
       align-items: start;
     }
-
-    @media (max-width: 900px) {
-      .stage { grid-template-columns: 1fr; }
-    }
-
-    .col { display: flex; flex-direction: column; gap: 14px; }
+    .col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 
     /* Token stream */
     .stream-box {
-      min-height: 146px;
-      padding: 12px;
-      border-radius: 9px;
+      min-height: 112px;
+      padding: 12px 14px;
+      border-radius: 10px;
       border: 1px solid var(--border-soft);
-      background: var(--bg);
-      font-family: var(--mono);
-      font-size: 0.88rem;
+      background: var(--bg-subtle);
+      font-family: var(--font-mono);
+      font-size: 0.89rem;
       line-height: 1.9;
       word-break: break-word;
-    }
-
-    .tok-prompt {
-      color: var(--muted);
       white-space: pre-wrap;
     }
-
-    .tok {
-      display: inline;
-      padding: 1px 2px;
-      border-radius: 4px;
-      cursor: pointer;
-      white-space: pre-wrap;
-    }
-
-    .tok:hover, .tok.selected {
-      outline: 2px solid var(--accent);
-      outline-offset: 1px;
-    }
-
-    .tok.exec-bound {
-      display: inline-block;
-      margin: 1px 2px;
-      padding: 0 6px;
-      border-radius: 5px;
-      background: var(--exec-bg);
-      border: 1px solid var(--exec-border);
-      color: var(--exec-ink);
-      font-weight: 700;
-      font-size: 0.81rem;
-    }
-
-    .tok.op {
-      display: inline-block;
-      margin: 1px 2px;
-      padding: 0 5px;
-      border-radius: 5px;
-      background: var(--op-bg);
-      border: 1px solid var(--op-border);
-      color: var(--op-ink);
-      font-size: 0.81rem;
-    }
-
-    .tok.call {
-      display: inline-block;
-      margin: 1px 2px;
-      padding: 0 5px;
-      border-radius: 5px;
-      background: var(--call-bg);
-      border: 1px solid var(--call-border);
-      color: var(--call-ink);
-      font-weight: 600;
-      font-size: 0.81rem;
-    }
-
-    .tok.imm {
-      font-weight: 700;
-      color: var(--accent-ink);
-      background: var(--accent-soft);
-      padding: 0 3px;
-      margin: 0 1px;
-      border-radius: 4px;
-    }
-
-    .tok.obs {
-      display: inline-block;
-      margin: 1px 3px;
-      padding: 0 6px;
-      border-radius: 5px;
-      background: var(--obs-bg);
-      border: 1px solid var(--obs-border);
-      color: var(--obs-ink);
-      font-weight: 700;
-      font-size: 0.82rem;
-    }
-
-    .tok.err {
-      display: inline-block;
-      margin: 1px 3px;
-      padding: 0 6px;
-      border-radius: 5px;
-      background: var(--err-bg);
-      border: 1px solid var(--err-border);
-      color: var(--err-ink);
-      font-weight: 700;
-      font-size: 0.82rem;
-    }
-
-    .tok.evicted {
-      opacity: 0.42;
-      text-decoration: line-through;
-      filter: saturate(0.45);
-    }
+    .tok-prompt { color: var(--muted); }
+    .stream-box .tok { cursor: pointer; }
+    .stream-box .tok:hover { outline: 1px solid var(--accent); }
+    .stream-box .tok.selected { outline: 2px solid var(--accent); outline-offset: 1px; }
 
     .legend {
       display: flex;
       flex-wrap: wrap;
       gap: 10px;
-      margin-top: 9px;
-      font-size: 0.76rem;
+      margin-top: 10px;
+      font-size: 0.74rem;
       color: var(--muted);
     }
 
     .summary-strip {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
       gap: 8px;
       margin-top: 10px;
       padding-top: 10px;
       border-top: 1px solid var(--border-soft);
-      font-family: var(--mono);
-      font-size: 0.8rem;
     }
+    .stat { display: flex; flex-direction: column; gap: 2px; }
+    .stat .k { font-size: 0.69rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 700; }
+    .stat .v { font-family: var(--font-mono); font-size: 0.84rem; font-weight: 650; }
 
-    .stat {
-      background: var(--surface-2);
-      border-radius: 7px;
-      padding: 6px 9px;
-    }
-
-    .stat .k { display: block; font-size: 0.7rem; color: var(--muted); text-transform: uppercase; }
-    .stat .v { font-weight: 700; color: var(--text); word-break: break-word; }
-
-    /* Top-5 probabilities */
-    .prob-list {
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-      font-family: var(--mono);
-      font-size: 0.82rem;
-    }
-
+    /* Top-5 probs */
+    .prob-list { display: flex; flex-direction: column; gap: 7px; }
     .prob-row {
       display: grid;
-      grid-template-columns: 118px 1fr 56px;
-      gap: 8px;
+      grid-template-columns: 104px 1fr 48px;
       align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
     }
-
     .prob-tok {
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-soft);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      padding: 2px 6px;
-      border-radius: 5px;
-      background: var(--surface-2);
     }
-
     .prob-row.chosen .prob-tok {
       background: var(--accent-soft);
-      color: var(--accent-ink);
+      border-color: var(--accent);
+      color: var(--accent);
       font-weight: 700;
     }
-
-    .prob-bar-wrap {
-      height: 12px;
-      border-radius: 999px;
-      background: var(--surface-2);
-      overflow: hidden;
-    }
-
-    .prob-bar {
-      height: 100%;
-      border-radius: 999px;
-      background: var(--accent);
-      transition: width 0.08s linear;
-    }
-
+    .prob-bar-wrap { height: 9px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
+    .prob-bar { height: 100%; background: var(--accent); border-radius: 999px; }
     .prob-pct { text-align: right; color: var(--muted); }
 
-    /* Stack & Locals */
+    /* Stack, locals, trace */
     .stack-list {
+      min-height: 76px;
+      padding: 9px;
+      border-radius: 9px;
+      border: 1px solid var(--border-soft);
+      background: var(--bg-subtle);
       display: flex;
       flex-direction: column-reverse;
       gap: 5px;
-      min-height: 78px;
-      padding: 10px;
-      border-radius: 9px;
-      border: 1px solid var(--border-soft);
-      background: var(--bg);
-      font-family: var(--mono);
-      font-size: 0.88rem;
+      font-family: var(--font-mono);
+      font-size: 0.84rem;
     }
-
     .stack-item {
       display: flex;
       justify-content: space-between;
-      align-items: center;
-      padding: 5px 10px;
-      border-radius: 6px;
-      background: var(--surface);
-      border: 1px solid var(--border);
+      padding: 4px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--op-border);
+      background: var(--op-bg);
+      color: var(--op-ink);
+      font-weight: 650;
     }
-
     .stack-item.top {
-      background: var(--accent-soft);
       border-color: var(--accent);
-      color: var(--accent-ink);
-      font-weight: 700;
+      background: var(--accent);
+      color: #ffffff;
     }
-
-    .stack-empty {
-      color: var(--muted);
-      font-size: 0.82rem;
-      text-align: center;
-      margin: auto 0;
-    }
+    .stack-empty { color: var(--muted); font-size: 0.8rem; text-align: center; margin: auto 0; }
 
     .locals-grid {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
       gap: 6px;
-      font-family: var(--mono);
-      font-size: 0.82rem;
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
     }
-
     .local-cell {
-      padding: 6px 8px;
+      padding: 5px 8px;
       border-radius: 7px;
       border: 1px solid var(--border-soft);
-      background: var(--bg);
+      background: var(--bg-subtle);
       display: flex;
       justify-content: space-between;
     }
-
     .local-cell.nonzero {
       border-color: var(--exec-border);
       background: var(--exec-bg);
@@ -675,108 +309,107 @@
     }
 
     .trace-box {
-      min-height: 72px;
-      max-height: 190px;
+      min-height: 68px;
+      max-height: 175px;
       overflow-y: auto;
-      padding: 9px 11px;
+      padding: 8px 11px;
       border-radius: 9px;
       border: 1px solid var(--border-soft);
-      background: var(--bg);
-      font-family: var(--mono);
-      font-size: 0.8rem;
-      color: var(--text);
+      background: var(--bg-subtle);
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
     }
-
     .trace-line { padding: 2px 0; border-bottom: 1px dashed var(--border-soft); }
     .trace-line:last-child { border-bottom: 0; }
-    .trace-line.err { color: var(--err-ink); font-weight: 600; }
+    .trace-line.err { color: var(--err-ink); font-weight: 650; }
 
     footer {
-      margin-top: 26px;
-      padding-top: 14px;
-      border-top: 1px solid var(--border-soft);
-      font-size: 0.83rem;
+      font-size: 0.78rem;
       color: var(--muted);
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
-      gap: 10px;
+      gap: 8px;
+      padding-top: 6px;
+    }
+
+    @media (max-width: 900px) {
+      .stage, .tools-grid { grid-template-columns: 1fr; }
+      .prompt-row { flex-direction: column; }
+      .hide-sm { display: none; }
     }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <header>
-      <div class="brand">
-        <h1>
-          <a href="./chat.html" class="btn sm" style="text-decoration:none;">← Chat</a>
-          tiny-serve Inspector
-          <span id="status-pill" class="pill loading" role="status" aria-live="polite">Loading 1.88 MB fp16 weights…</span>
-        </h1>
-        <p>
-          Step token-by-token through the 987K-parameter transformer and watch its 28-opcode Logic Head mutate the stack, locals, and active context live in your browser.
-        </p>
-      </div>
-      <div class="header-right">
+  <header class="topbar">
+    <div class="topbar-left">
+      <a href="./chat.html" class="brand-mark"><span class="spark" aria-hidden="true">ts</span><span>tiny-serve</span></a>
+      <nav class="view-tabs" aria-label="Views">
+        <a href="./chat.html">Chat</a>
+        <a href="./index.html" aria-current="page">Inspector</a>
+      </nav>
+      <span id="status-pill" class="pill loading hide-sm" role="status" aria-live="polite">Loading 1.88 MB fp16…</span>
+    </div>
+    <div class="topbar-right">
+      <div class="topbar-links hide-sm">
         <a href="https://github.com/msanvido/tinyserve" target="_blank" rel="noopener">GitHub</a>
         <span>·</span>
         <a href="https://github.com/msanvido/tinyserve/blob/main/REPORT.md" target="_blank" rel="noopener">Report</a>
         <span>·</span>
-        <a href="https://github.com/msanvido/tinyserve/blob/main/RELATED.md" target="_blank" rel="noopener">Literature</a>
-        <div class="theme-group" role="group" aria-label="Color theme">
-          <button type="button" data-theme-btn="auto" aria-pressed="true">Auto</button>
-          <button type="button" data-theme-btn="light" aria-pressed="false">Light</button>
-          <button type="button" data-theme-btn="dark" aria-pressed="false">Dark</button>
+        <a href="https://github.com/msanvido/tinyserve/blob/main/RELATED.md" target="_blank" rel="noopener">Papers</a>
+      </div>
+      <button id="btn-theme" type="button" class="icon-btn theme-toggle" title="Toggle light/dark theme" aria-label="Toggle light or dark theme">
+        <span class="icon-sun" aria-hidden="true">☀</span>
+        <span class="icon-moon" aria-hidden="true">☾</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="card" aria-label="Prompt and controls">
+      <div class="card-head">
+        <h1 class="card-title">Token-by-Token Inspector (987,264 params · 24 opcodes · local JS)</h1>
+        <span id="preset-hint" style="font-size:0.79rem;color:var(--muted);">Pick a preset or type any prompt, then Stream or Step (shortcut: N · ←/→ inspect · Esc stop).</span>
+      </div>
+
+      <div id="presets" class="presets" role="group" aria-label="Example prompts"></div>
+
+      <div class="prompt-row">
+        <label for="prompt" class="sr-only">Prompt</label>
+        <textarea id="prompt" spellcheck="false">Q: Maya buys 12 and 34 apples at 5 each. Total cost? A:</textarea>
+        <div class="btn-grid">
+          <button id="btn-stream" type="button" class="btn primary" disabled>▶ Stream</button>
+          <button id="btn-step" type="button" class="btn" disabled title="Advance one step (shortcut: N)">⏭ Step</button>
+          <button id="btn-instant" type="button" class="btn" disabled>⚡ Instant</button>
+          <button id="btn-stop" type="button" class="btn danger" disabled title="Reset stream">↺ Reset</button>
         </div>
       </div>
-    </header>
 
-    <main>
-      <section class="card" aria-label="Prompt and execution controls">
-        <div class="card-head">
-          <h2 class="card-title">Try a Preset or Type Any Prompt</h2>
-          <span id="preset-hint" style="font-size:0.8rem;color:var(--muted);">Click any generated token below to inspect its stack &amp; top-5 probabilities.</span>
-        </div>
+      <details class="options-panel">
+        <summary>
+          <span>Options, Binary Search Secret &amp; External <code>&lt;call&gt;</code> Tools</span>
+          <span id="opt-summary" class="opt-summary-pills">mask: on · compact: on · temp: 0.00 · secret: 41</span>
+        </summary>
 
-        <div id="presets" class="presets" role="list"></div>
-
-        <div class="prompt-row">
-          <textarea id="prompt" aria-label="Prompt input" spellcheck="false">Q: Maya buys 12 and 34 apples at 5 each. Total cost? A:</textarea>
-          <div class="btn-col">
-            <div class="btn-row">
-              <button id="btn-stream" type="button" class="btn primary" disabled style="flex:1;">▶ Stream</button>
-              <button id="btn-step" type="button" class="btn" disabled title="Advance one token/observation (shortcut: N)">⏭ Step</button>
-            </div>
-            <div class="btn-row">
-              <button id="btn-instant" type="button" class="btn" disabled style="flex:1;">⚡ Instant</button>
-              <button id="btn-stop" type="button" class="btn danger" disabled title="Stop and reset to start">↺ Reset</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="controls">
-          <label class="ctrl" title="Static ISA grammar mask enforces stack arity, immediate syntax, and branch depth without speculative tool calls">
+        <div class="controls-row">
+          <label class="ctrl" title="Static ISA grammar mask enforces valid stack ops without speculative tool calls">
             <input id="chk-constrained" type="checkbox" checked>
             <span>Static ISA mask</span>
           </label>
-
-          <label class="ctrl" title="On top-level <end>, evict transient ISA tokens from context and keep only injected =v; / =ERR:...; observations">
+          <label class="ctrl" title="Evict transient ISA opcodes on top-level <end>, keeping only =v; observations">
             <input id="chk-compact" type="checkbox" checked>
             <span>Compact &lt;exec&gt;</span>
           </label>
-
           <label class="ctrl">
             <span>Temp</span>
             <input id="rng-temp" type="range" min="0" max="1.5" step="0.05" value="0">
             <output id="out-temp" for="rng-temp">0.00</output>
           </label>
-
           <label class="ctrl">
             <span>Delay</span>
-            <input id="rng-delay" type="range" min="0" max="160" step="5" value="35">
-            <output id="out-delay" for="rng-delay">35ms</output>
+            <input id="rng-delay" type="range" min="0" max="160" step="5" value="30">
+            <output id="out-delay" for="rng-delay">30ms</output>
           </label>
-
           <label class="ctrl">
             <span>Max tokens</span>
             <input id="rng-max" type="range" min="24" max="220" step="4" value="200">
@@ -784,305 +417,125 @@
           </label>
         </div>
 
-        <details class="tools-panel">
-          <summary>External Tools (<code>&lt;call&gt;</code>) &amp; Binary Search Oracle (<code>probe</code>)</summary>
-          <div class="tools-grid">
-            <div>
-              <label for="rng-secret" style="display:block;font-size:0.82rem;font-weight:600;margin-bottom:6px;">
-                Binary search secret (<code>search: 0..63 =&gt;</code>):
-                <strong id="out-secret" style="font-family:var(--mono);">41</strong>
-                <span id="secret-badge" class="pill" style="margin-left:6px;">held-out OOD (s % 4 == 1)</span>
-              </label>
-              <input id="rng-secret" type="range" min="0" max="63" step="1" value="41" style="width:100%;">
-              <p style="margin:6px 0 0;font-size:0.78rem;color:var(--muted);">
-                During training, secrets with <code>s % 4 == 1</code> never returned <code>=1;</code>. The model solves them via live observation feedback (<code>=0;</code> low, <code>=1;</code> hit, <code>=2;</code> high).
-              </p>
-            </div>
-            <div>
-              <label for="tools-input" style="display:block;font-size:0.82rem;font-weight:600;margin-bottom:6px;">
-                Pluggable dynamic tools (one per line: <code>name = 10</code> or <code>name(x) = 3*x + 2</code>):
-              </label>
-              <textarea id="tools-input" spellcheck="false">test = 10
-magic = 23
-gizmo(x) = 3 * x + 2
-zork(x) = x * x - 1</textarea>
-              <div id="tool-badges" class="tool-badges"></div>
+        <div class="tools-grid">
+          <div>
+            <label for="rng-secret" style="display:block;font-size:0.8rem;font-weight:600;margin-bottom:5px;">
+              Binary search secret (<code>search: 0..63 =&gt;</code>):
+              <strong id="out-secret" style="font-family:var(--font-mono);">41</strong>
+              <span id="secret-badge" class="pill exec" style="margin-left:5px;">held-out OOD</span>
+            </label>
+            <input id="rng-secret" type="range" min="0" max="63" step="1" value="41" style="width:100%;">
+            <p style="margin:5px 0 0;font-size:0.76rem;color:var(--muted);">
+              Secrets with <code>s % 4 == 1</code> were held out from training; solved causally via <code>=0;</code> / <code>=1;</code> / <code>=2;</code> probe feedback.
+            </p>
+          </div>
+          <div>
+            <label for="tools-input" style="display:block;font-size:0.8rem;font-weight:600;margin-bottom:5px;">
+              Dynamic <code>&lt;call&gt;</code> tools (<code>name = 10</code> or <code>name(x) = 3*x + 2</code>):
+            </label>
+            <textarea id="tools-input" spellcheck="false"></textarea>
+            <div id="tool-badges" class="tool-badges"></div>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <div class="stage">
+      <div class="col">
+        <section class="card" aria-label="Live token stream">
+          <div class="card-head">
+            <h2 class="card-title">Live Token Stream &amp; Observations</h2>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span id="mode-pill" class="pill">IDLE</span>
+              <button id="btn-copy" type="button" class="btn sm">Copy</button>
             </div>
           </div>
-        </details>
-      </section>
 
-      <div class="stage">
-        <div class="col">
-          <section class="card" aria-label="Live token stream">
-            <div class="card-head">
-              <h2 class="card-title">Live Token Stream &amp; Inline Observations</h2>
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <span id="mode-pill" class="pill">IDLE</span>
-                <button id="btn-copy" type="button" class="btn sm">Copy</button>
-              </div>
-            </div>
+          <div id="stream-box" class="stream-box">
+            <span class="tok-prompt">Loading model weights…</span>
+          </div>
 
-            <div id="stream-box" class="stream-box" aria-live="polite">
-              <span class="tok-prompt">Waiting for model weights…</span>
-            </div>
+          <div class="legend">
+            <span><span class="tok exec-bound">&lt;exec&gt;</span> mode</span>
+            <span><span class="tok op">&lt;op&gt;</span> stack op</span>
+            <span><span class="tok call">&lt;call&gt;</span> tool</span>
+            <span><span class="tok obs">=230;</span> print</span>
+            <span><span class="tok obs ephemeral">=0;</span> observe</span>
+            <span><span class="tok err">=ERR;</span> fault</span>
+            <span><span class="tok op evicted">&lt;op&gt;</span> evicted</span>
+          </div>
 
-            <div class="legend">
-              <span><span class="tok exec-bound">&lt;exec&gt;</span> mode switch</span>
-              <span><span class="tok op">&lt;i32.add&gt;</span> stack op</span>
-              <span><span class="tok call">&lt;call&gt;</span> external tool</span>
-              <span><span class="tok obs">=230;</span> kept observation</span>
-              <span><span class="tok err">=ERR:div0;</span> runtime fault</span>
-              <span><span class="tok op evicted">&lt;op&gt;</span> evicted from context</span>
-            </div>
+          <div class="summary-strip">
+            <div class="stat"><span class="k">Output</span><span id="st-out" class="v">—</span></div>
+            <div class="stat"><span class="k">Faults</span><span id="st-faults" class="v">none</span></div>
+            <div class="stat"><span class="k">Context</span><span id="st-ctx" class="v">—</span></div>
+            <div class="stat"><span class="k">Status</span><span id="st-status" class="v">idle</span></div>
+            <div class="stat"><span class="k">Speed</span><span id="st-speed" class="v">—</span></div>
+          </div>
+        </section>
 
-            <div class="summary-strip">
-              <div class="stat"><span class="k">Output</span><span id="st-out" class="v">—</span></div>
-              <div class="stat"><span class="k">Faults</span><span id="st-faults" class="v">none</span></div>
-              <div class="stat"><span class="k">Context</span><span id="st-ctx" class="v">—</span></div>
-              <div class="stat"><span class="k">Status</span><span id="st-status" class="v">idle</span></div>
-              <div class="stat"><span class="k">Speed</span><span id="st-speed" class="v">—</span></div>
-            </div>
-          </section>
-
-          <section class="card" aria-label="Next-token probabilities">
-            <div class="card-head">
-              <h2 class="card-title">Neural Network Top-5 Next-Token Probabilities</h2>
-              <span id="prob-step" style="font-size:0.78rem;font-family:var(--mono);color:var(--muted);">step —</span>
-            </div>
-            <div id="prob-list" class="prob-list">
-              <div style="color:var(--muted);font-size:0.82rem;">Run a prompt to inspect the live softmax distribution at each step.</div>
-            </div>
-          </section>
-        </div>
-
-        <div class="col">
-          <section class="card" aria-label="Stack machine state">
-            <div class="card-head">
-              <h2 class="card-title">Scratchpad Stack (i32)</h2>
-              <span id="stack-depth" class="pill">depth 0 / 16</span>
-            </div>
-            <div id="stack-list" class="stack-list">
-              <div class="stack-empty">Stack is empty</div>
-            </div>
-          </section>
-
-          <section class="card" aria-label="Persistent local variables">
-            <div class="card-head">
-              <h2 class="card-title">Persistent Locals (0..7)</h2>
-              <span style="font-size:0.76rem;color:var(--muted);">shared across &lt;exec&gt; blocks</span>
-            </div>
-            <div id="locals-grid" class="locals-grid"></div>
-          </section>
-
-          <section class="card" aria-label="Execution trace">
-            <div class="card-head">
-              <h2 class="card-title">Execution Trace</h2>
-              <span id="trace-count" style="font-size:0.76rem;font-family:var(--mono);color:var(--muted);">0 events</span>
-            </div>
-            <div id="trace-box" class="trace-box">
-              <div style="color:var(--muted);">No prints, faults, or tool calls yet.</div>
-            </div>
-          </section>
-        </div>
+        <section class="card" aria-label="Next-token probabilities">
+          <div class="card-head">
+            <h2 class="card-title">Top-5 Next-Token Probabilities</h2>
+            <span id="prob-step" style="font-size:0.76rem;font-family:var(--font-mono);color:var(--muted);">step —</span>
+          </div>
+          <div id="prob-list" class="prob-list">
+            <div style="color:var(--muted);font-size:0.81rem;">Click or step through tokens to inspect the live softmax distribution.</div>
+          </div>
+        </section>
       </div>
-    </main>
+
+      <div class="col">
+        <section class="card" aria-label="Stack machine state">
+          <div class="card-head">
+            <h2 class="card-title">Scratchpad Stack (i32)</h2>
+            <span id="stack-depth" class="pill">depth 0 / 16</span>
+          </div>
+          <div id="stack-list" class="stack-list">
+            <div class="stack-empty">Stack is empty</div>
+          </div>
+        </section>
+
+        <section class="card" aria-label="Persistent local variables">
+          <div class="card-head">
+            <h2 class="card-title">Persistent Locals (L0..L7)</h2>
+            <span style="font-size:0.74rem;color:var(--muted);">shared across &lt;exec&gt; blocks</span>
+          </div>
+          <div id="locals-grid" class="locals-grid"></div>
+        </section>
+
+        <section class="card" aria-label="Execution trace">
+          <div class="card-head">
+            <h2 class="card-title">Execution Trace</h2>
+            <span id="trace-count" style="font-size:0.74rem;font-family:var(--font-mono);color:var(--muted);">0 events</span>
+          </div>
+          <div id="trace-box" class="trace-box">
+            <div style="color:var(--muted);">No prints, observes, faults, or tool calls yet.</div>
+          </div>
+        </section>
+      </div>
+    </div>
 
     <footer>
-      <span>100% client-side JavaScript inference on IEEE-754 fp16 weights exported directly from <code>weights/fc.pt</code> (exact parity with PyTorch).</span>
+      <span>100% client-side JS inference on IEEE-754 fp16 weights exported from <code>weights/fc.pt</code> (22/22 exact PyTorch parity).</span>
       <span>MIT License · <a href="https://github.com/msanvido/tinyserve" target="_blank" rel="noopener">msanvido/tinyserve</a></span>
     </footer>
-  </div>
+  </main>
 
   <script type="module">
-    import { TinyEngine, BASE, ACTION_ID, makeProbeOracle } from "./tinyserve.js";
+    import { TinyEngine } from "./tinyserve.js";
+    import {
+      DEFAULT_TOOLS_TEXT, EXAMPLES, escapeHtml, initThemeToggle,
+      markLastExecBlockEvicted, parseToolsText, sleep, tokenClass,
+    } from "./shared.js";
 
-    // ------------------------------------------------------------------ Theme switcher
-    const root = document.documentElement;
-    const themeBtns = document.querySelectorAll("[data-theme-btn]");
-    function setTheme(mode) {
-      if (mode === "auto") root.removeAttribute("data-theme");
-      else root.setAttribute("data-theme", mode);
-      themeBtns.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.themeBtn === mode)));
-    }
-    themeBtns.forEach((b) => b.addEventListener("click", () => setTheme(b.dataset.themeBtn)));
+    initThemeToggle(document.getElementById("btn-theme"));
 
-    // ------------------------------------------------------------------ Safe arithmetic parser (no eval!)
-    function compileSafeExpr(exprSrc) {
-      const tokens = [];
-      let i = 0;
-      while (i < exprSrc.length) {
-        const ch = exprSrc[i];
-        if (/\s/.test(ch)) { i++; continue; }
-        if (/[0-9]/.test(ch)) {
-          let j = i;
-          while (j < exprSrc.length && /[0-9]/.test(exprSrc[j])) j++;
-          tokens.push({ t: "num", v: parseInt(exprSrc.slice(i, j), 10) });
-          i = j; continue;
-        }
-        if (ch === "x" || ch === "X") { tokens.push({ t: "x" }); i++; continue; }
-        if ("+-*/%()".includes(ch)) { tokens.push({ t: ch }); i++; continue; }
-        throw new Error(`unsupported char '${ch}'`);
-      }
-      let pos = 0;
-      const peek = () => tokens[pos];
-      const next = () => tokens[pos++];
-
-      function parseExpr() {
-        let left = parseTerm();
-        while (peek() && (peek().t === "+" || peek().t === "-")) {
-          const op = next().t;
-          const right = parseTerm();
-          const l = left, r = right;
-          left = op === "+" ? (x) => l(x) + r(x) : (x) => l(x) - r(x);
-        }
-        return left;
-      }
-      function parseTerm() {
-        let left = parseUnary();
-        while (peek() && (peek().t === "*" || peek().t === "/" || peek().t === "%")) {
-          const op = next().t;
-          const right = parseUnary();
-          const l = left, r = right;
-          if (op === "*") left = (x) => l(x) * r(x);
-          else if (op === "/") left = (x) => { const d = r(x); if (d === 0) throw new Error("div0"); return Math.trunc(l(x) / d); };
-          else left = (x) => { const d = r(x); if (d === 0) throw new Error("div0"); return l(x) % d; };
-        }
-        return left;
-      }
-      function parseUnary() {
-        if (peek() && peek().t === "-") { next(); const f = parseUnary(); return (x) => -f(x); }
-        if (peek() && peek().t === "+") { next(); return parseUnary(); }
-        if (peek() && peek().t === "(") {
-          next();
-          const f = parseExpr();
-          if (!peek() || peek().t !== ")") throw new Error("missing ')'");
-          next();
-          return f;
-        }
-        const tok = next();
-        if (!tok) throw new Error("unexpected end");
-        if (tok.t === "num") return () => tok.v;
-        if (tok.t === "x") return (x) => x;
-        throw new Error(`unexpected token '${tok.t}'`);
-      }
-      const fn = parseExpr();
-      if (pos !== tokens.length) throw new Error("trailing tokens");
-      return fn;
-    }
-
-    function parseToolsText(src, secret) {
-      const tools = { probe: makeProbeOracle(secret) };
-      const summary = [];
-      for (const rawLine of src.split("\n")) {
-        const line = rawLine.trim();
-        if (!line || line.startsWith("#")) continue;
-        const m = line.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*(?:\(\s*x\s*\))?\s*=\s*(.+)$/);
-        if (!m) { summary.push({ label: `invalid: ${line}`, ok: false }); continue; }
-        const name = m[1], rhs = m[2].trim();
-        const hasArg = /\(\s*x\s*\)/.test(line.split("=")[0]);
-        try {
-          const exprFn = compileSafeExpr(rhs);
-          if (hasArg) {
-            tools[name] = (x) => exprFn(x);
-            summary.push({ label: `${name}(x) = ${rhs}`, ok: true });
-          } else {
-            const val = exprFn(0);
-            tools[name] = val;
-            summary.push({ label: `${name}() = ${val}`, ok: true });
-          }
-        } catch (e) {
-          summary.push({ label: `${name}: ${e.message}`, ok: false });
-        }
-      }
-      return { tools, summary };
-    }
-
-    // ------------------------------------------------------------------ Presets
-    const PRESETS = [
-      {
-        label: "Word Problem (Stack)",
-        prompt: "Q: Maya buys 12 and 34 apples at 5 each. Total cost? A:",
-        note: "Compiles English word problem into inline stack arithmetic and speaks the computed answer.",
-      },
-      {
-        label: "Zero-Shot <call:test>",
-        prompt: "<call:test>this function is called when a test value is requested</call>ad 4 to the test value",
-        note: "Tool name 'test' was NEVER seen in training! Edit test = 10 in External Tools below and re-run.",
-      },
-      {
-        label: "9-Step Fibonacci GCD",
-        prompt: "gcd: 89 55 =>",
-        note: "Length generalization: trained only on <=4 Euclidean steps, solves 9-step Fibonacci GCD zero-shot.",
-      },
-      {
-        label: "9-Step Collatz (13)",
-        prompt: "collatz: 13 =>",
-        note: "Branching <if>/<else> Collatz chain (trained on <=5 steps, generalizes to 9 steps).",
-      },
-      {
-        label: "Binary Search (0..63)",
-        prompt: "search: 0..63 =>",
-        note: "Interactive loop driven by live <call:probe> observations (=0; low, =1; hit, =2; high). Change secret below!",
-      },
-      {
-        label: "Quadratic =ERR:neg;",
-        prompt: "quad: 1 0 4 =>",
-        note: "Computes discriminant b²-4ac = -16, hits <i32.sqrt> -> =ERR:neg;, and recovers cleanly in English.",
-      },
-      {
-        label: "Quadratic Roots",
-        prompt: "quad: 1 -5 6 =>",
-        note: "Uses 4 persistent locals to solve x² - 5x + 6 = 0 -> roots 2 and 3.",
-      },
-      {
-        label: "Sort 3 Numbers",
-        prompt: "sort3: 74 12 50 =>",
-        note: "3-element compare-and-swap sorting network using locals[0..3] and <if> blocks.",
-      },
-      {
-        label: "Div-by-Zero Fault",
-        prompt: "Q: Share 24 apples among 0 friends. How many each? A:",
-        note: "Traps division by zero cleanly to =ERR:div0; instead of silently hallucinating another operator.",
-      },
-      {
-        label: "Verbal OOD (twice × week)",
-        prompt: "Q: the quick fox jumped over twice per day, how many times did he jump in a week? A:",
-        note: "'twice' and 'week' were NEVER paired in training — composes 2 × 7 = 14 zero-shot.",
-      },
-      {
-        label: "Compositional OOD",
-        prompt: "expr: (12 + 34) * (20 - 8) =>",
-        note: "Held-out expression tree shape (a+b)*(c-d) — never seen in training.",
-      },
-      {
-        label: "Multi-Block Locals",
-        prompt: "Q: Maya buys 12 books at 15 each and 8 pens at 4 each. Total cost? A:",
-        note: "Two <exec> blocks sharing persistent locals[0] across English prose.",
-      },
-      {
-        label: "Natural GCD",
-        prompt: "compute the greatest common denominator of 10 and 20",
-        note: "Natural phrasing maps directly to Euclidean GCD on the stack.",
-      },
-      {
-        label: "Natural Sqrt",
-        prompt: "compute the root of 4",
-        note: "Bare imperative prompt without Q:/A: or expr: wrapper.",
-      },
-      {
-        label: "Free Prose (No <exec>)",
-        prompt: "the quick fox jumped over",
-        maxNew: 36,
-        note: "Preserves TinyStories English fluency — knows when NOT to enter <exec> mode.",
-      },
-    ];
-
-    // ------------------------------------------------------------------ DOM refs
     const elStatus = document.getElementById("status-pill");
     const elPresets = document.getElementById("presets");
     const elHint = document.getElementById("preset-hint");
     const elPrompt = document.getElementById("prompt");
+    const elOptSummary = document.getElementById("opt-summary");
     const btnStream = document.getElementById("btn-stream");
     const btnStep = document.getElementById("btn-step");
     const btnInstant = document.getElementById("btn-instant");
@@ -1116,12 +569,14 @@ zork(x) = x * x - 1</textarea>
     const elTraceBox = document.getElementById("trace-box");
     const elTraceCount = document.getElementById("trace-count");
 
+    elToolsInput.value = DEFAULT_TOOLS_TEXT;
+
     let engine = null;
     let runId = 0;
-    let session = null; // { gen, key, prompt, computeMs, done }
+    let session = null;
     let lastTranscript = "";
     let stepSnapshots = [];
-    let selectedStep = -1;
+    let activeStep = -1;
 
     // ------------------------------------------------------------------ Render helpers
     function renderLocals(locals) {
@@ -1154,7 +609,7 @@ zork(x) = x * x - 1</textarea>
     function renderTrace(trace) {
       elTraceCount.textContent = `${trace.length} event${trace.length === 1 ? "" : "s"}`;
       if (!trace.length) {
-        elTraceBox.innerHTML = `<div style="color:var(--muted);">No prints, faults, or tool calls yet.</div>`;
+        elTraceBox.innerHTML = `<div style="color:var(--muted);">No prints, observes, faults, or tool calls yet.</div>`;
         return;
       }
       elTraceBox.innerHTML = "";
@@ -1167,10 +622,6 @@ zork(x) = x * x - 1</textarea>
       elTraceBox.scrollTop = elTraceBox.scrollHeight;
     }
 
-    function escapeHtml(s) {
-      return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    }
-
     function formatPieceLabel(p) {
       if (p === " ") return "␠";
       if (p === "\n") return "↵";
@@ -1180,7 +631,7 @@ zork(x) = x * x - 1</textarea>
     function renderTop5(top5, chosenId, stepIdx) {
       elProbStep.textContent = stepIdx >= 0 ? `step ${stepIdx + 1}` : "step —";
       if (!top5 || !top5.length) {
-        elProbList.innerHTML = `<div style="color:var(--muted);font-size:0.82rem;">Engine-injected observation (deterministic, not sampled).</div>`;
+        elProbList.innerHTML = `<div style="color:var(--muted);font-size:0.81rem;">Engine-injected observation (deterministic, not sampled).</div>`;
         return;
       }
       elProbList.innerHTML = "";
@@ -1200,7 +651,7 @@ zork(x) = x * x - 1</textarea>
     function inspectStep(idx) {
       const snap = stepSnapshots[idx];
       if (!snap) return;
-      selectedStep = idx;
+      activeStep = idx;
       elStreamBox.querySelectorAll(".tok.selected").forEach((el) => el.classList.remove("selected"));
       const target = elStreamBox.querySelector(`[data-step="${idx}"]`);
       if (target) target.classList.add("selected");
@@ -1210,51 +661,69 @@ zork(x) = x * x - 1</textarea>
       renderTop5(snap.top5, snap.id, idx);
     }
 
-    function tokenClass(ev) {
-      if (ev.type === "observation") {
-        if (ev.isErr) return "tok err";
-        return ev.ephemeral ? "tok obs ephemeral" : "tok obs";
-      }
-      if (ev.piece === "<exec>" || ev.piece === "<end>") return "tok exec-bound";
-      if (ev.piece.startsWith("<call")) return "tok call";
-      if (ev.id >= BASE) return "tok op";
-      if (ev.wasExec) return "tok imm";
-      return "tok";
-    }
-
     function appendTokenSpan(ev, idx) {
       if (ev.piece === "<|endoftext|>") return;
       const span = document.createElement("span");
       span.className = tokenClass(ev);
       span.dataset.step = String(idx);
+      span.tabIndex = 0;
+      span.setAttribute("role", "button");
       span.textContent = ev.type === "observation" ? ev.text : ev.piece;
       span.title = ev.type === "observation"
         ? `Engine-injected observation (step ${idx + 1})`
         : `Token #${ev.id} · ${ev.wasExec || ev.inExec ? "EXEC" : "TEXT"} · click to inspect`;
       span.addEventListener("click", () => inspectStep(idx));
+      span.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); inspectStep(idx); }
+      });
       elStreamBox.appendChild(span);
     }
 
-    function refreshToolBadges() {
+    function refreshOptionsSummary() {
       const secret = parseInt(rngSecret.value, 10);
       outSecret.textContent = String(secret);
       const isOOD = secret % 4 === 1;
-      secretBadge.textContent = isOOD ? "held-out OOD (s % 4 == 1)" : "in-distribution secret";
+      secretBadge.textContent = isOOD ? "held-out OOD (s % 4 == 1)" : "in-distribution";
       secretBadge.className = "pill " + (isOOD ? "exec" : "");
 
       const { summary } = parseToolsText(elToolsInput.value, secret);
       elToolBadges.innerHTML = "";
       for (const s of summary) {
-        if (s.ok) continue;
         const b = document.createElement("span");
-        b.className = "pill err";
+        b.className = "pill " + (s.ok ? "ready" : "err");
         b.textContent = s.label;
         elToolBadges.appendChild(b);
       }
+
+      elOptSummary.textContent =
+        `mask: ${chkConstrained.checked ? "on" : "off"} · compact: ${chkCompact.checked ? "on" : "off"} · ` +
+        `temp: ${Number(rngTemp.value).toFixed(2)} · secret: ${secret}`;
     }
 
-    // ------------------------------------------------------------------ Populate presets & listeners
-    PRESETS.forEach((p, idx) => {
+    function resetView() {
+      runId++;
+      session = null;
+      stepSnapshots = [];
+      activeStep = -1;
+      btnStop.disabled = true;
+      updateStreamButtonLabel();
+      elStreamBox.innerHTML = `<span class="tok-prompt">${escapeHtml(elPrompt.value)}</span>`;
+      renderStack([]);
+      renderLocals(new Array(8).fill(0));
+      renderTrace([]);
+      elProbStep.textContent = "step —";
+      elProbList.innerHTML = `<div style="color:var(--muted);font-size:0.81rem;">Click or step through tokens to inspect the live softmax distribution.</div>`;
+      elStOut.textContent = "—";
+      elStFaults.textContent = "none";
+      elStCtx.textContent = "—";
+      elStSpeed.textContent = "—";
+      elStStatus.textContent = engine ? "ready — click Stream, Step, or Instant" : "loading…";
+      elModePill.textContent = "IDLE";
+      elModePill.className = "pill";
+    }
+
+    // ------------------------------------------------------------------ Presets & controls
+    EXAMPLES.forEach((p, idx) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "chip" + (idx === 0 ? " active" : "");
@@ -1264,33 +733,21 @@ zork(x) = x * x - 1</textarea>
         btn.classList.add("active");
         elPrompt.value = p.prompt;
         elHint.textContent = p.note;
-        if (p.maxNew) {
-          rngMax.value = String(p.maxNew);
-          outMax.textContent = String(p.maxNew);
-        } else {
-          rngMax.value = "200";
-          outMax.textContent = "200";
-        }
-        runId++;
-        session = null;
-        btnStop.disabled = true;
-        updateStreamButtonLabel();
-        elStreamBox.innerHTML = `<span class="tok-prompt">${escapeHtml(p.prompt)}</span>`;
-        elModePill.textContent = "IDLE";
-        elModePill.className = "pill";
-        elStStatus.textContent = "ready — click Stream, Step, or Instant";
-        renderStack([]);
-        renderLocals(new Array(8).fill(0));
-        renderTrace([]);
+        const mx = String(p.maxNew || 200);
+        rngMax.value = mx;
+        outMax.textContent = mx;
+        resetView();
       });
       elPresets.appendChild(btn);
     });
 
-    rngTemp.addEventListener("input", () => { outTemp.textContent = Number(rngTemp.value).toFixed(2); });
+    rngTemp.addEventListener("input", () => { outTemp.textContent = Number(rngTemp.value).toFixed(2); refreshOptionsSummary(); });
     rngDelay.addEventListener("input", () => { outDelay.textContent = `${rngDelay.value}ms`; });
     rngMax.addEventListener("input", () => { outMax.textContent = rngMax.value; });
-    rngSecret.addEventListener("input", refreshToolBadges);
-    elToolsInput.addEventListener("input", refreshToolBadges);
+    rngSecret.addEventListener("input", refreshOptionsSummary);
+    elToolsInput.addEventListener("input", refreshOptionsSummary);
+    chkConstrained.addEventListener("change", refreshOptionsSummary);
+    chkCompact.addEventListener("change", refreshOptionsSummary);
 
     btnCopy.addEventListener("click", async () => {
       if (!lastTranscript) return;
@@ -1312,31 +769,9 @@ zork(x) = x * x - 1</textarea>
     });
 
     renderLocals(new Array(8).fill(0));
-    refreshToolBadges();
+    refreshOptionsSummary();
 
-    // ------------------------------------------------------------------ Inference runner (Stream / Step / Instant)
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-    function markLastExecBlockEvicted() {
-      const spans = Array.from(elStreamBox.querySelectorAll(".tok"));
-      let startIdx = -1;
-      for (let i = spans.length - 1; i >= 0; i--) {
-        if (spans[i].textContent === "<exec>" && !spans[i].classList.contains("evicted")) {
-          startIdx = i;
-          break;
-        }
-      }
-      if (startIdx < 0) return;
-      for (let i = startIdx; i < spans.length; i++) {
-        const sp = spans[i];
-        const kept = (sp.classList.contains("obs") && !sp.classList.contains("ephemeral")) || sp.classList.contains("err");
-        if (!kept) {
-          sp.classList.add("evicted");
-          sp.title += " · evicted from context on <end>";
-        }
-      }
-    }
-
+    // ------------------------------------------------------------------ Inference runner
     function currentSessionKey() {
       return JSON.stringify({
         prompt: elPrompt.value,
@@ -1364,7 +799,7 @@ zork(x) = x * x - 1</textarea>
       const { tools } = parseToolsText(elToolsInput.value, secret);
 
       stepSnapshots = [];
-      selectedStep = -1;
+      activeStep = -1;
       lastTranscript = prompt;
       elStreamBox.innerHTML = "";
       const promptSpan = document.createElement("span");
@@ -1401,10 +836,7 @@ zork(x) = x * x - 1</textarea>
       if (!finalRes) return;
 
       lastTranscript = session.prompt + finalRes.fullText;
-      const lastIdx = stepSnapshots.length - 1;
-      if (lastIdx >= 0) {
-        inspectStep(lastIdx);
-      }
+      if (stepSnapshots.length > 0) inspectStep(stepSnapshots.length - 1);
       elStOut.textContent = finalRes.output.length ? JSON.stringify(finalRes.output) : "[]";
       elStFaults.textContent = finalRes.faults.length ? finalRes.faults.join(", ") : "none";
       elStCtx.textContent = finalRes.compactedTokens > 0
@@ -1434,84 +866,74 @@ zork(x) = x * x - 1</textarea>
 
     function advanceOne(renderLive) {
       if (!session || session.done) return false;
-      const s0 = performance.now();
-      const { value: ev, done } = session.gen.next();
-      session.computeMs += performance.now() - s0;
-      if (done) {
-        finishSession(null);
-        return false;
-      }
-      if (ev.type === "done") {
-        finishSession(ev.result);
-        return false;
-      }
-      if (ev.type === "compact") {
-        session.evictedTotal += ev.evicted;
-        markLastExecBlockEvicted();
+      try {
+        const s0 = performance.now();
+        const { value: ev, done } = session.gen.next();
+        session.computeMs += performance.now() - s0;
+        if (done) { finishSession(null); return false; }
+        if (ev.type === "done") { finishSession(ev.result); return false; }
+        if (ev.type === "compact") {
+          session.evictedTotal += ev.evicted;
+          markLastExecBlockEvicted(elStreamBox, true);
+          if (renderLive) {
+            elStCtx.textContent = `${ev.contextPos} pos (-${session.evictedTotal} ISA)`;
+            elProbStep.textContent = `compacted (-${ev.evicted} ISA tok)`;
+            elProbList.innerHTML = `<div style="color:var(--muted);font-size:0.81rem;">Evicted <strong>${ev.evicted}</strong> ISA tokens on <code>&lt;end&gt;</code>; kept <code>${escapeHtml(ev.kept)}</code> (${ev.contextPos} pos).</div>`;
+          }
+          return true;
+        }
+
+        const idx = stepSnapshots.length;
+        stepSnapshots.push(ev);
+        appendTokenSpan(ev, idx);
+        lastTranscript += ev.type === "observation" ? ev.text : (ev.piece === "<|endoftext|>" ? "" : ev.piece);
+
+        elModePill.textContent = ev.inExec ? "EXEC MODE" : "TEXT MODE";
+        elModePill.className = "pill " + (ev.inExec ? "exec" : "");
+
         if (renderLive) {
-          elStCtx.textContent = `${ev.contextPos} pos (-${session.evictedTotal} ISA)`;
-          elProbStep.textContent = `compacted (-${ev.evicted} ISA tok)`;
-          elProbList.innerHTML = `<div style="color:var(--muted);font-size:0.82rem;">Evicted <strong>${ev.evicted}</strong> ISA tokens on <code>&lt;end&gt;</code>; kept <code>${escapeHtml(ev.kept)}</code> in active context (${ev.contextPos} pos).</div>`;
+          inspectStep(idx);
+          elStOut.textContent = ev.out.length ? JSON.stringify(ev.out) : "—";
+          elStFaults.textContent = ev.faults.length ? ev.faults.join(", ") : "none";
+        }
+
+        if (ev.piece === "<|endoftext|>") {
+          const { value: endEv } = session.gen.next();
+          finishSession(endEv && endEv.type === "done" ? endEv.result : null);
+          return false;
         }
         return true;
-      }
-
-      const idx = stepSnapshots.length;
-      stepSnapshots.push(ev);
-      appendTokenSpan(ev, idx);
-      lastTranscript += ev.type === "observation" ? ev.text : (ev.piece === "<|endoftext|>" ? "" : ev.piece);
-
-      if (ev.inExec) {
-        elModePill.textContent = "EXEC MODE";
-        elModePill.className = "pill exec";
-      } else {
-        elModePill.textContent = "TEXT MODE";
-        elModePill.className = "pill";
-      }
-
-      if (renderLive) {
-        inspectStep(idx);
-        elStOut.textContent = ev.out.length ? JSON.stringify(ev.out) : "—";
-        elStFaults.textContent = ev.faults.length ? ev.faults.join(", ") : "none";
-      }
-
-      // If this was <|endoftext|>, consume the trailing done event immediately so stepping ends cleanly.
-      if (ev.piece === "<|endoftext|>") {
-        const { value: endEv } = session.gen.next();
-        finishSession(endEv && endEv.type === "done" ? endEv.result : null);
+      } catch (err) {
+        session.done = true;
+        elStStatus.textContent = `ERR: ${err.message}`;
+        elModePill.textContent = "ERROR";
+        elModePill.className = "pill err";
+        updateStreamButtonLabel();
         return false;
       }
-      return true;
     }
 
     async function runInference(animated) {
       if (!engine) return;
       const myRun = ++runId;
-      if (!session || session.done || session.key !== currentSessionKey()) {
-        startSession();
-      }
+      if (!session || session.done || session.key !== currentSessionKey()) startSession();
       btnStop.disabled = false;
       btnStream.textContent = "▶ Stream";
       elStStatus.textContent = "running…";
 
       const delayMs = animated ? parseInt(rngDelay.value, 10) : 0;
-
       while (true) {
         if (myRun !== runId) return;
-        const hasMore = advanceOne(animated);
-        if (!hasMore) break;
+        if (!advanceOne(animated)) break;
         if (animated && delayMs > 0) await sleep(delayMs);
       }
     }
 
     function stepOnce() {
       if (!engine) return;
-      runId++; // pause any active auto-stream
-      if (!session || session.done || session.key !== currentSessionKey()) {
-        startSession();
-      }
-      const hasMore = advanceOne(true);
-      if (hasMore) {
+      runId++;
+      if (!session || session.done || session.key !== currentSessionKey()) startSession();
+      if (advanceOne(true)) {
         btnStop.disabled = false;
         elStStatus.textContent = `paused · step ${stepSnapshots.length}`;
         elStSpeed.textContent = `${stepSnapshots.length} step${stepSnapshots.length === 1 ? "" : "s"} · ${session.computeMs.toFixed(0)}ms`;
@@ -1522,68 +944,53 @@ zork(x) = x * x - 1</textarea>
     btnStream.addEventListener("click", () => runInference(true));
     btnStep.addEventListener("click", stepOnce);
     btnInstant.addEventListener("click", () => runInference(false));
-    btnStop.addEventListener("click", () => {
-      runId++;
-      session = null;
-      stepSnapshots = [];
-      selectedStep = -1;
-      btnStop.disabled = true;
-      updateStreamButtonLabel();
-      elStreamBox.innerHTML = `<span class="tok-prompt">${escapeHtml(elPrompt.value)}</span>`;
-      renderStack([]);
-      renderLocals(new Array(8).fill(0));
-      renderTrace([]);
-      elProbStep.textContent = "step —";
-      elProbList.innerHTML = `<div style="color:var(--muted);font-size:0.82rem;">Run or step to inspect the live softmax distribution.</div>`;
-      elStOut.textContent = "—";
-      elStFaults.textContent = "none";
-      elStCtx.textContent = "—";
-      elStSpeed.textContent = "—";
-      elStStatus.textContent = "ready — click Stream, Step, or Instant";
-      elModePill.textContent = "IDLE";
-      elModePill.className = "pill";
-    });
+    btnStop.addEventListener("click", resetView);
 
-    // Reset paused session label whenever prompt/settings change
     for (const el of [elPrompt, chkConstrained, chkCompact, rngTemp, rngMax, rngSecret, elToolsInput]) {
       el.addEventListener("input", updateStreamButtonLabel);
       el.addEventListener("change", updateStreamButtonLabel);
     }
 
-    // Keyboard shortcut: press N (outside text fields) to step one token
     document.addEventListener("keydown", (e) => {
       if (!engine || e.metaKey || e.ctrlKey || e.altKey) return;
       const tag = document.activeElement && document.activeElement.tagName;
       if (tag === "TEXTAREA" || tag === "INPUT") return;
-      if (e.key === "n" || e.key === "N") {
-        e.preventDefault();
-        stepOnce();
-      }
+      if (e.key === "n" || e.key === "N") { e.preventDefault(); stepOnce(); }
+      else if (e.key === "Escape") { runId++; updateStreamButtonLabel(); }
+      else if (e.key === "ArrowLeft" && activeStep > 0) { e.preventDefault(); inspectStep(activeStep - 1); }
+      else if (e.key === "ArrowRight" && activeStep >= 0 && activeStep + 1 < stepSnapshots.length) { e.preventDefault(); inspectStep(activeStep + 1); }
     });
 
-    // ------------------------------------------------------------------ Boot: load weights
+    // ------------------------------------------------------------------ Load model weights
     (async () => {
       try {
         const t0 = performance.now();
         engine = await TinyEngine.load(".");
         const dt = (performance.now() - t0).toFixed(0);
-        elStatus.textContent = `Ready · 987,904 params · 1.88 MB fp16 · ${dt}ms`;
-        elStatus.className = "pill ready";
+        elStatus.textContent = `Ready · 987,264 params · 1.88 MB · ${dt}ms`;
+        elStatus.className = "pill ready hide-sm";
         chkCompact.checked = engine.compactExec;
+        refreshOptionsSummary();
         btnStream.disabled = false;
         btnStep.disabled = false;
         btnInstant.disabled = false;
-        const urlPrompt = new URLSearchParams(window.location.search).get("prompt");
+
+        const qs = new URLSearchParams(window.location.search);
+        const urlPrompt = qs.get("prompt");
+        const urlSecret = qs.get("secret");
+        if (urlSecret !== null && !Number.isNaN(parseInt(urlSecret, 10))) {
+          rngSecret.value = String(Math.max(0, Math.min(63, parseInt(urlSecret, 10))));
+          refreshOptionsSummary();
+        }
         if (urlPrompt) {
           elPrompt.value = urlPrompt;
           elPresets.querySelectorAll(".chip").forEach((c) => c.classList.remove("active"));
         }
-        elStreamBox.innerHTML = `<span class="tok-prompt">${escapeHtml(elPrompt.value)}</span>`;
-        elStStatus.textContent = "ready — click Stream, Step, or Instant";
+        resetView();
       } catch (err) {
-        elStatus.textContent = `Load failed: ${err.message}`;
-        elStatus.className = "pill err";
-        elStreamBox.innerHTML = `<span style="color:var(--err-ink);">Could not load model weights (${escapeHtml(err.message)}). If opening locally via file://, serve docs/ over HTTP (e.g. <code>python3 -m http.server -d docs 8080</code>).</span>`;
+        elStatus.textContent = "Load failed";
+        elStatus.className = "pill err hide-sm";
+        elStreamBox.innerHTML = `<span style="color:var(--err-ink);">Could not load weights (${escapeHtml(err.message)}). Serve <code>docs/</code> over HTTP (e.g. <code>python3 -m http.server -d docs 8080</code>).</span>`;
       }
     })();
   </script>

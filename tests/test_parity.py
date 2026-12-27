@@ -21,11 +21,11 @@ CASES = [
     ("expr_mix_ood", "expr: mix(72) * 5 =>", None, 220),
     ("word_stack", "Q: Maya buys 12 and 34 apples at 5 each. Total cost? A:", None, 220),
     ("div0_fault", "Q: Share 24 apples among 0 friends. How many each? A:", None, 220),
-    ("fox_verbal_ood", "Q: the quick fox jumped over twice per day, how many times did he jump in a week? A:", None, 220),
+    ("fox_verbal_ood", "Q: the quick fox jumped over the fence twice per day, how many times did he jump in a week? A:", None, 220),
     ("two_block_locals", "Q: Maya buys 12 books at 15 each and 8 pens at 4 each. Total cost? A:", None, 220),
-    ("dyn_call_test", "<call:test>this function is called when a test value is requested</call>ad 4 to the test value", "test=10", 220),
+    ("dyn_call_test", "<call:test>this function is called when a test value is requested</call> add 4 to the test value", "test=10", 220),
     ("dyn_call_gizmo", "<call:gizmo>computes gizmo on x</call> compute gizmo of 10 plus 5", "gizmo=3x+2", 220),
-    ("gcd_natural", "compute the greatest common denominator of 10 and 20", None, 220),
+    ("gcd_natural", "compute the greatest common divisor of 10 and 20", None, 220),
     ("gcd_fib9", "gcd: 89 55 =>", None, 220),
     ("gcd_no_arrow", "gcd: 89 55", None, 220),
     ("collatz_13", "collatz: 13 =>", None, 220),
@@ -42,7 +42,6 @@ CASES = [
 
 JS_RUNNER = r"""
 import fs from "node:fs";
-import path from "node:path";
 import { BPETokenizer, TinyModel, TinyEngine, makeProbeOracle } from "./docs/tinyserve.js";
 
 const cases = JSON.parse(fs.readFileSync(0, "utf8"));
@@ -80,8 +79,8 @@ process.stdout.write(JSON.stringify(out));
 
 
 def main():
-    node = shutil.which("node") or "/Users/marco/.local/bin/node"
-    if not os.path.exists(node):
+    node = shutil.which("node")
+    if not node:
         raise SystemExit("node binary not found; install Node.js to run Python <-> JS parity tests")
 
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

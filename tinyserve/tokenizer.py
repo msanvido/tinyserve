@@ -21,7 +21,8 @@ class BPETokenizer:
 
     @classmethod
     def load(cls, path: str) -> "BPETokenizer":
-        d = json.load(open(path))
+        with open(path) as f:
+            d = json.load(f)
         return cls(d["merges"], d["vocab_size"])
 
     def _encode_chunk(self, ids):

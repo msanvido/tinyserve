@@ -1,7 +1,7 @@
 # pretrain — how `weights/base.pt` was made (reproducible from scratch)
 
 `weights/base.pt` is the **984,192-parameter TinyStories pretrain** that every tiny-serve model starts
-from (`train.py` copies its rows 0..1023 and adds the 28 action-token rows to reach 987,776).
+from (`train.py` copies its rows 0..1023 and adds the 24 action-token rows to reach 987,264).
 
 When the project began, this pretraining was done in a local `tiny-llm` folder (the "tiny-llm"
 phase: BPE tokenizer, model, training loop, explainers). That folder was never part of this GitHub
@@ -22,7 +22,7 @@ python pretrain/train_base.py --retrain_tokenizer --tokenizer /tmp/tok_new.json 
 python pretrain/train_base.py --raw pretrain/data/tinystories.txt
 ```
 
-`pretrain/data/tinystories.txt` is a download cache (gitignored, 12 MB) — removed automatically on first run.
+`pretrain/data/tinystories.txt` is a download cache (gitignored, 12 MB) — created automatically on first run.
 
 ## The original recipe (numbers from the shipped base.pt)
 
@@ -51,7 +51,7 @@ difference is device/numeric nondeterminism (same seed, same batch stream).
 
 The shipped `weights/tokenizer.json` (767 merges, vocab 1024) is **exactly the BPE trained on
 TinyShakespeare** — the project's very first corpus (1.1 MB) — not a BPE retrained on TinyStories.
-`pretrain/bpe_train.py` on `data/raw/tinyshakespeare.txt` reproduces the shipped merges **exactly**
+`pretrain/bpe_train.py` on the original TinyShakespeare corpus (`tinyshakespeare.txt`, not bundled in this repo) reproduces the shipped merges **exactly**
 (`[' t', 'he', ' a', 'ou', ' s', ' m', ... ]`). It was then used consistently for everything:
 encoding the TinyStories slice with it gives the 4,995,258 tokens / 2.357 chars/token recorded in the
 original `meta.json`, and `base.pt`, `fc.pt` and the in-browser `docs/` weights were all tokenized
@@ -71,6 +71,6 @@ pretrain/train_base.py   download/slice TinyStories, encode+split, train 3000 st
 pretrain/data/           gitignored download cache (tinystories.txt, 12 MB)
 ```
 
-After this, `python train.py` (repo root) takes `weights/base.pt`, extends the vocab by 28 action
-tokens (tied embeddings, new rows ~N(0,0.02), 987,776 params) and fine-tunes on the task families
+After this, `python train.py` (repo root) takes `weights/base.pt`, extends the vocab by 24 action
+tokens (tied embeddings, new rows ~N(0,0.02), 987,264 params) and fine-tunes on the task families
 (see `REPORT.md`).

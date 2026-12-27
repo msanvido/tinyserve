@@ -55,9 +55,11 @@ def load_corpus(raw_path: str | None, cache: str = "pretrain/data/tinystories.tx
             cut = start + SLICE_CHARS
             end = data.rfind(DOC_SEP, 0, cut) + len(DOC_SEP)
             text = data[start:end]
-            open(raw_path, "w", encoding="utf-8").write(text)
+            with open(raw_path, "w", encoding="utf-8") as f:
+                f.write(text)
             print(f"saved {raw_path}: {len(text):,} chars, {text.count(DOC_SEP):,} story separators")
-    return open(raw_path, encoding="utf-8").read()
+    with open(raw_path, encoding="utf-8") as f:
+        return f.read()
 
 
 def prepare(text: str, tok_path: str, vocab_size: int, retrain_tokenizer: bool):
@@ -70,8 +72,9 @@ def prepare(text: str, tok_path: str, vocab_size: int, retrain_tokenizer: bool):
         t0 = time.time()
         merges = train_bpe("\n".join(docs), vocab_size=vocab_size)
         tok = BPETokenizer(merges, vocab_size)
-        os.makedirs(os.path.dirname(tok_path), exist_ok=True)
-        json.dump({"vocab_size": tok.vocab_size, "merges": [list(m) for m in tok.merges]}, open(tok_path, "w"))
+        os.makedirs(os.path.dirname(tok_path) or ".", exist_ok=True)
+        with open(tok_path, "w") as f:
+            json.dump({"vocab_size": tok.vocab_size, "merges": [list(m) for m in tok.merges]}, f)
         print(f"trained BPE: {len(merges)} merges in {time.time() - t0:.1f}s -> {tok_path}")
 
     encoded = []
@@ -130,10 +133,13 @@ def main():
     ap.add_argument("--out", default="weights/base.pt")
     a = ap.parse_args()
 
-    device = a.device if a.device != "auto" else ("mps" if torch.backends.mps.is_available() else "cpu")
+    device = (
+        a.device if a.device != "auto"
+        else ("mps" if torch.backends.mps.is_available() else ("cuda" if torch.cuda.is_available() else "cpu"))
+    )
     torch.manual_seed(a.seed)
     text = load_corpus(a.raw)
-    tok, train_t, val_t, meta = prepare(text, a.tokenizer, a.vocab_size, a.retrain_tokenizer)
+    tok, train_t, val_t, _ = prepare(text, a.tokenizer, a.vocab_size, a.retrain_tokenizer)
 
     cfg = Config(vocab_size=tok.vocab_size, d_model=128, n_layers=4, n_heads=4, d_ff=384,
                  max_seq_len=a.block, rope_theta=10000.0, norm_eps=1e-6, tie_embeddings=True)

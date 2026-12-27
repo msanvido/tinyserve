@@ -12,11 +12,12 @@ Deterministic: the same corpus gives the same merges.
 from __future__ import annotations
 
 import json
-import re
+import os
 import sys
 from collections import Counter
 
-_PAT = re.compile(r"""'(?:s|t|re|ve|m|ll|d)| ?[A-Za-z]+| ?[0-9]+| ?[^\sA-Za-z0-9]+|\s+(?!\S)|\s+""")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tinyserve.tokenizer import _PAT
 
 
 def _merge_word(word, pair, new_id):
@@ -70,7 +71,8 @@ if __name__ == "__main__":
     if len(sys.argv) < 3:
         print(__doc__)
         sys.exit(1)
-    text = open(sys.argv[1], encoding="utf-8").read()
+    with open(sys.argv[1], encoding="utf-8") as f:
+        text = f.read()
     vocab = int(sys.argv[3]) if len(sys.argv) > 3 else 1024
     merges = train_bpe(text, vocab, verbose=True)
     with open(sys.argv[2], "w") as f:

@@ -1,6 +1,6 @@
-"""Action tokens on a scratchpad — a tiny WebAssembly-flavoured ISA (v4).
+"""Action tokens on a scratchpad — a tiny WebAssembly-flavoured ISA.
 
-Vocab = 1024 BPE text tokens + 29 action tokens (ids 1024..1052):
+Vocab = 1024 BPE text tokens + 24 action tokens (ids 1024..1047):
 
   Mode switch:
     <exec>                     enter execution mode (starts an ISA block)
@@ -20,11 +20,11 @@ Vocab = 1024 BPE text tokens + 29 action tokens (ids 1024..1052):
     <local.get> <0..7>         push locals[idx]
     <local.set> <0..7>         locals[idx] = pop()
 
-  Pluggable tools:
-    <call:double> <call:inc> <call:sq> <call:mix> <call:probe>   built-in fixed tools (1-arg)
-    <call> <name>              dynamic external tool call! Reads any registered tool name from
-                               tools={"test": fn, ...} (auto 0-arg or 1-arg via inspect.signature,
-                               prefix-trie validated in valid_ids() with zero speculative calls)
+  Unified pluggable tools:
+    <call> <name>              invoke any registered tool (0-arg or 1-arg via inspect.signature,
+                               prefix-trie validated in valid_ids() with zero speculative calls).
+                               Built-ins (double, inc, sq, mix, probe) are pre-registered in
+                               DEFAULT_TOOLS; custom external tools are passed via tools={...}.
 
   Control flow & observation feedback:
     <if> <else> <end>          structured conditional (max nesting depth 3)
@@ -47,15 +47,14 @@ ACTION_NAMES = [
     "<i32.const>", "<i32.add>", "<i32.sub>", "<i32.mul>", "<i32.div>",
     "<i32.eqz>", "<i32.lt>",
     "<local.get>", "<local.set>", "<drop>",
-    "<call:double>", "<call:inc>", "<call:sq>", "<call:mix>",
     "<if>", "<else>",
     "<print>", "<end>",
-    "<exec>", "<dup>", "<i32.neg>", "<i32.rem>", "<call:probe>",
+    "<exec>", "<dup>", "<i32.neg>", "<i32.rem>",
     "<i32.sqrt>", "<i32.pow>", "<i32.abs>", "<swap>", "<call>", "<observe>",
 ]
 ACTION_ID = {n: BASE + i for i, n in enumerate(ACTION_NAMES)}
 ID_ACTION = {v: k for k, v in ACTION_ID.items()}
-VOCAB_SIZE = BASE + len(ACTION_NAMES)          # 1053
+VOCAB_SIZE = BASE + len(ACTION_NAMES)          # 1048
 
 N_LOCALS = 8
 MAX_STACK = 16
@@ -74,7 +73,7 @@ BINARY_OPS = frozenset({
     "<i32.add>", "<i32.sub>", "<i32.mul>", "<i32.div>", "<i32.rem>", "<i32.pow>", "<i32.lt>",
 })
 UNARY_OPS = frozenset({"<i32.eqz>", "<i32.neg>", "<i32.sqrt>", "<i32.abs>"})
-TOOL_NAMES = frozenset({"<call:double>", "<call:inc>", "<call:sq>", "<call:mix>", "<call:probe>"})
+_IMM_KIND = {"<i32.const>": "const", "<local.get>": "get", "<local.set>": "set", "<call>": "call"}
 
 
 def make_probe_oracle(secret: int):
@@ -84,18 +83,11 @@ def make_probe_oracle(secret: int):
 
 
 DEFAULT_TOOLS = {
-    "<call:double>": lambda x: 2 * x,
-    "<call:inc>": lambda x: x + 1,
-    "<call:sq>": lambda x: x * x,
-    "<call:mix>": lambda x: (7 * x + 3) % 97,
-    "<call:probe>": make_probe_oracle(42),
-}
-FN_TOKEN = {
-    "double": "<call:double>",
-    "inc": "<call:inc>",
-    "sq": "<call:sq>",
-    "mix": "<call:mix>",
-    "probe": "<call:probe>",
+    "double": lambda x: 2 * x,
+    "inc": lambda x: x + 1,
+    "sq": lambda x: x * x,
+    "mix": lambda x: (7 * x + 3) % 97,
+    "probe": make_probe_oracle(42),
 }
 
 
@@ -171,20 +163,15 @@ class Interpreter:
 
     def __init__(self, tok, tools=None, start_in_exec: bool = False):
         self.tok = tok
-        self.tools = dict(DEFAULT_TOOLS)
-        self.dynamic_tools: dict[str, tuple[object, int]] = {}     # bare name -> (callable, arity)
+        self.tools: dict[str, tuple[object, int]] = {}             # bare name -> (callable, arity)
         self._call_seqs: dict[str, list[int]] = {}                 # bare name -> tok.encode(name)
-        for k, v in (tools or {}).items():
+        merged = dict(DEFAULT_TOOLS)
+        merged.update(tools or {})
+        for k, v in merged.items():
             fn, arity = _infer_arity(v)
-            if k.startswith("<call:") and k.endswith(">"):
-                bare = k[6:-1]
-                self.tools[k] = fn
-            else:
-                bare = k
-                if "<call:" + bare + ">" in self.tools:
-                    self.tools["<call:" + bare + ">"] = fn
+            bare = k[6:-1] if (k.startswith("<call:") and k.endswith(">")) else k
             if bare:
-                self.dynamic_tools[bare] = (fn, arity)
+                self.tools[bare] = (fn, arity)
                 self._call_seqs[bare] = self.tok.encode(bare)
 
         self.in_exec: bool = bool(start_in_exec)
@@ -242,10 +229,10 @@ class Interpreter:
         self.observations.append(obs)
         self._obs_keep.append(True)
 
-    def _exec_dynamic_call(self, name: str):
-        if name not in self.dynamic_tools:
+    def _exec_call(self, name: str):
+        if name not in self.tools:
             raise ValueError(f"unknown tool {name!r}")
-        fn, arity = self.dynamic_tools[name]
+        fn, arity = self.tools[name]
         self.calls += 1
         if self.calls > MAX_CALLS:
             raise ValueError("call limit")
@@ -270,7 +257,7 @@ class Interpreter:
                 self._fault("tool", f"<call:{name}>({x}): {e}")
 
     def _finish_imm(self) -> bool:
-        """Finalize a pending immediate (const / local index / dynamic call name)."""
+        """Finalize a pending immediate (const / local index / call name)."""
         if self.pending is None:
             return True
         kind, self.pending = self.pending, None
@@ -280,10 +267,10 @@ class Interpreter:
         if kind == "call":
             name = self.tok.decode(call_ids).strip()
             if not name:
-                self.error = "empty dynamic <call> name"
+                self.error = "empty <call> name"
                 return False
             try:
-                self._exec_dynamic_call(name)
+                self._exec_call(name)
             except Exception as e:
                 self.error = f"<call>:{name}: {e}"
                 return False
@@ -313,14 +300,12 @@ class Interpreter:
         return True
 
     def _exec(self, name: str):
-        if name == "<i32.const>":
-            self.pending, self.buf = "const", ""
-        elif name == "<local.get>":
-            self.pending, self.buf = "get", ""
-        elif name == "<local.set>":
-            self.pending, self.buf = "set", ""
-        elif name == "<call>":
-            self.pending, self.call_ids = "call", []
+        if name in _IMM_KIND:
+            self.pending = _IMM_KIND[name]
+            if self.pending == "call":
+                self.call_ids = []
+            else:
+                self.buf = ""
         elif name == "<dup>":
             if not self.stack:
                 raise ValueError("stack underflow")
@@ -394,19 +379,6 @@ class Interpreter:
         elif name == "<i32.lt>":
             b = self._pop(); a = self._pop()
             self._push(1 if a < b else 0)
-        elif name in self.tools:
-            x = self._pop()
-            self.calls += 1
-            if self.calls > MAX_CALLS:
-                raise ValueError("call limit")
-            try:
-                r = _check_i32(self.tools[name](x))
-                self._push(r)
-                self.trace.append(f"{name}({x}) -> {r}")
-            except OverflowError:
-                self._fault("ovf", name)
-            except Exception as e:
-                self._fault("tool", f"{name}({x}): {e}")
         elif name == "<observe>":
             x = self._pop()
             self.trace.append(f"observe {x}")
@@ -503,14 +475,8 @@ class Interpreter:
                         self.error = f"empty immediate for {self.skip_pending} in skipped branch"
                         return True
                     self.skip_pending, self.skip_buf = None, ""
-                if name == "<i32.const>":
-                    self.skip_pending, self.skip_buf = "const", ""
-                elif name == "<local.get>":
-                    self.skip_pending, self.skip_buf = "get", ""
-                elif name == "<local.set>":
-                    self.skip_pending, self.skip_buf = "set", ""
-                elif name == "<call>":
-                    self.skip_pending, self.skip_buf = "call", ""
+                if name in _IMM_KIND:
+                    self.skip_pending, self.skip_buf = _IMM_KIND[name], ""
                 return False
 
             if self.pending is not None:
@@ -533,19 +499,7 @@ class Interpreter:
             if self.skip_pending == "call":
                 self.skip_buf += self.tok.decode([tid])
                 return False
-            p = self.tok.decode([tid])
-            if not (len(p) == 1 and p.isdigit()):
-                self.error = f"expected digit in skipped branch, got {p!r}"
-                return True
-            max_len = 1 if self.skip_pending in ("get", "set") else MAX_DIGITS
-            if len(self.skip_buf) >= max_len or (self.skip_pending == "const" and self.skip_buf == "0"):
-                self.error = "immediate too long in skipped branch"
-                return True
-            if self.skip_pending in ("get", "set") and int(p) >= N_LOCALS:
-                self.error = f"local index out of range in skipped branch: {p}"
-                return True
-            self.skip_buf += p
-            return False
+            return self._append_digit(tid, self.skip_pending, skipped=True)
 
         if self.pending is None:
             self.error = f"unexpected text {self.tok.decode([tid])!r} inside <exec>"
@@ -553,36 +507,60 @@ class Interpreter:
 
         if self.pending == "call":
             self.call_ids.append(tid)
-            # Check prefix validity against registered dynamic tools
-            if not any(seq[:len(self.call_ids)] == self.call_ids for seq in self._call_seqs.values()):
-                self.error = f"unknown dynamic tool prefix {self.tok.decode(self.call_ids)!r}"
+            k = len(self.call_ids)
+            exact: str | None = None
+            has_longer = False
+            for name, seq in self._call_seqs.items():
+                if len(seq) >= k and seq[:k] == self.call_ids:
+                    if len(seq) == k:
+                        exact = name
+                    else:
+                        has_longer = True
+            if exact is None and not has_longer:
+                self.error = f"unknown tool prefix {self.tok.decode(self.call_ids)!r}"
                 return True
+            if exact is not None and not has_longer:
+                self.pending = None
+                self.call_ids = []
+                try:
+                    self._exec_call(exact)
+                except Exception as e:
+                    self.error = f"<call>:{exact}: {e}"
+                    return True
             return False
 
+        return self._append_digit(tid, self.pending, skipped=False)
+
+    def _append_digit(self, tid: int, kind: str, skipped: bool) -> bool:
         p = self.tok.decode([tid])
+        ctx = " in skipped branch" if skipped else ""
         if not (len(p) == 1 and p.isdigit()):
-            self.error = f"expected digit, got {p!r}"
+            self.error = f"expected digit{ctx}, got {p!r}"
             return True
-        max_len = 1 if self.pending in ("get", "set") else MAX_DIGITS
-        if len(self.buf) >= max_len or (self.pending == "const" and self.buf == "0"):
-            self.error = "immediate too long"
+        buf = self.skip_buf if skipped else self.buf
+        max_len = 1 if kind in ("get", "set") else MAX_DIGITS
+        if len(buf) >= max_len or (kind == "const" and buf == "0"):
+            self.error = f"immediate too long{ctx}"
             return True
-        if self.pending in ("get", "set") and int(p) >= N_LOCALS:
-            self.error = f"local index out of range: {p}"
+        if kind in ("get", "set") and int(p) >= N_LOCALS:
+            self.error = f"local index out of range{ctx}: {p}"
             return True
-        self.buf += p
+        if skipped:
+            self.skip_buf += p
+        else:
+            self.buf += p
         return False
 
     # ------------------------------------------------------------------ static validation (zero side effects!)
-    def _has_callable_dynamic_tool(self, eff_depth: int, eff_calls: int) -> bool:
-        if eff_calls >= MAX_CALLS or not self.dynamic_tools:
+    def _has_callable_tool(self, eff_depth: int, eff_calls: int) -> bool:
+        if eff_calls >= MAX_CALLS or not self.tools:
             return False
-        for _, (_, arity) in self.dynamic_tools.items():
+        for _, (_, arity) in self.tools.items():
             if (arity == 0 and eff_depth < MAX_STACK) or (arity == 1 and eff_depth >= 1):
                 return True
         return False
 
-    def valid_ids(self, vocab_size: int = VOCAB_SIZE) -> list[int]:
+    def valid_ids(self) -> list[int]:
         """Return token IDs that are structurally valid right now.
 
         Purely static: NEVER executes tool callbacks or mutates state.
@@ -619,7 +597,7 @@ class Interpreter:
             for name, aid in ACTION_ID.items():
                 if name == "<exec>":
                     continue
-                if name == "<call>" and not self.dynamic_tools:
+                if name == "<call>" and not self.tools:
                     continue
                 if name == "<if>" and len(self.frames) >= MAX_DEPTH:
                     continue
@@ -637,7 +615,7 @@ class Interpreter:
             k = len(self.call_ids)
             matched_arity: int | None = None
             next_toks: set[int] = set()
-            for name, (_, arity) in self.dynamic_tools.items():
+            for name, (_, arity) in self.tools.items():
                 if not ((arity == 0 and eff_depth < MAX_STACK) or (arity == 1 and eff_depth >= 1)):
                     continue
                 seq = self._call_seqs[name]
@@ -694,11 +672,8 @@ class Interpreter:
             elif name in UNARY_OPS or name in ("<drop>", "<observe>", "<print>"):
                 if eff_depth >= 1:
                     allowed.append(aid)
-            elif name in TOOL_NAMES:
-                if eff_depth >= 1 and eff_calls < MAX_CALLS:
-                    allowed.append(aid)
             elif name == "<call>":
-                if self._has_callable_dynamic_tool(eff_depth, eff_calls):
+                if self._has_callable_tool(eff_depth, eff_calls):
                     allowed.append(aid)
             elif name == "<if>":
                 if eff_depth >= 1 and len(self.frames) < MAX_DEPTH:
@@ -713,15 +688,10 @@ class Interpreter:
     def mask(self, vocab_size: int = VOCAB_SIZE):
         import torch
         m = torch.zeros(vocab_size, dtype=torch.bool)
-        ids = self.valid_ids(vocab_size)
+        ids = self.valid_ids()
         if ids:
             m[torch.tensor(ids, dtype=torch.long)] = True
         return m
-
-    def pop_observations(self) -> list[str]:
-        obs, self.observations = self.observations, []
-        self._obs_keep = []
-        return obs
 
     def pop_observations_meta(self) -> list[tuple[str, bool]]:
         obs, keep = self.observations, self._obs_keep
@@ -740,13 +710,3 @@ class Interpreter:
             terminated=self.terminated,
             error=self.error,
         )
-
-
-def run_program(tok, ids, tools=None, start_in_exec: bool = False) -> dict:
-    """Offline helper: execute a token sequence through the interpreter."""
-    it = Interpreter(tok, tools=tools, start_in_exec=start_in_exec)
-    for t in ids:
-        it.feed(int(t))
-        if it.error is not None:
-            break
-    return it.result()

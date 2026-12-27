@@ -36,13 +36,13 @@
 <rect x="648" y="72" width="232" height="192" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>
 <text x="662" y="96" font-size="12" font-weight="700" fill="#0f172a">Legend &amp; Val Policy Loss</text>
 <rect x="662" y="110" width="12" height="12" rx="3" fill="#2563eb"/>
-<text x="680" y="120" font-size="11" font-weight="600" fill="#1e293b">base.pt + policy mask (v3/v4)</text>
+<text x="680" y="120" font-size="11" font-weight="600" fill="#1e293b">base.pt + policy mask</text>
 <text x="680" y="133" font-size="10" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace">val policy loss: 0.0022</text>
 <rect x="662" y="142" width="12" height="12" rx="3" fill="#64748b"/>
 <text x="680" y="152" font-size="11" font-weight="600" fill="#1e293b">scratch + policy mask</text>
 <text x="680" y="165" font-size="10" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace">val policy loss: 0.0148 (6.7×)</text>
 <rect x="662" y="174" width="12" height="12" rx="3" fill="#ef4444"/>
-<text x="680" y="184" font-size="11" font-weight="600" fill="#1e293b">base.pt + unmasked (v2 style)</text>
+<text x="680" y="184" font-size="11" font-weight="600" fill="#1e293b">base.pt + unmasked loss</text>
 <text x="680" y="197" font-size="10" fill="#64748b" font-family="ui-monospace, 'SF Mono', Menlo, monospace">val policy loss: 0.0031</text>
 <text x="662" y="226" font-size="10.5" fill="#334155">Unmasked training memorizes</text>
 <text x="662" y="241" font-size="10.5" fill="#334155">which secrets return =1; (6.2%).</text>

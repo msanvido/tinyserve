@@ -352,5 +352,4 @@ class TinyEngine:
                 result = ev["result"]
             elif on_token is not None:
                 on_token(ev)
-        self.cost, self.calls = result.cost, result.calls
         return result

@@ -1,11 +1,11 @@
 """Train the inline action-token model (weights/fc.pt) from the TinyStories base checkpoint.
 
-    python train.py                           # default: 75k compute + 20k base.pt prose replay, 4000 steps
+    python train.py                           # default: 75k core + 25k algos + 35k prose replay, 5500 steps
     python train.py --n_prose 0               # ablation: no prose replay (catastrophic forgetting)
     python train.py --scratch --n_prose 0     # ablation: random init instead of TinyStories base
     python train.py --no-obs-mask             # ablation: unmasked loss on prompts & observations
 
-Key training principles (v3):
+Key training principles:
   1. Example-aligned padded batches: every example starts cleanly at position 0 (matching
      inference) with zero cross-document attention leakage across <|endoftext|>.
   2. Exact loss masking (ignore_index = -100): on compute tasks, gradients apply ONLY to
@@ -13,9 +13,11 @@ Key training principles (v3):
      tokens or injected observations ("=v;", "=ERR:div0;"). Following Toolformer / ToRA.
   3. Zero-download Generative Replay (Shin et al. 2017): samples diverse prose stories from
      the frozen weights/base.pt checkpoint (both full stories and mid-story word-boundary
-     slices, ~24% of the mix) with zero <exec> tokens. Minimizing cross-entropy on x ~ p_base
-     minimizes KL(p_base || p_theta), preserving general English fluency and teaching the
-     model *when NOT to emit <exec>*.
+     slices) with zero <exec> tokens. Minimizing cross-entropy on x ~ p_base minimizes
+     KL(p_base || p_theta), preserving general English fluency and teaching the model
+     *when NOT to emit <exec>*.
+  4. Ephemeral <exec> compaction alignment: splits multi-block traces into exact
+     post-compaction segments so training matches inference KV-cache eviction.
 """
 from __future__ import annotations
 
@@ -277,9 +279,9 @@ def main():
     tr_compute = make_dataset(tok, a.n_train, seed=1, split="train")
     algo_rng = random.Random(11)
     tr_algos = [make_algo_task(tok, algo_rng, algo_rng.choice(ALGO_FAMILIES), split="train") for _ in range(a.n_algos)]
-    va_compute = make_dataset(tok, a.n_val, seed=2, split="train")
-    va_algos = [make_algo_task(tok, random.Random(22 + i), ALGO_FAMILIES[i % len(ALGO_FAMILIES)], split="train") for i in range(400)] if a.n_algos > 0 else []
-    va_all = va_algos[:160] + va_compute[:480]
+    va_compute = make_dataset(tok, min(a.n_val, 480), seed=2, split="train")
+    va_algos = [make_algo_task(tok, random.Random(22 + i), ALGO_FAMILIES[i % len(ALGO_FAMILIES)], split="train") for i in range(160)] if a.n_algos > 0 else []
+    va_all = va_algos + va_compute
     if compact_exec:
         tr_compute = expand_compacted_examples(tr_compute)
         tr_algos = expand_compacted_examples(tr_algos)
