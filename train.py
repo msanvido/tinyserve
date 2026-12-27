@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import random
 import time
 
@@ -59,22 +60,39 @@ def build_model(base_path: str | None, device: str, scratch: bool = False):
 
 @torch.no_grad()
 def sample_base_prose(base_path: str, tok: BPETokenizer, n_examples: int, device: str = "cpu",
-                      seed: int = 42, n_unique: int = 3072, seq_len: int = 96) -> list[dict]:
+                      seed: int = 42, n_unique: int = 3072, seq_len: int = 96,
+                      cache_path: str | None = None) -> list[dict]:
     """Generate zero-download prose replay examples directly from frozen weights/base.pt.
 
     Uses batched KV-cached sampling at temp=0.95 (top_k=80) to draw stories from p_base,
     then constructs both full-story starts and random word-boundary slices so lowercase
     free-text prompts (e.g. 'the quick fox jumped over') stay in TEXT mode.
+    When cache_path is set, caches generated slices on disk so subsequent runs skip rollout.
     """
     if n_examples <= 0:
         return []
-    ck = torch.load(base_path, map_location=device, weights_only=False)
+    st_base = os.stat(base_path)
+    cache_key = (os.path.basename(base_path), st_base.st_size, int(st_base.st_mtime), n_examples, seed, n_unique, seq_len)
+    cache_store: dict = {}
+    if cache_path and os.path.exists(cache_path):
+        try:
+            loaded = torch.load(cache_path, map_location="cpu", weights_only=False)
+            if isinstance(loaded, dict):
+                cache_store = loaded
+                if cache_key in cache_store:
+                    return cache_store[cache_key]
+        except Exception:
+            cache_store = {}
+
+    # Autoregressive 1-token rollout is much faster on CPU than launching 96 tiny MPS kernels
+    rollout_dev = "cpu" if str(device).startswith("mps") else device
+    ck = torch.load(base_path, map_location=rollout_dev, weights_only=False)
     cfg = Config(**{k: v for k, v in ck["config"].items() if k in Config.__dataclass_fields__})
-    base = Transformer(cfg).to(device)
+    base = Transformer(cfg).to(rollout_dev)
     base.load_state_dict(ck["model"])
     base.eval()
 
-    g = torch.Generator(device=device).manual_seed(seed)
+    g = torch.Generator(device=rollout_dev).manual_seed(seed)
     mm = base.model
     H, D, C = cfg.n_heads, cfg.d_model // cfg.n_heads, cfg.d_model
     batch_sz = 256
@@ -83,10 +101,10 @@ def sample_base_prose(base_path: str, tok: BPETokenizer, n_examples: int, device
 
     while len(stories) < n_unique:
         B = min(batch_sz, n_unique - len(stories))
-        ks = [torch.empty(B, H, seq_len, D, device=device) for _ in range(cfg.n_layers)]
-        vs = [torch.empty(B, H, seq_len, D, device=device) for _ in range(cfg.n_layers)]
-        cur = torch.full((B, 1), tok.special_id, dtype=torch.long, device=device)
-        out = torch.empty(B, seq_len, dtype=torch.long, device=device)
+        ks = [torch.empty(B, H, seq_len, D, device=rollout_dev) for _ in range(cfg.n_layers)]
+        vs = [torch.empty(B, H, seq_len, D, device=rollout_dev) for _ in range(cfg.n_layers)]
+        cur = torch.full((B, 1), tok.special_id, dtype=torch.long, device=rollout_dev)
+        out = torch.empty(B, seq_len, dtype=torch.long, device=rollout_dev)
         for pos in range(seq_len):
             x = mm.embed_tokens(cur)
             cos, sin = mm.rope_cos[pos:pos + 1], mm.rope_sin[pos:pos + 1]
@@ -132,6 +150,13 @@ def sample_base_prose(base_path: str, tok: BPETokenizer, n_examples: int, device
             if len(seq) < 12:
                 seq = s
         examples.append({"fam": "prose", "ids": seq, "loss_mask": [1] * len(seq)})
+    if cache_path:
+        try:
+            cache_store[cache_key] = examples
+            os.makedirs(os.path.dirname(cache_path) or ".", exist_ok=True)
+            torch.save(cache_store, cache_path)
+        except Exception:
+            pass
     return examples
 
 
@@ -223,11 +248,74 @@ def expand_compacted_examples(examples: list[dict]) -> list[dict]:
     return out
 
 
-def make_batch(examples: list[dict], indices: list[int], mask_obs: bool = True, max_seq_len: int = 256):
+def masked_cross_entropy(logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+    """Exact cross-entropy with ignore_index=-100 that also works cleanly on PyTorch 2.0.x MPS
+    (avoids a Metal nll_loss SIGBUS on ignore_index=-100 while matching F.cross_entropy to ~1e-7)."""
+    if logits.device.type == "mps":
+        valid = targets.ne(-100)
+        safe_t = targets.clamp_min(0)
+        logp = F.log_softmax(logits, dim=-1)
+        nll = -logp.gather(-1, safe_t.unsqueeze(-1)).squeeze(-1)
+        return (nll * valid).sum() / valid.sum().clamp_min(1)
+    return F.cross_entropy(logits, targets, ignore_index=-100)
+
+
+LENGTH_BUCKETS = (32, 64, 96, 128, 192, 256)
+
+
+def _quantize_len(max_len: int, max_seq_len: int = 256) -> int:
+    """Round batch sequence length up to a small fixed bucket (avoids MPSGraph / CUDA recompilation)."""
+    for b in LENGTH_BUCKETS:
+        if max_len <= b:
+            return min(b, max_seq_len)
+    return max_seq_len
+
+
+class LengthBucketSampler:
+    """Group examples into fixed length buckets to eliminate padding waste AND avoid
+    per-shape Metal/MPSGraph shader recompilation (at most 6 distinct tensor shapes)."""
+
+    def __init__(self, examples: list[dict], batch_size: int, seed: int = 0, max_seq_len: int = 256):
+        self.batch_size = batch_size
+        self.rng = random.Random(seed)
+        self._groups: dict[int, list[int]] = {}
+        for i, ex in enumerate(examples):
+            L = min(len(ex["ids"]), max_seq_len)
+            b = _quantize_len(L, max_seq_len)
+            self._groups.setdefault(b, []).append(i)
+        self._batches: list[list[int]] = []
+        self._pos = 0
+        self._refill()
+
+    def _refill(self):
+        B = self.batch_size
+        batches: list[list[int]] = []
+        for idxs in self._groups.values():
+            pool = list(idxs)
+            self.rng.shuffle(pool)
+            n_full = (len(pool) // B) * B
+            for i in range(0, n_full, B):
+                batches.append(pool[i:i + B])
+        self.rng.shuffle(batches)
+        self._batches = batches
+        self._pos = 0
+
+    def next_batch(self) -> list[int]:
+        if self._pos >= len(self._batches):
+            self._refill()
+        b = self._batches[self._pos]
+        self._pos += 1
+        return b
+
+
+def make_batch(examples: list[dict], indices: list[int], mask_obs: bool = True, max_seq_len: int = 256,
+               quantize_len: bool = False):
     """Build an example-aligned padded (x, y) batch with -100 on prompt/observation/pad targets."""
     seqs = [examples[i]["ids"][:max_seq_len] for i in indices]
     masks = [examples[i]["loss_mask"][:max_seq_len] for i in indices]
     max_len = max(len(s) for s in seqs)
+    if quantize_len:
+        max_len = _quantize_len(max_len, max_seq_len)
     B = len(seqs)
     x = torch.full((B, max_len - 1), EOS_ID, dtype=torch.long)
     y = torch.full((B, max_len - 1), -100, dtype=torch.long)
@@ -248,13 +336,15 @@ def main():
     ap.add_argument("--prose-base", default="weights/base.pt", help="frozen base checkpoint for prose replay")
     ap.add_argument("--out", default="weights/fc.pt")
     ap.add_argument("--log", default="weights/train_log.json", help="JSON metrics log path")
-    ap.add_argument("--steps", type=int, default=5500)
-    ap.add_argument("--batch", type=int, default=32)
-    ap.add_argument("--lr", type=float, default=2.0e-3)
+    ap.add_argument("--steps", type=int, default=2000)
+    ap.add_argument("--batch", type=int, default=128)
+    ap.add_argument("--lr", type=float, default=3.0e-3)
     ap.add_argument("--n_train", type=int, default=75000)
     ap.add_argument("--n_algos", type=int, default=25000, help="modular stack algorithms (gcd, quad, sort3, collatz)")
     ap.add_argument("--n_val", type=int, default=2500)
     ap.add_argument("--n_prose", type=int, default=35000, help="generative prose replay samples from base.pt")
+    ap.add_argument("--prose-cache", default="weights/prose_cache.pt", help="disk cache for base.pt prose replay ('' to disable)")
+    ap.add_argument("--no-bucket", action="store_true", help="disable length-bucketed batching (random padding)")
     ap.add_argument("--device", default="auto")
     ap.add_argument("--seed", type=int, default=1337)
     ap.add_argument("--scratch", action="store_true", help="ablation: train from random init")
@@ -291,13 +381,14 @@ def main():
         tr_compute = expand_compacted_examples(tr_compute)
         tr_algos = expand_compacted_examples(tr_algos)
         va_all = expand_compacted_examples(va_all)
-    tr_prose = sample_base_prose(a.prose_base, tok, a.n_prose, device=device, seed=42) if a.n_prose > 0 else []
-    va_prose = sample_base_prose(a.prose_base, tok, 256, device=device, seed=999, n_unique=256) if a.n_prose > 0 else []
+    prose_cache = a.prose_cache or None
+    tr_prose = sample_base_prose(a.prose_base, tok, a.n_prose, device=device, seed=42, cache_path=prose_cache) if a.n_prose > 0 else []
+    va_prose = sample_base_prose(a.prose_base, tok, 256, device=device, seed=999, n_unique=256, cache_path=prose_cache) if a.n_prose > 0 else []
     tr = tr_compute + tr_algos + tr_nc + tr_prose
     tr_toks = sum(len(ex["ids"]) for ex in tr)
     tr_act = sum(sum(ex["loss_mask"]) for ex in tr)
     print(f"data: {len(tr_compute):,} compute + {len(tr_algos):,} algos + {len(tr_nc):,} non-compacted + {len(tr_prose):,} prose = {len(tr):,} train "
-          f"({tr_toks:,} tok, {tr_act:,} supervised) | {len(va_all):,} val  ({time.time() - t0:.1f}s)")
+          f"({tr_toks:,} tok, {tr_act:,} supervised) | {len(va_all):,} val | bucketed={not a.no_bucket}  ({time.time() - t0:.1f}s)")
 
     decay = [p for p in model.parameters() if p.dim() >= 2]
     no_decay = [p for p in model.parameters() if p.dim() < 2]
@@ -305,16 +396,21 @@ def main():
                              {"params": no_decay, "weight_decay": 0.0}],
                             lr=a.lr, betas=(0.9, 0.95), eps=1e-8)
     gen = torch.Generator().manual_seed(a.seed)
+    sampler = None if a.no_bucket else LengthBucketSampler(tr, a.batch, seed=a.seed, max_seq_len=cfg.max_seq_len)
+
+    quantize_len = (device == "mps") and (not a.no_bucket)
 
     @torch.no_grad()
     def eval_loss(dataset, n_max=640):
         model.eval()
         ls = []
-        for s in range(0, min(len(dataset), n_max), a.batch):
-            idx = list(range(s, min(s + a.batch, len(dataset))))
-            x, y = make_batch(dataset, idx, mask_obs=True, max_seq_len=cfg.max_seq_len)
-            ls.append(F.cross_entropy(model(x.to(device)).reshape(-1, cfg.vocab_size),
-                                      y.to(device).reshape(-1), ignore_index=-100).item())
+        n = min(len(dataset), n_max)
+        order = sorted(range(n), key=lambda i: len(dataset[i]["ids"]))
+        for s in range(0, n, a.batch):
+            idx = order[s:min(s + a.batch, n)]
+            x, y = make_batch(dataset, idx, mask_obs=True, max_seq_len=cfg.max_seq_len, quantize_len=quantize_len)
+            ls.append(masked_cross_entropy(model(x.to(device)).reshape(-1, cfg.vocab_size),
+                                           y.to(device).reshape(-1)).item())
         model.train()
         return sum(ls) / max(1, len(ls))
 
@@ -326,7 +422,8 @@ def main():
                                                  "n_train": a.n_train, "n_prose": a.n_prose,
                                                  "init": "scratch" if a.scratch else a.base,
                                                  "loss_mask": "policy_only" if mask_obs else "full_stream",
-                                                 "compact_exec": compact_exec}}
+                                                 "compact_exec": compact_exec,
+                                                 "bucketed": not a.no_bucket, "device": device}}
     model.train()
     for step in range(a.steps):
         if step < warmup:
@@ -336,11 +433,11 @@ def main():
             lr = a.lr * 0.05 + 0.95 * a.lr * 0.5 * (1 + math.cos(math.pi * prog))
         for g_ in opt.param_groups:
             g_["lr"] = lr
-        idx = torch.randint(len(tr), (a.batch,), generator=gen).tolist()
-        x, y = make_batch(tr, idx, mask_obs=mask_obs, max_seq_len=cfg.max_seq_len)
+        idx = sampler.next_batch() if sampler is not None else torch.randint(len(tr), (a.batch,), generator=gen).tolist()
+        x, y = make_batch(tr, idx, mask_obs=mask_obs, max_seq_len=cfg.max_seq_len, quantize_len=quantize_len)
         seen_tokens += int(x.numel())
         x, y = x.to(device), y.to(device)
-        loss = F.cross_entropy(model(x).reshape(-1, cfg.vocab_size), y.reshape(-1), ignore_index=-100)
+        loss = masked_cross_entropy(model(x).reshape(-1, cfg.vocab_size), y.reshape(-1))
         opt.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -359,7 +456,7 @@ def main():
             if vl < best:
                 best = vl
                 torch.save({
-                    "model": model.state_dict(),
+                    "model": {k: v.detach().cpu() for k, v in model.state_dict().items()},
                     "config": cfg.__dict__,
                     "step": step,
                     "val_loss": vl,
