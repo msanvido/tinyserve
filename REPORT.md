@@ -30,7 +30,7 @@ Four principles make the system simple to explain and reliable in practice:
    and injected observations, mixed with zero-download prose stories sampled from `base.pt` so
    the model preserves English fluency and learns *when NOT to emit `<exec>`*.
 
-Headline held-out results (see Section 5 for full tables): **238/240 (99.2%)** core ID, **79/80
+Headline held-out results (see Section 5 for full tables): **239/240 (99.6%)** core ID, **79/80
 (98.8%)** stack algorithms, **12/12 (100%)** zero-shot algorithmic length generalization, **60/60
 (100%)** compositional OOD expressions, **5/5** verbal OOD, **5/5** zero-shot dynamic `<call>`
 tools, **16/16** held-out binary search, **144/150 (96.0%)** real Iris (`150/150` tree match),
@@ -61,7 +61,7 @@ on **writing programs, reading observations, and speaking**.
 | group | tokens (ids 1024..1047) | semantics |
 |---|---|---|
 | Mode switch | `<exec>`, `<end>` | Enter ISA execution mode; top-level `<end>` exits back to text mode (nested `<end>` closes `<if>`) |
-| Constants & stack | `<i32.const> <0..999>`, `<i32.neg>`, `<i32.abs>`, `<dup>`, `<drop>`, `<swap>` | Push unsigned decimal immediate (`0..999`), negate, abs, duplicate, pop, or swap top two items |
+| Constants & stack | `<i32.const> <0..99999>`, `<i32.neg>`, `<i32.abs>`, `<dup>`, `<drop>`, `<swap>` | Push non-negative decimal immediate (`0..99999`, up to 5 digits), negate, abs, duplicate, pop, or swap top two items |
 | Exact `i32` ALU | `<i32.add>`, `<i32.sub>`, `<i32.mul>`, `<i32.div>`, `<i32.rem>`, `<i32.sqrt>`, `<i32.pow>` | Signed 32-bit `[-2^31, 2^31-1]`, exact integer truncating div/rem, `isqrt`, O(1)-guarded `pow`; faults inject `=ERR:div0;` / `=ERR:ovf;` / `=ERR:neg;` |
 | Comparisons | `<i32.eqz>`, `<i32.lt>` | Push `1` or `0` |
 | Scratchpad | `<local.get> <0..7>`, `<local.set> <0..7>` | 8 persistent `i32` slots (indices strictly validated to `0..7`) |
@@ -70,7 +70,7 @@ on **writing programs, reading observations, and speaking**.
 | Observations | `<observe>`, `<print>` | `<observe>` pops `x` → ephemeral internal `=x;` (evicted on `<end>`, not in `output`); `<print>` pops `x` → user `output` and kept `=x;` |
 
 Enforced runtime limits: `MAX_STACK=16`, `MAX_CALLS=32`, `MAX_STEPS=400` (counted even in skipped
-branches), `MAX_DEPTH=3`, `MAX_DIGITS=3`, `N_LOCALS=8`, `I32_MIN..I32_MAX`.
+branches), `MAX_DEPTH=3`, `MAX_DIGITS=5`, `N_LOCALS=8`, `I32_MIN..I32_MAX`.
 
 ### Why static validation + observable faults matters
 In earlier prototypes, `valid_ids()` cloned the interpreter and executed candidate tokens — which
@@ -130,10 +130,10 @@ respond honestly.
 * **Zero-download generative prose replay**: `train.py` samples 3,072 stories directly from frozen
   `weights/base.pt` (`temp=0.95, top_k=80`) and expands them into 35,000 full-story and lowercase
   word-boundary slices with zero `<exec>` tokens.
-* **Schedule**: `5,500` steps (+ 2,000-step polish at `lr=8e-4`), `batch=32`, AdamW (`lr=2.0e-3`,
-  150-step warmup, cosine decay to `1.0e-4`, `wd=0.1` on 2D weights, `grad_clip=1.0`, seed `1337`).
-* **Logged run (`weights/train_log.json`, 5,500 steps)**: **val policy loss `0.0201`**, **val prose
-  loss `1.7738`** (polished to `val policy loss 0.0186`).
+* **Schedule**: `5,500` steps, `batch=32`, AdamW (`lr=2.0e-3`, 150-step warmup, cosine decay to
+  `1.0e-4`, `wd=0.1` on 2D weights, `grad_clip=1.0`, seed `1337`).
+* **Logged run (`weights/train_log.json`, 5,500 steps)**: final **val policy loss `0.0115`**,
+  **val prose loss `1.7464`**.
 
 ![SFT training curves](assets/sft_loss.svg)
 
@@ -162,14 +162,14 @@ python -m tinyserve.cli "search: 0..63 =>" --secret 41
 
 | controller | correct | grammar errors | mean cost (pos) |
 |---|---:|---:|---:|
-| greedy, constrained | **238/240 (99.2%)** | 0 | 65.3 |
-| sampling (`temp=0.8, top_k=50`), constrained | **238/240 (99.2%)** | 0 | 65.4 |
-| hot sampling (`temp=1.5, top_k=200`), constrained | **185/240 (77.1%)** | **0** | 70.9 |
-| hot sampling (`temp=1.5, top_k=200`), unconstrained | 148/240 (61.7%) | 63 | 61.1 |
+| greedy, constrained | **239/240 (99.6%)** | 0 | 65.5 |
+| sampling (`temp=0.8, top_k=50`), constrained | **237/240 (98.8%)** | 0 | 65.5 |
+| hot sampling (`temp=1.5, top_k=200`), constrained | **196/240 (81.7%)** | **0** | 70.1 |
+| hot sampling (`temp=1.5, top_k=200`), unconstrained | 162/240 (67.5%) | 58 | 60.9 |
 
 Per-family (greedy): `expr 20/20`, `div_err 20/20`, `sort2 20/20`, `clamp 20/20`, `iris 20/20`,
-`adapt 20/20`, `search 20/20`, `word 19/20`, `verbal 20/20`, `chain_exec 20/20`,
-`imperative 20/20`, `dyn_tool 19/20`.
+`adapt 20/20`, `search 20/20`, `word 20/20`, `verbal 20/20`, `chain_exec 20/20`,
+`imperative 19/20`, `dyn_tool 20/20`.
 
 ### 5.2 Out-of-distribution generalization & real-world Iris
 

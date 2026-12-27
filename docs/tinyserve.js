@@ -31,7 +31,7 @@ const MAX_STACK = 16;
 const MAX_CALLS = 32;
 const MAX_STEPS = 400;
 const MAX_DEPTH = 3;
-const MAX_DIGITS = 3;
+const MAX_DIGITS = 5;
 const I32_MIN = -2147483648n;
 const I32_MAX = 2147483647n;
 

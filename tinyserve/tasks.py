@@ -41,7 +41,7 @@ FAMILIES = [
     "expr", "div_err", "sort2", "clamp", "iris", "adapt",
     "search", "word", "verbal", "chain_exec", "imperative", "dyn_tool",
 ]
-FAMILY_WEIGHTS = [0.16, 0.06, 0.05, 0.05, 0.05, 0.06, 0.11, 0.09, 0.09, 0.06, 0.09, 0.13]
+FAMILY_WEIGHTS = [0.15, 0.06, 0.05, 0.05, 0.05, 0.06, 0.11, 0.12, 0.09, 0.06, 0.09, 0.11]
 
 BIN_TOK = {
     "+": A["<i32.add>"], "-": A["<i32.sub>"], "*": A["<i32.mul>"],
@@ -162,6 +162,11 @@ def _eval_bin(op: str, a: int, b: int) -> int:
     raise ValueError(op)
 
 
+def _ws_qa(prompt: str, rng: random.Random) -> str:
+    """lm-evaluation-harness style Q/A whitespace variant: blank-line separated (40%) vs single-space."""
+    if rng.random() < 0.4 and prompt.endswith("A:"):
+        return chr(10) + chr(10) + prompt[:-2].rstrip() + chr(10) + chr(10) + "A:"
+    return prompt
 # ------------------------------------------------------------------ expression compiler
 def _make_expr_node(tok, rng: random.Random, kind: str, split: str):
     if kind == "bin3":
@@ -253,6 +258,49 @@ def _make_expr_node(tok, rng: random.Random, kind: str, split: str):
         code = _push_const(a) + _push_const(b) + _push_const(c) + [BIN_TOK[op2], BIN_TOK[op1]]
         return f"{a} {op1} ({b} {op2} {c})", code, _eval_bin(op1, a, v2)
 
+    if kind == "multistep4":   # BBH multistep_arithmetic_two style: ((s1) op (s2)), 4 signed ints per side, +-* with precedence
+        def _side():
+            nums = [rng.choice([-1, 1]) * rng.randrange(0, 10) for _ in range(4)]
+            ops = [rng.choice(["+", "-", "*"]) for _ in range(3)]
+            txt = str(nums[0])
+            terms = [(1, [nums[0]])]                     # (sign, factors of the product term)
+            for i, o in enumerate(ops):
+                txt += f" {o} {nums[i + 1]}"
+                if o == "*":
+                    terms[-1][1].append(nums[i + 1])
+                else:
+                    terms.append((1 if o == "+" else -1, [nums[i + 1]]))
+            return txt, terms
+
+        def _emit(terms):
+            code = []
+            for ti, (sign, fac) in enumerate(terms):
+                for fi, f in enumerate(fac):
+                    code += _push_const(f)
+                    if fi > 0:
+                        code.append(A["<i32.mul>"])
+                if ti > 0:
+                    code.append(A["<i32.add>"] if sign > 0 else A["<i32.sub>"])
+            return code
+
+        def _val(terms):
+            v = 0
+            for sign, fac in terms:
+                p_ = 1
+                for f in fac:
+                    p_ *= f
+                v += sign * p_
+            return v
+
+        lt, lterms = _side()
+        rt, rterms = _side()
+        op = rng.choice(["+", "-", "*"])
+        txt = f"(({lt}) {op} ({rt}))"
+        lv, rv = _val(lterms), _val(rterms)
+        val = {"+": lv + rv, "-": lv - rv, "*": lv * rv}[op]
+        code = _emit(lterms) + _emit(rterms) + [BIN_TOK[op]]
+        return txt, code, _check_i32(val)
+
     # depth 3: (a op1 b) op2 (c op3 d)  [HOLDOUT: (a + b) * (c - d)]
     while True:
         op1 = rng.choice(["+", "-"])
@@ -271,6 +319,7 @@ def _make_expr_node(tok, rng: random.Random, kind: str, split: str):
 EXPR_KINDS = [
     "bin3", "divrem", "math_new", "neg", "unary", "chain",
     "fn_op", "fn_of_bin", "paren_left", "paren_right", "depth3",
+    "multistep4", "multistep4",
 ]
 
 
@@ -445,7 +494,7 @@ def make_task(tok, rng: random.Random, fam: str | None = None, split: str = "tra
         tools = {"probe": make_probe_oracle(secret)}
 
     elif fam == "word":
-        tpl = rng.randrange(7)
+        tpl = rng.randrange(8)
         name = rng.choice(NAMES)
         item = rng.choice(ITEMS)
         if tpl == 0:
@@ -454,14 +503,14 @@ def make_task(tok, rng: random.Random, fam: str | None = None, split: str = "tra
             val = x * y - z
             prompt = f"Q: {name} has {x} boxes of {y} {item} and gives away {z}. How many left? A:"
             code = _push_const(x) + _push_const(y) + [A["<i32.mul>"]] + _push_const(z) + [A["<i32.sub>"], PRINT]
-            b.prompt(prompt).emit_text(" Compute ").emit([EX] + code).obs(f"={val};").emit([END]).emit_text(f" {val} {item} left.")
+            b.prompt(_ws_qa(prompt, rng)).emit_text(" Compute ").emit([EX] + code).obs(f"={val};").emit([END]).emit_text(f" {val} {item} left.")
             target, expect_text = [val], f"{val} {item} left."
         elif tpl == 1:
             x, y, z = rng.randrange(1, 40), rng.randrange(1, 40), rng.randrange(2, 30)
             val = (x + y) * z
             prompt = f"Q: {name} buys {x} and {y} {item} at {z} each. Total cost? A:"
             code = _push_const(x) + _push_const(y) + [A["<i32.add>"]] + _push_const(z) + [A["<i32.mul>"], PRINT]
-            b.prompt(prompt).emit_text(" Compute ").emit([EX] + code).obs(f"={val};").emit([END]).emit_text(f" Total cost is {val}.")
+            b.prompt(_ws_qa(prompt, rng)).emit_text(" Compute ").emit([EX] + code).obs(f"={val};").emit([END]).emit_text(f" Total cost is {val}.")
             target, expect_text = [val], f"Total cost is {val}."
         elif tpl == 2:
             x = rng.randrange(5, 150)
@@ -469,36 +518,37 @@ def make_task(tok, rng: random.Random, fam: str | None = None, split: str = "tra
             prompt = f"Q: Share {x} {item} among {y} friends. How many each? A:"
             if y == 0:
                 code = _push_const(x) + _push_const(0) + [A["<i32.div>"]]
-                b.prompt(prompt).emit_text(" Compute ").emit([EX] + code).obs("=ERR:div0;").emit([END]).emit_text(" Cannot divide by zero.")
+                b.prompt(_ws_qa(prompt, rng)).emit_text(" Compute ").emit([EX] + code).obs("=ERR:div0;").emit([END]).emit_text(" Cannot divide by zero.")
                 target, faults, expect_text = [], ["div0"], "Cannot divide by zero."
             else:
                 val = _trunc_div(x, y)
                 code = _push_const(x) + _push_const(y) + [A["<i32.div>"], PRINT]
-                b.prompt(prompt).emit_text(" Compute ").emit([EX] + code).obs(f"={val};").emit([END]).emit_text(f" Each gets {val}.")
+                b.prompt(_ws_qa(prompt, rng)).emit_text(" Compute ").emit([EX] + code).obs(f"={val};").emit([END]).emit_text(f" Each gets {val}.")
                 target, expect_text = [val], f"Each gets {val}."
         elif tpl == 3:
             x, y = rng.randrange(10, 200), rng.randrange(2, 15)
             val = _trunc_rem(x, y)
             prompt = f"Q: Pack {x} {item} in groups of {y}. Left over? A:"
             code = _push_const(x) + _push_const(y) + [A["<i32.rem>"], PRINT]
-            b.prompt(prompt).emit_text(" Compute ").emit([EX] + code).obs(f"={val};").emit([END]).emit_text(f" {val} left over.")
+            b.prompt(_ws_qa(prompt, rng)).emit_text(" Compute ").emit([EX] + code).obs(f"={val};").emit([END]).emit_text(f" {val} left over.")
             target, expect_text = [val], f"{val} left over."
         elif tpl == 4:
-            x, y = _rand_int_balanced(rng, 3), _rand_int_balanced(rng, 3)
             op_word, op_sym = rng.choice([("plus", "+"), ("minus", "-"), ("times", "*")])
+            maxd = 4 if op_sym == "*" else 5          # 4-5 digit + / -, 4 digit x (stays inside i32)
+            x, y = _rand_int_balanced(rng, maxd), _rand_int_balanced(rng, maxd)
             val = _eval_bin(op_sym, x, y)
             prompt = f"Q: What is {x} {op_word} {y}? A:"
             code = _push_const(x) + _push_const(y) + [BIN_TOK[op_sym], PRINT]
-            b.prompt(prompt).emit_text(" Compute ").emit([EX] + code).obs(f"={val};").emit([END]).emit_text(f" The answer is {val}.")
+            b.prompt(_ws_qa(prompt, rng)).emit_text(" Compute ").emit([EX] + code).obs(f"={val};").emit([END]).emit_text(f" The answer is {val}.")
             target, expect_text = [val], f"The answer is {val}."
         elif tpl == 5:
             x, y = rng.randrange(0, 50), rng.randrange(1, 80)
             val = x - y
             prompt = f"Q: Start at {x} and drop by {y}. New value? A:"
             code = _push_const(x) + _push_const(y) + [A["<i32.sub>"], PRINT]
-            b.prompt(prompt).emit_text(" Compute ").emit([EX] + code).obs(f"={val};").emit([END]).emit_text(f" New value is {val}.")
+            b.prompt(_ws_qa(prompt, rng)).emit_text(" Compute ").emit([EX] + code).obs(f"={val};").emit([END]).emit_text(f" New value is {val}.")
             target, expect_text = [val], f"New value is {val}."
-        else:
+        elif tpl == 6:
             x, y = _rand_int_balanced(rng, 3), _rand_int_balanced(rng, 3)
             val = max(x, y)
             prompt = f"Q: Which is bigger, {x} or {y}? A:"
@@ -508,8 +558,17 @@ def make_task(tok, rng: random.Random, fam: str | None = None, split: str = "tra
                 + [GET] + _digits(0) + [GET] + _digits(1) + [LT, IF]
                 + [GET] + _digits(1) + [ELSE] + [GET] + _digits(0) + [END, PRINT]
             )
-            b.prompt(prompt).emit_text(" Compute ").emit([EX] + code).obs(f"={val};").emit([END]).emit_text(f" {val} is bigger.")
+            b.prompt(_ws_qa(prompt, rng)).emit_text(" Compute ").emit([EX] + code).obs(f"={val};").emit([END]).emit_text(f" {val} is bigger.")
             target, expect_text = [val], f"{val} is bigger."
+        else:  # tpl == 7: parenthesised three-operation arithmetic  "(9 + 8) * 2"
+            a, b_, c = (rng.randrange(0, 10) if rng.random() < 0.8 else rng.randrange(0, 100) for _ in range(3))
+            op1, op2 = rng.choice(["+", "-", "*"]), rng.choice(["+", "-", "*"])
+            v1 = _eval_bin(op1, a, b_)
+            val = _eval_bin(op2, v1, c)
+            prompt = f"Q: What is ({a} {op1} {b_}) {op2} {c}? A:"
+            code = _push_const(a) + _push_const(b_) + [BIN_TOK[op1]] + _push_const(c) + [BIN_TOK[op2], PRINT]
+            b.prompt(_ws_qa(prompt, rng)).emit_text(" Compute ").emit([EX] + code).obs(f"={val};").emit([END]).emit_text(f" The answer is {val}.")
+            target, expect_text = [val], f"The answer is {val}."
 
     elif fam == "verbal":
         tpl = rng.randrange(4)
@@ -659,7 +718,7 @@ def make_task(tok, rng: random.Random, fam: str | None = None, split: str = "tra
 
     else:  # dyn_tool: prompt-declared dynamic external tools via <call>name
         pool = DYN_TOOL_TRAIN_NAMES if split == "train" else DYN_TOOL_OOD_NAMES
-        tpl = rng.randrange(6)
+        tpl = rng.randrange(7)
         sep = rng.choice(["", " "])
         if tpl in (0, 1):  # single 0-arg tool + arithmetic/math (incl. user's exact format!)
             tname = _sample_dyn_name(rng, pool, split)
@@ -733,7 +792,7 @@ def make_task(tok, rng: random.Random, fam: str | None = None, split: str = "tra
             b.prompt(prompt).emit_text(" ").emit([EX] + code).obs(f"={val};").emit([END]).emit_text(f" The answer is {val}.")
             target, expect_text = [val], f"The answer is {val}."
             tools = {n1: (lambda v=v1: v), n2: (lambda v=v2: v)}
-        else:  # 1-arg dynamic external tool!
+        elif tpl == 5:  # 1-arg dynamic external tool!
             tname = _sample_dyn_name(rng, pool, split)
             x = rng.randrange(1, 60)
             k = rng.randrange(1, 30)
@@ -744,6 +803,39 @@ def make_task(tok, rng: random.Random, fam: str | None = None, split: str = "tra
             b.prompt(prompt).emit_text(" ").emit([EX] + code).obs(f"={val};").emit([END]).emit_text(f" The answer is {val}.")
             target, expect_text = [val], f"The answer is {val}."
             tools = {tname: fn}
+        else:  # tpl == 6: BFCL-style: one declared compound tool + a natural-language request -> call that tool
+            verbs = ["calculate", "compute", "find", "get", "check", "solve", "analyze", "measure", "convert", "estimate"]
+            nouns = ["area", "price", "total", "average", "score", "length", "volume", "rate", "distance", "density"]
+            doms = ["math", "geo", "hotel", "bank", "weather", "shop", "finance", "tax", "trip", "fit"]
+            tname = rng.choice([
+                f"{rng.choice(verbs)}_{rng.choice(nouns)}",
+                f"{rng.choice(doms)}_{rng.choice(verbs)}_{rng.choice(nouns)}",
+                f"{rng.choice(doms)}.{rng.choice(verbs)}_{rng.choice(nouns)}",
+                f"{rng.choice(nouns)}_{rng.choice(verbs)}",
+            ])
+            tv = rng.randrange(0, 100)
+            v0, n0 = rng.choice(verbs), rng.choice(nouns)
+            desc = rng.choice([
+                f"{v0.capitalize()} the {n0} for a given input.",
+                f"{v0.capitalize()} the {n0} of the given {rng.choice(nouns)}.",
+                f"Returns the {n0} for the specified {rng.choice(['value', 'item', 'place', 'case'])}.",
+                f"A tool that can {v0} the {n0}.",
+            ])
+            x, y = rng.randrange(0, 50), rng.randrange(0, 50)
+            question = rng.choice([
+                f"{v0.capitalize()} the {n0}.",
+                f"Find the {n0} of the {rng.choice(nouns)} with {x} units.",
+                f"What is the {n0} when x is {x} and y is {y}?",
+                f"Can you {v0} the {n0} for {rng.choice(['this', 'the given', 'the following'])} {rng.choice(['input', 'item', 'value', 'case'])}?",
+                f"How much is the {n0} for {x} {rng.choice(['items', 'units', 'people', 'dogs'])}?",
+                f"Please {v0} the {n0}.",
+                f"Use the tool to {v0} the {n0} based on the {rng.choice(['description', 'input', 'data'])}.",
+            ])
+            prompt = f"<call:{tname}>{desc}</call>{sep}{question}"
+            code = [CALL] + tok.encode(tname) + [PRINT]
+            b.prompt(prompt).emit_text(" ").emit([EX] + code).obs(f"={tv};").emit([END]).emit_text(f" The answer is {tv}.")
+            target, expect_text = [tv], f"The answer is {tv}."
+            tools = {tname: (lambda v=tv: v)}
 
     ids, loss_mask = b.finish()
     return dict(

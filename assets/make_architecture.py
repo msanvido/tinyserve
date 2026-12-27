@@ -202,7 +202,7 @@ for i, (title, f, st, tc, rows) in enumerate(tb):
 
 # ---------------- results strip
 text(30, 866, "held-out:", size=10.5, fill="#64748b", weight="650")
-pills = ["238/240 core tasks", "79/80 stack algos", "12/12 length generalization", "60/60 compositional OOD",
+pills = ["239/240 core tasks", "79/80 stack algos", "12/12 length generalization", "60/60 compositional OOD",
          "16/16 binary search", "144/150 Iris", "10/10 prose retention", "22/22 Py↔JS parity"]
 px = 96
 for p in pills:

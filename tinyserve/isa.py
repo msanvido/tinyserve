@@ -7,7 +7,7 @@ Vocab = 1024 BPE text tokens + 24 action tokens (ids 1024..1047):
     <end>                      close an <if> block, or exit execution mode back to text
 
   Stack & exact signed 32-bit (i32) arithmetic:
-    <i32.const> <0..999>       push non-negative decimal integer
+    <i32.const> <0..99999>     push non-negative decimal integer
     <i32.neg> <i32.abs>        unary negation / absolute value (ovf on I32_MIN)
     <i32.add> <i32.sub> <i32.mul>   pop b, pop a, push a op b (traps =ERR:ovf; on overflow)
     <i32.div> <i32.rem>        exact truncating div/rem toward 0 (traps =ERR:div0; if b == 0)
@@ -61,7 +61,7 @@ MAX_STACK = 16
 MAX_CALLS = 32
 MAX_STEPS = 400
 MAX_DEPTH = 3          # max nested <if>
-MAX_DIGITS = 3         # const immediates 0..999
+MAX_DIGITS = 5         # const immediates 0..99999 (4-5 digit operands for exact arithmetic)
 I32_MIN = -(1 << 31)
 I32_MAX = (1 << 31) - 1
 

@@ -29,13 +29,13 @@ observations in the active KV cache (`compact_exec=True`).
    generative prose replay examples sampled from `weights/base.pt`, using **example-aligned padded
    batches**, **policy-only loss masking** (`ignore_index = -100` on prompts and injected
    observations), and **post-compaction trace alignment** (`expand_compacted_examples()`). Logged
-   5,500-step run (`weights/train_log.json`): **val policy loss `0.0201`**, **val prose loss
-   `1.7738`** (polished 2,000 steps to `val policy loss 0.0186`).
+   5,500-step run (`weights/train_log.json`): final **val policy loss `0.0115`**, **val prose loss
+   `1.7464`**.
 
 ## Evaluation (`python bench.py`)
 
-* **Core In-distribution (240 held-out tasks, seed 777)**: **238/240 (99.2%)** greedy and at
-  `temp=0.8`; at `temp=1.5`: **185/240 (77.1%, 0 errors)** constrained vs **148/240 (61.7%, 63
+* **Core In-distribution (240 held-out tasks, seed 777)**: **239/240 (99.6%)** greedy (`237/240`
+  at `temp=0.8`); at `temp=1.5`: **196/240 (81.7%, 0 errors)** constrained vs **162/240 (67.5%, 58
   errors)** unconstrained.
 * **Modular stack algorithms (80 ID + 12 OOD length-gen)**: **79/80 (98.8%)** ID (`gcd`, `quad`,
   `sort3`, `collatz`) and **12/12 (100.0%)** zero-shot length generalization (`gcd` 5–10 steps,
@@ -59,7 +59,7 @@ grammar constraints, observable runtime faults, ephemeral context compaction, an
 masking. Not for production use.
 
 * Specialist model trained on 16 synthetic task families (12 core + 4 stack algorithms; signed
-  `i32`, immediates `0..999`, 8 locals); not a general conversational LLM.
+  `i32`, immediates `0..99999`, 8 locals); not a general conversational LLM.
 * No ISA loop instructions (iteration is autoregressive, bounded by `max_seq_len=256`, with
   ephemeral `<exec>` compaction reclaiming bytecode between blocks).
 * Inherits TinyStories pretraining biases.

@@ -23,6 +23,8 @@ computed.
 pip install -r requirements.txt     # torch only
 python demo.py                      # live token-by-token stream across capabilities
 python bench.py                     # ID + compositional OOD + binary search + Iris + speed
+python eval_riddles.py              # 55 hand-written math riddles + 100 stress tests + 6 invariants (~12s)
+python eval_summary.py              # regenerate EVALUATION.md + docs/evaluation.html (bench + riddles, ~1 min)
 python tests/test_quick.py          # 18 Python correctness, safety, algorithm & compaction checks
 node tests/test_js.mjs              # 13 JS interpreter, engine & web-demo checks
 python tests/test_parity.py         # 22 exact Python <-> JS transcript & compaction parity checks
@@ -116,7 +118,7 @@ output      : []   faults=[]   error=None
 | tokens | effect on the scratchpad (stack + 8 persistent `i32` locals) |
 |---|---|
 | `<exec>` / `<end>` | Enter ISA execution mode; close `<if>` or exit execution mode back to text |
-| `<i32.const> <0..999>` `<i32.neg>` `<i32.abs>` | Push unsigned integer; negate; absolute value |
+| `<i32.const> <0..99999>` `<i32.neg>` `<i32.abs>` | Push non-negative integer (up to 5 digits); negate; absolute value |
 | `<i32.add>` `<i32.sub>` `<i32.mul>` `<i32.div>` `<i32.rem>` `<i32.sqrt>` `<i32.pow>` | Exact signed 32-bit arithmetic; faults trap cleanly to `=ERR:div0;` / `=ERR:ovf;` / `=ERR:neg;` |
 | `<i32.eqz>` `<i32.lt>` | Comparisons → `0` / `1` |
 | `<dup>` `<drop>` `<swap>` | Duplicate, discard, or swap top stack items |
@@ -130,7 +132,7 @@ output      : []   faults=[]   error=None
 
 | evaluation | score | details |
 |---|---:|---|
-| **Core In-distribution** (240 tasks, 12 families) | **238/240 (99.2%)** | Greedy & `temp=0.8` (`238/240`); `temp=1.5`: 185/240 (0 err) vs 148/240 (63 err) |
+| **Core In-distribution** (240 tasks, 12 families) | **239/240 (99.6%)** | Greedy (`237/240` at `temp=0.8`); `temp=1.5`: 196/240 (0 err) vs 162/240 (58 err) |
 | **Modular Stack Algorithms** (`tinyserve/algos.py`, 80 tasks) | **79/80 (98.8%)** | `gcd` 20/20, `quad` 20/20, `sort3` 19/20, `collatz` 20/20 |
 | **Algorithmic Length Generalization** (12 OOD deep runs) | **12/12 (100.0%)** | `gcd` 5–10 steps (6/6, incl. `gcd(233,144)`) · `collatz` 9–10 steps (6/6, incl. `collatz(13)`) |
 | **Compositional OOD** (3 held-out patterns) | **60/60 (100.0%)** | `mix(a)*b` 20/20, `sq(a-b)` 20/20, `(a+b)*(c-d)` 20/20 |
@@ -148,6 +150,59 @@ output      : []   faults=[]   error=None
 ![SFT training curves](assets/sft_loss.svg)
 
 ![Observation-masked GRPO RL curves](assets/grpo_rl.svg)
+
+### Math riddles & stress tests (`python eval_riddles.py`)
+
+A hand-written riddle set (55 items) + structured stress tests + safety invariants:
+
+| section | score | what it shows |
+|---|---:|---|
+| direct spoken arithmetic ("What is 7 plus 5?") | 10/18 | plus/minus/times and 3-op parenthesised phrasings now route to `<exec>` |
+| simple word problems, freely worded | 2/16 | off-template wording mostly stays in prose |
+| classic riddles / tricks | 0/17 | needs language/world reasoning the 987K model does not have |
+| unanswerable / ambiguous | 2/4 abstained | 2/4 hallucinate a number |
+| structured `expr:` arithmetic, 3-digit OOD | 23/24 | exact within the trained grammar |
+| negative operands | 8/8 | |
+| deep OOD compositions (depth 4 / precedence) | 5/16 | only shapes isomorphic to training work (BBH-style depth-4 now trained, see public bench) |
+| observable faults (div0 / ovf / neg) | 5/7 | traps cleanly where the shape was trained; OOD shapes fail |
+| algorithm edge cases (sort3/quad/gcd/collatz) | 12/14 | quad/gcd edges pass; 3-digit sort3, collatz(1) fail |
+| prompt-format robustness (12 + 34) | 10/11 | handles most spacing/punctuation variants |
+| word problems, exact template + unseen nouns/names | 6/6 | template generalises over new words |
+| invariants (determinism, grammar, compaction, tools, limits) | 5/6 | 1/5 non-math prompts ('story about a dog') spuriously emits `<exec>`; collatz(27) self-terminates after 10 of 111 steps |
+
+Bottom line: tiny-serve is a **format specialist** — exact arithmetic, faults, locals and tool
+feedback inside its prompt grammar, generalising over new numbers and nouns — but it has no
+free-form math-riddle reasoning: when the prompt is not in a trained format it simply writes prose.
+
+A dated, auto-generated snapshot of all results (benchmark + riddles + invariants, with code version
+and model hash) lives in [`EVALUATION.md`](EVALUATION.md) and at
+https://msanvido.github.io/tinyserve/evaluation.html — regenerate it with `python eval_summary.py`
+or, on GitHub, **Actions → Regenerate evaluation summary → Run workflow** (workflow_dispatch).
+
+## Public benchmark pilots (separate from core results)
+
+Zero-shot prompts on public benchmarks — kept separate from the core evaluation above, since
+they only probe what a 987K-parameter specialist does out of the box (no fine-tuning on any of
+these datasets). Full protocol, notes and code version: [`PUBLIC_BENCH.md`](PUBLIC_BENCH.md)
+(regenerate with `python eval_public.py`, ~25 s; data cached in gitignored `pretrain/data/public/`).
+
+| benchmark | result (n) |
+|---|---:|
+| lm-eval `arithmetic` 2da / 2ds / 2dm — two-digit +, −, × | **50/50** each |
+| lm-eval `arithmetic` 3da / 3ds — three-digit +, − | **50/50** each |
+| lm-eval `arithmetic` 1dc — single-digit three-op (`(9 + 8) * 2`) | **50/50** |
+| lm-eval `arithmetic` 4da / 4ds — four-digit +, − | 44/50 · 45/50 |
+| lm-eval `arithmetic` 5ds — five-digit subtraction | 18/50 |
+| GSM8K · SVAMP word problems | 0/50 · 0/50 |
+| BBH `multistep_arithmetic_two` | **62/100** |
+| BFCL v3 simple — correct tool named via `<call>` | **22/30** |
+
+Reading: after adding Q/A-template training data for parenthesised 3-op expressions, 4–5 digit
+operands (ISA immediates raised to 5 digits), BBH-shaped depth-4 expressions, and
+declared-tool questions, the model is 50/50 exact on public 2–3 digit arithmetic and 3-op
+expressions, ~90% on 4-digit arithmetic, solves 62/100 zero-shot BBH multistep expressions, and
+names the right BFCL tool 22/30; free-form word problems (GSM8K/SVAMP) and unrelated riddles remain
+out of reach for a 987K model.
 
 ## Interactive Web Demos (`docs/`)
 
@@ -183,8 +238,13 @@ assets/           architecture.svg (+ make_architecture.py), sft_loss.svg, ablat
 demo.py           Live token-by-token CLI showcase
 bench.py          ID + OOD + binary search + real Iris (iris_demo_data.json) + prose + speed benchmark
 export_web.py     Export weights/fc.pt -> docs/{model.bin,model.json,tokenizer.json} (fp16, 1.88 MB)
-docs/             GitHub Pages live in-browser app (chat.html, index.html, tinyserve.js, shared.{js,css}, fp16 weights)
+docs/             GitHub Pages live in-browser app (chat.html, index.html, evaluation.html, tinyserve.js, shared.{js,css}, fp16 weights)
 tests/            test_quick.py (18 checks), test_js.mjs (13 checks), test_parity.py (22 exact parity checks)
+eval_riddles.py   Math riddles + structured stress tests + safety invariants
+eval_public.py    Zero-shot pilots on public benchmarks: lm-eval arithmetic, GSM8K, SVAMP, BBH, BFCL v3
+eval_summary.py   Regenerates EVALUATION.md + docs/evaluation.html (runs bench + riddles)
+EVALUATION.md     Auto-generated evaluation snapshot (do not edit by hand)
+PUBLIC_BENCH.md   Auto-generated public-benchmark pilots (eval_public.py)
 REPORT.md         Full technical report & ablations
 RELATED.md        Literature connections (PAL, Toolformer, ToRA, CodeAct, XGrammar, Outlines, ...)
 MODEL_CARD.md     Model card
