@@ -1,9 +1,9 @@
-"""The model: a 987K-parameter Llama-style transformer (987,264 params).
+"""The model: a 987K-parameter Llama-style transformer (987,392 params).
 
     token embedding -> N x [ RMSNorm -> causal self-attention (RoPE) -> residual
                              RMSNorm -> SwiGLU MLP -> residual ] -> RMSNorm -> lm_head -> logits
 
-Vocab 1048 = 1024 BPE text tokens + 24 action tokens (see isa.py). Parameter names match
+Vocab 1049 = 1024 BPE text tokens + 25 action tokens (see isa.py). Parameter names match
 HuggingFace LlamaForCausalLM. Forward pass only — inference lives in engine.py.
 """
 from __future__ import annotations

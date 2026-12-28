@@ -270,4 +270,83 @@ r_gcd_cmp = eng.generate("gcd: 89 55 =>", GreedyController())
 assert r_gcd_cmp.output == [1] and r_gcd_cmp.context_text == "gcd: 89 55 =>=1;" and r_gcd_cmp.compacted_tokens >= 120, r_gcd_cmp
 print(f"18. ephemeral <exec> + <observe> compaction (gcd:89 55 -> '=1;' freed {r_gcd_cmp.compacted_tokens} tok; collatz freed {r_col.compacted_tokens} tok)  OK")
 
-print("\nAll 18 checks passed!")
+# 19. Scratchpad references: <ref> <0..7> peeks locals directly (TEXT or EXEC mode, no stack effect)
+from tinyserve.isa import Interpreter, ACTION_ID as AID
+it_ref = Interpreter(tok)
+it_ref.locals[0] = 12345
+it_ref.locals[2] = -7
+assert AID["<ref>"] in set(it_ref.valid_ids()), "text mode must allow <ref>"
+it_ref.feed(AID["<ref>"])
+assert it_ref.valid_ids() == list(range(48, 56)), it_ref.valid_ids()
+it_ref.feed(ord("0"))
+assert it_ref.observations == ["=12345;"] and it_ref._obs_keep == [True]
+assert it_ref.out == [] and it_ref.stack == [] and not it_ref.in_exec and it_ref.error is None
+it_ref.pop_observations_meta()
+it_ref.feed(AID["<ref>"]); it_ref.feed(ord("2"))
+assert it_ref.observations == ["=-7;"] and it_ref.trace[-1] == "ref 2 -> -7", it_ref.result()
+
+it_ref_ex = Interpreter(tok, start_in_exec=True)
+it_ref_ex.stack = [99]
+it_ref_ex.locals[2] = -7
+assert AID["<ref>"] in set(it_ref_ex.valid_ids()), "exec mode must allow <ref> with empty stack"
+it_ref_ex.feed(AID["<ref>"])
+assert it_ref_ex.valid_ids() == list(range(48, 56))
+it_ref_ex.feed(ord("2"))
+assert it_ref_ex.observations == ["=-7;"] and it_ref_ex._obs_keep == [True]
+assert it_ref_ex.stack == [99] and it_ref_ex.out == [] and it_ref_ex.error is None
+# repeated refs can read multiple locals without touching stack
+it_ref_ex.pop_observations_meta()
+it_ref_ex.locals[1] = 7
+it_ref_ex.feed(AID["<ref>"]); it_ref_ex.feed(ord("1"))
+assert it_ref_ex.observations == ["=7;"] and it_ref_ex.stack == [99], it_ref_ex.result()
+
+# skipped-branch immediate grammar still enforced for <ref>
+it_ref_skip = Interpreter(tok, start_in_exec=True)
+it_ref_skip.feed(AID["<i32.const>"]); it_ref_skip.feed(ord("0")); it_ref_skip.feed(AID["<if>"])
+assert AID["<ref>"] in set(it_ref_skip.valid_ids())
+it_ref_skip.feed(AID["<ref>"])
+assert it_ref_skip.valid_ids() == list(range(48, 56))
+it_ref_skip.feed(ord("3"))
+assert it_ref_skip.observations == [] and it_ref_skip.error is None
+assert it_ref_skip.skip_pending == "ref" and it_ref_skip.skip_buf == "3"
+
+# Generated peek family: trainer traces execute cleanly and compaction segments retain ref observations
+import random
+from tinyserve.tasks import make_task
+from train import expand_compacted_examples
+prng = random.Random(19)
+n_peek, saw_text_ref = 0, False
+for _ in range(40):
+    ex = make_task(tok, prng, fam="peek", split="train")
+    it = Interpreter(tok, tools=ex["tools"])
+    for tid, m in zip(ex["ids"], ex["loss_mask"]):
+        if m == 0:
+            continue
+        assert tid in set(it.valid_ids()), (ex["prompt"], it.piece(tid), it.pending, it.error)
+        if tid == 1023:
+            break
+        was_exec = it.in_exec
+        it.feed(tid)
+        if AID["<ref>"] == tid and not was_exec:
+            saw_text_ref = True
+        assert it.error is None, (ex["prompt"], it.error)
+    res = it.result()
+    assert res["out"] == ex["target"] and not res["in_exec"] and not res["faults"], (ex, res)
+    assert all(o in it.observations for o in ex["expect_obs"]), (ex["expect_obs"], it.observations)
+    segs = expand_compacted_examples([{"fam": "peek", "ids": ex["ids"], "loss_mask": ex["loss_mask"]}])
+    assert segs and all(len(seg["ids"]) == len(seg["loss_mask"]) for seg in segs)
+    n_peek += 1
+assert saw_text_ref, "peek family must include TEXT-mode <ref> after top-level <end>"
+
+# Engine-level: trained checkpoint emits <ref> and injects local values into context
+r_ref = eng.generate("recall: 42 =>", GreedyController())
+assert r_ref.success and r_ref.observations == ["=42;"] and "It is 42." in r_ref.text, r_ref
+assert "<ref>0" in r_ref.text, r_ref.text
+r_peek = eng.generate("peek: 12 34 =>", GreedyController())
+assert r_peek.observations == ["=12;", "=34;"] and "Values are 12 and 34." in r_peek.text, r_peek
+assert "<ref>0" in r_peek.text and "<ref>1" in r_peek.text, r_peek.text
+r_sum = eng.generate("sum: 12 34 =>", GreedyController())
+assert r_sum.output == [46] and r_sum.observations == ["=12;", "=34;", "=46;"], r_sum
+print(f"19. scratchpad <ref> context peeks (TEXT/EXEC mode, no stack effect, repeated slots, skipped-branch grammar, {n_peek} generated peek traces + compaction expansion + trained model recall/peek/sum)  OK")
+
+print("\nAll 19 checks passed!")

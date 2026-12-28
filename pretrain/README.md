@@ -1,7 +1,7 @@
 # pretrain — how `weights/base.pt` was made (reproducible from scratch)
 
 `weights/base.pt` is the **984,192-parameter TinyStories pretrain** that every tiny-serve model starts
-from (`train.py` copies its rows 0..1023 and adds the 24 action-token rows to reach 987,264).
+from (`train.py` copies its rows 0..1023 and adds the 25 action-token rows to reach 987,392).
 
 When the project began, this pretraining was done in a local `tiny-llm` folder (the "tiny-llm"
 phase: BPE tokenizer, model, training loop, explainers). That folder was never part of this GitHub
@@ -71,6 +71,6 @@ pretrain/train_base.py   download/slice TinyStories, encode+split, train 3000 st
 pretrain/data/           gitignored download cache (tinystories.txt, 12 MB)
 ```
 
-After this, `python train.py` (repo root) takes `weights/base.pt`, extends the vocab by 24 action
-tokens (tied embeddings, new rows ~N(0,0.02), 987,264 params) and fine-tunes on the task families
+After this, `python train.py` (repo root) takes `weights/base.pt`, extends the vocab by 25 action
+tokens (tied embeddings, new rows ~N(0,0.02), 987,392 params) and fine-tunes on the task families
 (see `REPORT.md`).

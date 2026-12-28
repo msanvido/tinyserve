@@ -3,7 +3,7 @@
     python bench.py
 
 Evaluates:
-  1. In-distribution accuracy across all 12 task families (240 held-out instances, seed 777)
+  1. In-distribution accuracy across all 13 task families (260 held-out instances, seed 777)
      - greedy constrained, sample (temp 0.8) constrained, hot sample (temp 1.5) constrained vs unconstrained
   2. Compositional OOD generalization (60 unseen expressions from 3 held-out operator combos)
   3. Interactive binary search on all 16 held-out secrets (s % 4 == 1)
@@ -31,6 +31,8 @@ def _check_task(res, t) -> bool:
     if not res.success or res.output != t["target"] or res.faults != t["faults"]:
         return False
     if t.get("expect_text") and t["expect_text"] not in res.text:
+        return False
+    if t.get("expect_obs") and any(o not in res.observations for o in t["expect_obs"]):
         return False
     return True
 

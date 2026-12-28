@@ -34,9 +34,11 @@ const model = new TinyModel(meta, bin);
 const eng = new TinyEngine(model, tok, { compactExec: Boolean(meta.compact_exec) });
 
 // 1. Model metadata & compaction enabled
-assert.equal(meta.config.vocab_size, 1048);
+assert.equal(meta.config.vocab_size, 1049);
+assert.equal(meta.action_names.length, 25);
+assert.ok(meta.action_names.includes("<ref>"));
 assert.equal(eng.compactExec, true);
-console.log("1. fp16 web model load & compactExec metadata (vocab 1048)  OK");
+console.log("1. fp16 web model load & compactExec metadata (vocab 1049, 25 actions incl. <ref>)  OK");
 
 // 2. Compositional expressions: 3-digit mul, negative numbers, remainder, nested parens, OOD
 for (const [prompt, expected] of [
@@ -269,4 +271,70 @@ for (const file of ["index.html", "chat.html"]) {
 }
 console.log("13. web demo ES-module syntax (docs/shared.js, docs/index.html, docs/chat.html)  OK");
 
-console.log("\nAll 13 JS checks passed!");
+// 14. Scratchpad references: <ref> <0..7> peeks locals directly (TEXT or EXEC mode, no stack effect)
+{
+  const LOCAL_DIGITS = Array.from({ length: 8 }, (_, i) => 48 + i);
+  const itRef = new Interpreter(tok);
+  itRef.locals[0] = 12345;
+  itRef.locals[2] = -7;
+  assert.ok(itRef.validIds().includes(ACTION_ID["<ref>"]), "text mode must allow <ref>");
+  itRef.feed(ACTION_ID["<ref>"]);
+  assert.deepEqual(itRef.validIds(), LOCAL_DIGITS);
+  itRef.feed("0".charCodeAt(0));
+  assert.deepEqual(itRef.observations, ["=12345;"]);
+  assert.deepEqual(itRef._obsKeep, [true]);
+  assert.deepEqual(itRef.out, []);
+  assert.deepEqual(itRef.stack, []);
+  assert.equal(itRef.inExec, false);
+  assert.equal(itRef.error, null);
+  itRef.popObservationsMeta();
+  itRef.feed(ACTION_ID["<ref>"]);
+  itRef.feed("2".charCodeAt(0));
+  assert.deepEqual(itRef.observations, ["=-7;"]);
+  assert.equal(itRef.trace[itRef.trace.length - 1], "ref 2 -> -7");
+
+  const itRefEx = new Interpreter(tok, null, true);
+  itRefEx.stack = [99];
+  itRefEx.locals[2] = -7;
+  assert.ok(itRefEx.validIds().includes(ACTION_ID["<ref>"]), "exec mode must allow <ref> with empty stack");
+  itRefEx.feed(ACTION_ID["<ref>"]);
+  assert.deepEqual(itRefEx.validIds(), LOCAL_DIGITS);
+  itRefEx.feed("2".charCodeAt(0));
+  assert.deepEqual(itRefEx.observations, ["=-7;"]);
+  assert.deepEqual(itRefEx._obsKeep, [true]);
+  assert.deepEqual(itRefEx.stack, [99]);
+  assert.deepEqual(itRefEx.out, []);
+  assert.equal(itRefEx.error, null);
+  itRefEx.popObservationsMeta();
+  itRefEx.locals[1] = 7;
+  itRefEx.feed(ACTION_ID["<ref>"]);
+  itRefEx.feed("1".charCodeAt(0));
+  assert.deepEqual(itRefEx.observations, ["=7;"]);
+  assert.deepEqual(itRefEx.stack, [99]);
+
+  const itRefSkip = new Interpreter(tok, null, true);
+  itRefSkip.feed(ACTION_ID["<i32.const>"]);
+  itRefSkip.feed("0".charCodeAt(0));
+  itRefSkip.feed(ACTION_ID["<if>"]);
+  assert.ok(itRefSkip.validIds().includes(ACTION_ID["<ref>"]));
+  itRefSkip.feed(ACTION_ID["<ref>"]);
+  assert.deepEqual(itRefSkip.validIds(), LOCAL_DIGITS);
+  itRefSkip.feed("3".charCodeAt(0));
+  assert.deepEqual(itRefSkip.observations, []);
+  assert.equal(itRefSkip.error, null);
+  assert.equal(itRefSkip.skipPending, "ref");
+  assert.equal(itRefSkip.skipBuf, "3");
+
+  // Engine-level: the trained model emits <ref> and injects the referenced local into context
+  const rRecall = eng.generate("recall: 42 =>");
+  assert.ok(rRecall.success && rRecall.text.includes("<ref>0"), JSON.stringify(rRecall));
+  assert.deepEqual(rRecall.observations, ["=42;"]);
+  assert.ok(rRecall.text.includes("It is 42."));
+  const rSum = eng.generate("sum: 12 34 =>");
+  assert.ok(rSum.success && rSum.text.includes("<ref>0") && rSum.text.includes("<ref>1"), JSON.stringify(rSum));
+  assert.deepEqual(rSum.output, [46]);
+  assert.ok(rSum.text.includes("Total is 46."));
+}
+console.log("14. scratchpad <ref> context peeks (TEXT/EXEC mode, no stack effect, repeated slots, skipped-branch grammar, trained model recall/sum)  OK");
+
+console.log("\nAll 14 JS checks passed!");

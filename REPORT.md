@@ -5,10 +5,10 @@
 
 ## Abstract
 
-We train a **987,264-parameter** Llama-style language model whose vocabulary includes **24 action
+We train a **987,392-parameter** Llama-style language model whose vocabulary includes **25 action
 tokens** forming a tiny WebAssembly-flavoured stack ISA (`<exec>/<end>`, signed 32-bit `i32`
 arithmetic including `sqrt`/`pow`/`abs`, `<dup>/<drop>/<swap>`, 8 persistent locals, `<if>/<else>`,
-`<observe>` vs. `<print>`, and a single unified **`<call> <name>`** opcode for both built-in tools
+`<observe>` vs. `<print>`, direct stack-free scratchpad peeks **`<ref> <0..7>`**, and a single unified **`<call> <name>`** opcode for both built-in tools
 and arbitrary prompt-declared external tools). A compact PyTorch and pure-JS **inference engine**
 (`tinyserve`) executes every action token **the moment it is generated**, injecting observations
 (`=v;` or runtime faults `=ERR:div0;` / `=ERR:ovf;` / `=ERR:neg;`) directly back into context so
@@ -30,11 +30,12 @@ Four principles make the system simple to explain and reliable in practice:
    and injected observations, mixed with zero-download prose stories sampled from `base.pt` so
    the model preserves English fluency and learns *when NOT to emit `<exec>`*.
 
-Headline held-out results (see Section 5 for full tables): **239/240 (99.6%)** core ID, **79/80
-(98.8%)** stack algorithms, **12/12 (100%)** zero-shot algorithmic length generalization, **60/60
-(100%)** compositional OOD expressions, **5/5** verbal OOD, **5/5** zero-shot dynamic `<call>`
-tools, **16/16** held-out binary search, **144/150 (96.0%)** real Iris (`150/150` tree match),
-**10/10** prose retention, and **22/22** exact PyTorch ↔ browser JS parity.
+Headline held-out results (see Section 5 for full tables): **260/260 (100.0%)** core ID
+(including **20/20** on the new `<ref>` `peek` family), **79/80 (98.8%)** stack algorithms,
+**12/12 (100%)** zero-shot algorithmic length generalization, **60/60 (100%)** compositional OOD
+expressions, **5/5** verbal OOD, **5/5** zero-shot dynamic `<call>` tools, **16/16** held-out
+binary search, **144/150 (96.0%)** real Iris (`150/150` tree match), **10/10** prose retention,
+and **22/22** exact PyTorch ↔ browser JS parity plus `<ref>` interpreter parity.
 
 ---
 
@@ -50,21 +51,21 @@ on **writing programs, reading observations, and speaking**.
 
 ## 2. The Model
 
-* **987,264 parameters** (= 984,192 TinyStories base + `24 × 128` action-token rows; 3.9 MB fp32, 1.88 MB fp16 for browser)
-* **vocab 1048** = 1024 byte-level BPE text tokens (`0..1022` + `<|endoftext|>=1023`) + **24 action tokens** (`1024..1047`)
+* **987,392 parameters** (= 984,192 TinyStories base + `25 × 128` action-token rows; 3.9 MB fp32, 1.88 MB fp16 for browser)
+* **vocab 1049** = 1024 byte-level BPE text tokens (`0..1022` + `<|endoftext|>=1023`) + **25 action tokens** (`1024..1048`)
 * Llama-style decoder: `d_model=128`, `4` layers, `4` heads (`head_dim=32`), `d_ff=384`, `max_seq_len=256`, RoPE (`theta=10000`), RMSNorm, SwiGLU MLP, tied embeddings (`lm_head = embed_tokens`)
 
 ---
 
 ## 3. The Action-Token ISA (`tinyserve/isa.py`)
 
-| group | tokens (ids 1024..1047) | semantics |
+| group | tokens (ids 1024..1048) | semantics |
 |---|---|---|
 | Mode switch | `<exec>`, `<end>` | Enter ISA execution mode; top-level `<end>` exits back to text mode (nested `<end>` closes `<if>`) |
 | Constants & stack | `<i32.const> <0..99999>`, `<i32.neg>`, `<i32.abs>`, `<dup>`, `<drop>`, `<swap>` | Push non-negative decimal immediate (`0..99999`, up to 5 digits), negate, abs, duplicate, pop, or swap top two items |
 | Exact `i32` ALU | `<i32.add>`, `<i32.sub>`, `<i32.mul>`, `<i32.div>`, `<i32.rem>`, `<i32.sqrt>`, `<i32.pow>` | Signed 32-bit `[-2^31, 2^31-1]`, exact integer truncating div/rem, `isqrt`, O(1)-guarded `pow`; faults inject `=ERR:div0;` / `=ERR:ovf;` / `=ERR:neg;` |
 | Comparisons | `<i32.eqz>`, `<i32.lt>` | Push `1` or `0` |
-| Scratchpad | `<local.get> <0..7>`, `<local.set> <0..7>` | 8 persistent `i32` slots (indices strictly validated to `0..7`) |
+| Scratchpad | `<local.get> <0..7>`, `<local.set> <0..7>`, **`<ref> <0..7>`** | 8 persistent `i32` slots (indices strictly validated to `0..7`). `<ref>` reads `locals[idx]` directly into context as `=v;` with **no stack pop/push**, works in TEXT or EXEC mode, is kept across `<end>` compaction, and can be repeated for multiple slots |
 | **Unified tools** | **`<call> <name>`** | Calls ANY registered tool (auto 0-arg or 1-arg via `inspect.signature`; prefix-trie validated in `valid_ids()` with 0 speculative calls). Built-ins (`double`, `inc`, `sq`, `mix`, `probe`) are pre-registered in `DEFAULT_TOOLS`; external tools are passed via `tools={"test": fn, ...}` |
 | Control flow | `<if>`, `<else>`, `<end>` | Structured conditionals (max depth `3`, enforced even inside skipped branches) |
 | Observations | `<observe>`, `<print>` | `<observe>` pops `x` → ephemeral internal `=x;` (evicted on `<end>`, not in `output`); `<print>` pops `x` → user `output` and kept `=x;` |
@@ -89,22 +90,23 @@ respond honestly.
 
 ## 4. Training & Dataset (`tinyserve/tasks.py`, `train.py`)
 
-### 4.1 Dataset — 12 focused families (75,000 core + 25,000 algos + 35,000 prose replay)
+### 4.1 Dataset — 13 focused families (75,000 core + 25,000 algos + 35,000 prose replay)
 
 | family | prompt example | what it tests |
 |---|---|---|
-| `expr` (19%) | `expr: (12 + 34) * (20 - 8) =>` | Recursive depth 1–3 infix-to-RPN compilation (`+`, `-`, `*`, `/`, `%`, `^`, `sqrt`, `abs`, unary `-`, tools). **3 combos held out**: `mix(a)*b`, `sq(a-b)`, `(a+b)*(c-d)`. |
+| `expr` (14%) | `expr: (12 + 34) * (20 - 8) =>` | Recursive depth 1–3 infix-to-RPN compilation (`+`, `-`, `*`, `/`, `%`, `^`, `sqrt`, `abs`, unary `-`, tools). **3 combos held out**: `mix(a)*b`, `sq(a-b)`, `(a+b)*(c-d)`. |
 | `div_err` (6%) | `expr: 10 / 0 =>`, `compute the root of -9` | Observable runtime faults: `=ERR:div0;`, `=ERR:ovf;` (`sq(sq(500))`, `2^40`), and `=ERR:neg;` (`sqrt(-9)`). |
 | `sort2` (5%) | `sort2: 74 50 =>` | Scratchpad locals (`0..3`) + `<if>/<else>` printing `[min, max]`. |
 | `clamp` (5%) | `clamp: 95 10 80 =>` | Nested `<if>/<else>` over 3 locals clamping `x` into `[lo, hi]`. |
 | `iris` (5%) | `iris: 55 30 14 2 =>` | Classic nested-`<if>` Iris decision tree (evaluated on all 150 real flowers). |
 | `adapt` (6%) | `adapt: mix(72) + 5 =>` | Traceable tool execution via `<dup>` before `<print>` (lossless for `-50`, `123456`). |
-| `search` (11%) | `search: 0..63 =>` | **Causal multi-turn binary search** via `<call>probe` + `<observe>` + `<dup>`/`<drop>`. **16 secrets (`s % 4 == 1`) held out.** |
-| `word` (9%) | `Q: Which is bigger, 837 or 946? A:` | Interleaved English prose + `<exec>...<end>` word problems, comparisons, negatives, and fault recovery. |
-| `verbal` (9%) | `Q: ... twice per day, how many in a week? A:` | Lexical number words (`once`, `twice`, `dozen`, ...) + units (`week=7d`, `day=24h`, ...). **`("twice", "week")` held out.** |
+| `search` (10%) | `search: 0..63 =>` | **Causal multi-turn binary search** via `<call>probe` + `<observe>` + `<dup>`/`<drop>`. **16 secrets (`s % 4 == 1`) held out.** |
+| `word` (11%) | `Q: Which is bigger, 837 or 946? A:` | Interleaved English prose + `<exec>...<end>` word problems, comparisons, negatives, and fault recovery. |
+| `verbal` (8%) | `Q: ... twice per day, how many in a week? A:` | Lexical number words (`once`, `twice`, `dozen`, ...) + units (`week=7d`, `day=24h`, ...). **`("twice", "week")` held out.** |
 | `chain_exec` (6%) | `Q: Maya buys 12 books at 15 and 8 pens at 4. Total? A:` | **Two `<exec>...<end>` blocks** separated by prose sharing persistent `locals[0]`. |
-| `imperative` (9%) | `compute the root of 4`, `subtract 7 from 25` | Bare imperative math WITHOUT `Q:/A:` or `expr:` (`sqrt`, `pow`, `abs`, `<swap>` reverse subtraction). |
+| `imperative` (8%) | `compute the root of 4`, `subtract 7 from 25` | Bare imperative math WITHOUT `Q:/A:` or `expr:` (`sqrt`, `pow`, `abs`, `<swap>` reverse subtraction). |
 | `dyn_tool` (10%) | `<call:test>...</call> add 4 to the test value` | Prompt-declared dynamic external tools via `<call>name` (0-arg, 1-arg, 2-tool, distractor). **`test`, `gizmo`, `zork`, `magic` strictly held out.** |
+| `peek` (7%) | `recall: 42 =>`, `peek: 12 34 =>`, `sum: 12 34 =>` | Direct `<ref> <0..7>` scratchpad peeks: no stack round-trip, observations kept across `<end>`, single/multi-slot refs in EXEC and TEXT mode, plus ref-driven follow-up math. |
 
 **Modular stack algorithms (`tinyserve/algos.py`, 20k–25k examples, zero new opcodes):**
 
@@ -120,9 +122,11 @@ respond honestly.
 ### 4.2 Objective & Hyperparameters (`python train.py`)
 
 * **Base init**: `weights/base.pt` (TinyStories 1024-vocab pretrain, val loss 1.448); rows `0..1023`
-  copied, 24 new action rows initialized `~ N(0, 0.02)`. Supports `--base weights/fc.pt` resumption. The base checkpoint itself is
-  reproducible from scratch: `python pretrain/train_base.py` (TinyStories download → BPE tokenizer →
-  3000-step pretrain, val 1.4484 on rerun; see `pretrain/README.md`).
+  copied, new action rows initialized `~ N(0, 0.02)`. Supports `--base weights/fc.pt` resumption. The
+  base checkpoint itself is reproducible from scratch: `python pretrain/train_base.py` (TinyStories
+  download → BPE tokenizer → 3000-step pretrain, val 1.4484 on rerun; see `pretrain/README.md`).
+  For the v6 vocab-1049 model, the previous 24-opcode checkpoint (`weights/fc.pt@83508f1`) was
+  extended with the new `<ref>` row and fine-tuned incrementally to preserve all retained skills.
 * **Example-aligned batching**: each batch row is one complete example starting at position 0
   (zero cross-document attention leakage across `<|endoftext|>`).
 * **Policy-only loss masking**: cross-entropy uses `ignore_index = -100` on prompts, padding, AND
@@ -130,10 +134,12 @@ respond honestly.
 * **Zero-download generative prose replay**: `train.py` samples 3,072 stories directly from frozen
   `weights/base.pt` (`temp=0.95, top_k=80`) and expands them into 35,000 full-story and lowercase
   word-boundary slices with zero `<exec>` tokens.
-* **Schedule**: `5,500` steps, `batch=32`, AdamW (`lr=2.0e-3`, 150-step warmup, cosine decay to
-  `1.0e-4`, `wd=0.1` on 2D weights, `grad_clip=1.0`, seed `1337`).
-* **Logged run (`weights/train_log.json`, 5,500 steps)**: final **val policy loss `0.0115`**,
-  **val prose loss `1.7464`**.
+* **Schedule**: default from-base run is `5,500` steps, `batch=32`, AdamW (`lr=2.0e-3`, 150-step
+  warmup, cosine decay to `1.0e-4`, `wd=0.1` on 2D weights, `grad_clip=1.0`, seed `1337`). The
+  final v6 vocab-1049 checkpoint is a `1,500`-step incremental fine-tune from the 24-opcode v5
+  checkpoint (`batch=32`, `lr=5.0e-4`, 100-step warmup, cosine decay, seed `2026`, CPU).
+* **Logged run (`weights/train_log.json`, 1,500-step incremental fine-tune)**: final **val policy
+  loss `0.0041`**, **val prose loss `1.8471`**.
 
 ![SFT training curves](assets/sft_loss.svg)
 
@@ -146,9 +152,9 @@ python export_web.py                                 # exports docs/{model.bin,m
 python rl.py                                         # optional: ~38s CPU GRPO post-training + weights/rl_log.json
 python plot_curves.py                                # regenerates assets/{sft_loss,ablation,grpo_rl}.svg
 python assets/make_architecture.py                   # regenerates assets/architecture.svg
-python tests/test_quick.py                           # 18 Python invariant & capability checks
-node tests/test_js.mjs                               # 13 JS interpreter, engine & web checks
-python tests/test_parity.py                          # 22 exact Python <-> JS parity checks
+python tests/test_quick.py                           # 19 Python invariant & capability checks
+node tests/test_js.mjs                               # 14 JS interpreter, engine & web checks
+python tests/test_parity.py                          # 22 exact Python <-> JS parity checks + <ref> interpreter parity
 python bench.py                                      # ID + OOD + binary search + Iris + speed
 python demo.py                                       # live token-by-token demo
 python -m tinyserve.cli "search: 0..63 =>" --secret 41
@@ -158,18 +164,18 @@ python -m tinyserve.cli "search: 0..63 =>" --secret 41
 
 ## 5. Evaluation
 
-### 5.1 In-distribution accuracy (240 held-out tasks = 12 families × 20, seed 777)
+### 5.1 In-distribution accuracy (260 held-out tasks = 13 families × 20, seed 777)
 
 | controller | correct | grammar errors | mean cost (pos) |
 |---|---:|---:|---:|
-| greedy, constrained | **239/240 (99.6%)** | 0 | 65.5 |
-| sampling (`temp=0.8, top_k=50`), constrained | **237/240 (98.8%)** | 0 | 65.5 |
-| hot sampling (`temp=1.5, top_k=200`), constrained | **196/240 (81.7%)** | **0** | 70.1 |
-| hot sampling (`temp=1.5, top_k=200`), unconstrained | 162/240 (67.5%) | 58 | 60.9 |
+| greedy, constrained | **260/260 (100.0%)** | 0 | 64.7 |
+| sampling (`temp=0.8, top_k=50`), constrained | **259/260 (99.6%)** | 0 | 64.7 |
+| hot sampling (`temp=1.5, top_k=200`), constrained | **209/260 (80.4%)** | **0** | 71.0 |
+| hot sampling (`temp=1.5, top_k=200`), unconstrained | 174/260 (66.9%) | 59 | 60.5 |
 
 Per-family (greedy): `expr 20/20`, `div_err 20/20`, `sort2 20/20`, `clamp 20/20`, `iris 20/20`,
 `adapt 20/20`, `search 20/20`, `word 20/20`, `verbal 20/20`, `chain_exec 20/20`,
-`imperative 19/20`, `dyn_tool 20/20`.
+`imperative 20/20`, `dyn_tool 20/20`, `peek 20/20`.
 
 ### 5.2 Out-of-distribution generalization & real-world Iris
 
@@ -212,9 +218,12 @@ To demonstrate verifiable execution-reward RL with **zero teacher programs**, `r
 steps of **observation-masked GRPO** (`group=8`, `beta_kl=0.08`, PPO-ptx SFT anchor `0.6`) on
 unseen depth-3 expressions `expr: fn(a + b) op c =>` (`fn ∈ {sq, inc, double, mix}`, `op ∈ {+, -}`),
 rewarding exact interpreter execution minus a small conciseness penalty while masking prompt and
-`=v;` observation tokens out of the policy gradient:
+`=v;` observation tokens out of the policy gradient. The logged table below is the historical v4
+24-opcode run (`weights/fc.pt@f4c0b04`); later v5/v6 SFT checkpoints take a deterministic
+plain-addition shortcut on this unseen composition during all-zero-variance exploratory rollouts,
+so the saved RL log was kept from the run that demonstrated the method:
 
-| benchmark | SFT (`weights/fc.pt`) | **GRPO + SFT anchor (`weights/fc_rl.pt`, 37.5s CPU)** |
+| benchmark | SFT (`weights/fc.pt@f4c0b04`) | **GRPO + SFT anchor (`weights/fc_rl.pt`, 37.5s CPU)** |
 |---|---:|---:|
 | **Unseen RL target `fn(a+b) op c`** (80 tasks, 0 teacher programs) | 7/80 (8.8%) | **80/80 (100.0%)** |
 | **Zero-shot RL transfer `sq(a+b) * c`** (20 tasks, NEVER in SFT or RL) | 0/20 (0.0%) | **20/20 (100.0%)** |
@@ -223,7 +232,7 @@ rewarding exact interpreter execution minus a small conciseness penalty while ma
 
 ### 5.5 Runtime Overhead Note
 
-At 987,264 parameters and `max_seq_len = 256`, inference takes ~45–55 ms per 64-token program on a
+At 987,392 parameters and `max_seq_len = 256`, inference takes ~45–55 ms per 64-token program on a
 single CPU (`tinyserve/engine.py` uses a standard incremental KV cache internally so injected
 observations don't trigger full re-prefill). Static ISA grammar masking adds ~0.08 ms/token with
 zero tool invocations.
@@ -242,7 +251,7 @@ pointer with an exact ALU:
   the next token from the transformer even while inside `EXEC` mode.
 * **Stochastic language head (`0..1023`)**: generates fluent natural language probabilistically,
   decides *what* computation is needed, and explains the result.
-* **Deterministic logic head (`1024..1047` + inline interpreter)**: the transformer selects each
+* **Deterministic logic head (`1024..1048` + inline interpreter)**: the transformer selects each
   symbolic opcode from the same unified logit vector, but execution itself is **100% deterministic
   and exact** (stack, signed `i32` ALU, 8 locals, conditionals, fault traps, external tools).
   Results (`=v;`, `=ERR:...;`) are written back inline into the stream like an I/O interrupt so

@@ -44,7 +44,7 @@ add('<defs>'
     '</defs>')
 
 text(28, 36, "tiny-serve — an LLM that executes its own tokens", size=21, weight="700", fill="#0f172a")
-text(28, 57, "987,264-param Llama-style transformer · vocab 1048 = 1024 BPE + 24 action tokens · context 256 · PyTorch engine + in-browser JS engine (1.88 MB fp16)", size=12, fill="#475569")
+text(28, 57, "987,392-param Llama-style transformer · vocab 1049 = 1024 BPE + 25 action tokens · context 256 · PyTorch engine + in-browser JS engine (1.88 MB fp16)", size=12, fill="#475569")
 rect(916, 16, 256, 26, "#0f172a", None, rx=13)
 text(1044, 33, "▶ msanvido.github.io/tinyserve", size=11.5, fill="#ffffff", weight="650", anchor="middle")
 
@@ -66,12 +66,12 @@ lines(44, 148, [
 # box 2 model
 rect(258, 102, 232, 196, "#eff6ff", "#3b82f6", rx=10, sw=1.6)
 text(272, 126, "TRANSFORMER", size=12.5, weight="700", fill="#1d4ed8")
-text(272, 141, "987,264 params", size=11.5, weight="650", fill="#1d4ed8", mono=True)
+text(272, 141, "987,392 params", size=11.5, weight="650", fill="#1d4ed8", mono=True)
 lines(272, 163, [
     "4 layers · d128 · 4 heads · RoPE",
     "RMSNorm · SwiGLU · tied emb",
     "ctx 256 · fp32 3.9 MB (1.88 fp16)",
-    "vocab = 1024 BPE + 24 action tokens",
+    "vocab = 1024 BPE + 25 action tokens",
 ], size=11, fill="#1e293b", lh=17)
 text(272, 245, "→ next-token logits", size=11.5, weight="700", fill="#1d4ed8", mono=True)
 text(272, 263, "controller: greedy · sampling · guards", size=10.5, fill="#475569")
@@ -99,7 +99,7 @@ lines(800, 162, [
     "<if> <else> <end> · <i32.eqz> <i32.lt>",
     "unified <call> name  (built-ins: double/inc/sq/mix/probe",
     "                      + prompt-declared external tools)",
-    "<print>/<observe> → =v;   faults → =ERR:div0|ovf|neg;",
+    "<print>/<observe>/<ref> → =v;   faults → =ERR:div0|ovf|neg;",
 ], size=10.6, fill="#065f46", lh=17, mono=False)
 
 arrow(238, 200, 258, 200)
@@ -173,10 +173,10 @@ tb = [
     ("BASE → EXTEND VOCAB", "#eff6ff", "#3b82f6", "#1d4ed8", [
         "TinyStories base: 984,192 params",
         "vocab 1024 · val 1.448 (ppl 4.25)",
-        "copy rows, add 24 action rows (tied)",
-        "→ 987,264 params · vocab 1048"]),
+        "copy rows, add 25 action rows (tied)",
+        "→ 987,392 params · vocab 1049"]),
     ("SFT · loss-masked, example-aligned", "#eef2ff", "#6366f1", "#3730a3", [
-        "12 core families + 4 stack algorithms",
+        "13 core families + 4 stack algorithms",
         "(gcd · quad · sort3 · collatz)",
         "+ prose replay from base.pt",
         "ignore_index=−100 on prompt + =obs;"]),

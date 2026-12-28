@@ -48,6 +48,11 @@ export const EXAMPLES = [
     note: "'twice' and 'week' were never paired in training — composes 2 × 7 = 14 zero-shot.",
   },
   {
+    label: "Scratchpad <ref> Peek",
+    prompt: "recall: 42 =>",
+    note: "Persists 42 in local 0, leaves <exec>, then peeks it directly into context with <ref>0 — no stack round-trip.",
+  },
+  {
     label: "Free Prose (No <exec>)",
     prompt: "the quick fox jumped over",
     maxNew: 36,

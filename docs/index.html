@@ -370,7 +370,7 @@
   <main class="wrap">
     <section class="card" aria-label="Prompt and controls">
       <div class="card-head">
-        <h1 class="card-title">Token-by-Token Inspector (987,264 params · 24 opcodes · local JS)</h1>
+        <h1 class="card-title">Token-by-Token Inspector (987,392 params · 25 opcodes · local JS)</h1>
         <span id="preset-hint" style="font-size:0.79rem;color:var(--muted);">Pick a preset or type any prompt, then Stream or Step (shortcut: N · ←/→ inspect · Esc stop).</span>
       </div>
 
@@ -969,7 +969,7 @@
         const t0 = performance.now();
         engine = await TinyEngine.load(".");
         const dt = (performance.now() - t0).toFixed(0);
-        elStatus.textContent = `Ready · 987,264 params · 1.88 MB · ${dt}ms`;
+        elStatus.textContent = `Ready · 987,392 params · 1.88 MB · ${dt}ms`;
         elStatus.className = "pill ready hide-sm";
         chkCompact.checked = engine.compactExec;
         refreshOptionsSummary();

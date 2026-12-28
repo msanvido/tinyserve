@@ -2,12 +2,13 @@
 
 ## What It Is
 
-A **987,264-parameter** Llama-style transformer (`d_model=128`, `4` layers, `4` heads, `d_ff=384`,
-`max_seq_len=256`, RoPE, RMSNorm, SwiGLU, tied embeddings) with a vocabulary of **1048** tokens:
+A **987,392-parameter** Llama-style transformer (`d_model=128`, `4` layers, `4` heads, `d_ff=384`,
+`max_seq_len=256`, RoPE, RMSNorm, SwiGLU, tied embeddings) with a vocabulary of **1049** tokens:
 1024 byte-level BPE text tokens (vocab-1024 tokenizer; its 767 merges were trained on TinyShakespeare
-and are shared across every checkpoint) plus **24 action tokens** (`1024..1047`) forming a
+and are shared across every checkpoint) plus **25 action tokens** (`1024..1048`) forming a
 mode-switched WebAssembly-flavoured stack ISA (`tinyserve/isa.py`), including **`<observe>`** for
-ephemeral internal loop observations vs. **`<print>`** for user-facing outputs, and a unified
+ephemeral internal loop observations vs. **`<print>`** for user-facing outputs, **`<ref> <0..7>`**
+for direct stack-free scratchpad peeks into context, and a unified
 **`<call> <name>`** opcode for both built-in tools (`double`, `inc`, `sq`, `mix`, `probe`) and
 arbitrary prompt-declared external tools.
 
@@ -22,21 +23,22 @@ observations in the active KV cache (`compact_exec=True`).
 
 1. **Base checkpoint**: `weights/base.pt` (984,192 params, vocab 1024, pretrained on TinyStories,
    val loss 1.448; reproducible from scratch via `python pretrain/train_base.py` — see `pretrain/README.md`).
-2. **Fine-tuning**: Embedding table extended by 24 rows `~ N(0, 0.02)`. Trained on 75,000 core
-   examples from 12 families (`expr`, `div_err`, `sort2`, `clamp`, `iris`, `adapt`, `search`,
-   `word`, `verbal`, `chain_exec`, `imperative`, `dyn_tool`) + 25,000 modular stack algorithm
+2. **Fine-tuning**: Embedding table extended with the new `<ref>` row `~ N(0, 0.02)` and
+   initialized from the 24-opcode v5 checkpoint (`weights/fc.pt@83508f1`), then trained on 75,000
+   core examples from 13 families (`expr`, `div_err`, `sort2`, `clamp`, `iris`, `adapt`, `search`,
+   `word`, `verbal`, `chain_exec`, `imperative`, `dyn_tool`, `peek`) + 25,000 modular stack algorithm
    examples (`gcd`, `quad`, `sort3`, `collatz` in `tinyserve/algos.py`) + 35,000 zero-download
    generative prose replay examples sampled from `weights/base.pt`, using **example-aligned padded
    batches**, **policy-only loss masking** (`ignore_index = -100` on prompts and injected
    observations), and **post-compaction trace alignment** (`expand_compacted_examples()`). Logged
-   5,500-step run (`weights/train_log.json`): final **val policy loss `0.0115`**, **val prose loss
-   `1.7464`**.
+   1,500-step incremental fine-tune (`weights/train_log.json`, CPU, lr `5e-4`, seed 2026): final
+   **val policy loss `0.0041`**, **val prose loss `1.8471`**.
 
 ## Evaluation (`python bench.py`)
 
-* **Core In-distribution (240 held-out tasks, seed 777)**: **239/240 (99.6%)** greedy (`237/240`
-  at `temp=0.8`); at `temp=1.5`: **196/240 (81.7%, 0 errors)** constrained vs **162/240 (67.5%, 58
-  errors)** unconstrained.
+* **Core In-distribution (260 held-out tasks, 13 families, seed 777)**: **260/260 (100.0%)** greedy
+  (`259/260` at `temp=0.8`); at `temp=1.5`: **209/260 (80.4%, 0 errors)** constrained vs
+  **174/260 (66.9%, 59 errors)** unconstrained. `peek` family: **20/20**.
 * **Modular stack algorithms (80 ID + 12 OOD length-gen)**: **79/80 (98.8%)** ID (`gcd`, `quad`,
   `sort3`, `collatz`) and **12/12 (100.0%)** zero-shot length generalization (`gcd` 5–10 steps,
   `collatz` 9–10 steps).
@@ -58,7 +60,7 @@ Research and educational proof of concept demonstrating inline action-token exec
 grammar constraints, observable runtime faults, ephemeral context compaction, and policy-only loss
 masking. Not for production use.
 
-* Specialist model trained on 16 synthetic task families (12 core + 4 stack algorithms; signed
+* Specialist model trained on 17 synthetic task families (13 core + 4 stack algorithms; signed
   `i32`, immediates `0..99999`, 8 locals); not a general conversational LLM.
 * No ISA loop instructions (iteration is autoregressive, bounded by `max_seq_len=256`, with
   ephemeral `<exec>` compaction reclaiming bytecode between blocks).

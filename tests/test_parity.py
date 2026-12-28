@@ -122,6 +122,54 @@ def main():
         else:
             print(f"PASS [{name:<16}] out={str(pr.output):<30} faults={pr.faults} ctx={pr.context_pos} (-{pr.compacted_tokens} ISA)")
 
+    # Interpreter-level <ref> parity (TEXT mode, EXEC mode, skipped branch)
+    interp_js = r"""
+import fs from "node:fs";
+import { BPETokenizer, Interpreter, ACTION_ID } from "./docs/tinyserve.js";
+const tokData = JSON.parse(fs.readFileSync("./weights/tokenizer.json", "utf8"));
+const tok = new BPETokenizer(tokData.merges, tokData.vocab_size);
+const snap = (it) => ({
+  valid: it.validIds(), obs: [...it.observations], keep: [...it._obsKeep],
+  stack: [...it.stack], locals: [...it.locals], out: [...it.out],
+  trace: [...it.trace], inExec: it.inExec, pending: it.pending, skipPending: it.skipPending, error: it.error,
+});
+const out = {};
+const t = new Interpreter(tok);
+t.locals[0] = 12345; t.locals[7] = -9;
+out.t0 = snap(t);
+t.feed(ACTION_ID["<ref>"]); out.t1 = snap(t);
+t.feed("7".charCodeAt(0)); out.t2 = snap(t);
+const e = new Interpreter(tok, null, true);
+e.locals[3] = 77; e.stack = [5];
+e.feed(ACTION_ID["<ref>"]); e.feed("3".charCodeAt(0)); out.e = snap(e);
+const s = new Interpreter(tok, null, true);
+s.feed(ACTION_ID["<i32.const>"]); s.feed("0".charCodeAt(0)); s.feed(ACTION_ID["<if>"]);
+s.feed(ACTION_ID["<ref>"]); out.s1 = snap(s); s.feed("2".charCodeAt(0)); out.s2 = snap(s);
+process.stdout.write(JSON.stringify(out));
+"""
+    jip = subprocess.run([node, "--input-type=module", "-e", interp_js], text=True,
+                         capture_output=True, cwd=repo_root, check=True)
+    jip = json.loads(jip.stdout)
+    from tinyserve.isa import Interpreter as PyInterpreter, ACTION_ID as PyAID
+    pytok = eng.tok
+    snap = lambda it: {
+        "valid": it.valid_ids(), "obs": list(it.observations), "keep": list(it._obs_keep),
+        "stack": list(it.stack), "locals": list(it.locals), "out": list(it.out),
+        "trace": list(it.trace), "inExec": it.in_exec, "pending": it.pending,
+        "skipPending": it.skip_pending, "error": it.error,
+    }
+    t = PyInterpreter(pytok); t.locals[0] = 12345; t.locals[7] = -9
+    pip = {"t0": snap(t)}
+    t.feed(PyAID["<ref>"]); pip["t1"] = snap(t)
+    t.feed(ord("7")); pip["t2"] = snap(t)
+    e = PyInterpreter(pytok, start_in_exec=True); e.locals[3] = 77; e.stack = [5]
+    e.feed(PyAID["<ref>"]); e.feed(ord("3")); pip["e"] = snap(e)
+    s = PyInterpreter(pytok, start_in_exec=True)
+    s.feed(PyAID["<i32.const>"]); s.feed(ord("0")); s.feed(PyAID["<if>"])
+    s.feed(PyAID["<ref>"]); pip["s1"] = snap(s); s.feed(ord("2")); pip["s2"] = snap(s)
+    assert jip == pip, f"<ref> interpreter parity mismatch:\nPY={pip}\nJS={jip}"
+    print("\nInterpreter <ref> parity (TEXT/EXEC/skipped branch): 3/3")
+
     print(f"\nPython <-> JS exact parity: {len(CASES) - mismatches}/{len(CASES)}")
     assert mismatches == 0, f"{mismatches} parity mismatch(es)!"
 

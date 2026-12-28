@@ -4,8 +4,8 @@
     python eval_public.py            # downloads to pretrain/data/public/ (gitignored), runs the pilots,
                                      # prints a summary and rewrites PUBLIC_BENCH.md
 
-These are *pilots*, not official leaderboard submissions: tiny-serve is a 987,264-parameter,
-29-action-token ISA specialist, prompted zero-shot. Arithmetic tasks are fed in the published
+These are *pilots*, not official leaderboard submissions: tiny-serve is a 987,392-parameter,
+25-action-token ISA specialist, prompted zero-shot. Arithmetic tasks are fed in the published
 lm-evaluation-harness format ("Q: What is 98 plus 45?\n\nA:" — which matches the model's own
 `word` template); BFCL questions are mapped to the model's dynamic tool syntax
 `<call:name>description</call> + question`; BBH expressions are fed as `expr: <expr> =>`.
@@ -209,8 +209,9 @@ def main():
     for task, fname, n, ok, ex in arith:
         L.append(f"| {task} | `{fname}` | {n} | **{ok}/{n}** | {ex}/{n} |")
     L.append("")
-    L.append("Note: 4da / 4ds / 5ds operands have 4–5 digits — beyond the ISA's 3-digit `<i32.const>` "
-             "immediate limit (0..999) — so they are structurally out of reach for this ISA.")
+    L.append("Note: 4da / 4ds / 5ds operands have 4–5 digits — within the ISA's 5-digit "
+             "`<i32.const>` immediate limit (0..99999) and covered by the `word` template, but long "
+             "constant copying/emission is harder for the 987K model, so accuracy is partial.")
     L.append("")
     L.append("## 2. Word problems & BIG-bench Hard")
     L.append("")

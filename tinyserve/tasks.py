@@ -1,6 +1,6 @@
 """Compositional, interactive, verbal-grounding, imperative-math, and dynamic-tool dataset.
 
-12 focused task families covering the full 24-opcode ISA:
+13 focused task families covering the full 25-opcode ISA:
 
   1. expr        Recursive depth 1..3 infix-to-RPN expressions (+, -, *, /, %, ^, sqrt, abs,
                  unary -, tools). Holds out 3 patterns: mix(a)*b, sq(a-b), (a+b)*(c-d).
@@ -22,6 +22,9 @@
                  '<call:name>description</call> request' (0-arg, 1-arg, 2-tool, and distractor
                  prompts). Explicitly HOLDS OUT tool names 'test', 'gizmo', 'zork', 'magic'
                  from training to test true zero-shot dynamic tool calling!
+ 13. peek        Direct scratchpad references via <ref> <0..7> in EXEC and TEXT mode:
+                 read persistent locals straight into context (no stack pop/push, not user
+                 output; kept across <end> compaction), including multi-slot peeks.
 
 Every example returns (ids, loss_mask) with loss_mask = 0 on prompts and injected observations.
 """
@@ -40,8 +43,9 @@ A = ACTION_ID
 FAMILIES = [
     "expr", "div_err", "sort2", "clamp", "iris", "adapt",
     "search", "word", "verbal", "chain_exec", "imperative", "dyn_tool",
+    "peek",
 ]
-FAMILY_WEIGHTS = [0.15, 0.06, 0.05, 0.05, 0.05, 0.06, 0.11, 0.12, 0.09, 0.06, 0.09, 0.11]
+FAMILY_WEIGHTS = [0.1395, 0.0558, 0.0465, 0.0465, 0.0465, 0.0558, 0.1023, 0.1116, 0.0837, 0.0558, 0.0837, 0.1023, 0.07]
 
 BIN_TOK = {
     "+": A["<i32.add>"], "-": A["<i32.sub>"], "*": A["<i32.mul>"],
@@ -332,12 +336,14 @@ def make_task(tok, rng: random.Random, fam: str | None = None, split: str = "tra
 
     EX, END, PRINT = A["<exec>"], A["<end>"], A["<print>"]
     GET, SET, DUP, SWAP, CALL = A["<local.get>"], A["<local.set>"], A["<dup>"], A["<swap>"], A["<call>"]
+    REF = A["<ref>"]
     LT, IF, ELSE = A["<i32.lt>"], A["<if>"], A["<else>"]
 
     b = _Builder(tok)
     tools = None
     faults: list[str] = []
     expect_text: str | None = None
+    expect_obs: list[str] | None = None
 
     if fam == "expr":
         kind = rng.choice(EXPR_KINDS)
@@ -716,6 +722,51 @@ def make_task(tok, rng: random.Random, fam: str | None = None, split: str = "tra
             b.prompt(prompt).emit_text(" ").emit([EX] + code).obs(f"={val};").emit([END]).emit_text(f" The answer is {val}.")
             target, expect_text = [val], f"The answer is {val}."
 
+    elif fam == "peek":
+        tpl = rng.randrange(4)
+        if tpl == 0:
+            a, c = rng.randrange(0, 100), rng.randrange(0, 100)
+            op_sym = rng.choice(["+", "-", "*"])
+            val = _eval_bin(op_sym, a, c)
+            prompt = f"peek: {a} {op_sym} {c} =>"
+            b.prompt(prompt).emit(
+                [EX] + _push_const(a) + _push_const(c) + [BIN_TOK[op_sym], SET] + _digits(0)
+                + [REF] + _digits(0)
+            ).obs(f"={val};").emit([END]).emit_text(f" It is {val}.")
+            target, expect_text, expect_obs = [], f"It is {val}.", [f"={val};"]
+        elif tpl == 1:
+            a, c = rng.randrange(0, 100), rng.randrange(0, 100)
+            prompt = f"peek: {a} {c} =>"
+            b.prompt(prompt).emit(
+                [EX] + _push_const(a) + [SET] + _digits(0)
+                + _push_const(c) + [SET] + _digits(1)
+                + [REF] + _digits(0)
+            ).obs(f"={a};").emit(
+                [REF] + _digits(1)
+            ).obs(f"={c};").emit([END]).emit_text(f" Values are {a} and {c}.")
+            target, expect_text, expect_obs = [], f"Values are {a} and {c}.", [f"={a};", f"={c};"]
+        elif tpl == 2:
+            a = rng.randrange(0, 100)
+            prompt = f"recall: {a} =>"
+            b.prompt(prompt).emit(
+                [EX] + _push_const(a) + [SET] + _digits(0) + [END]
+            ).emit([REF] + _digits(0)).obs(f"={a};").emit_text(f" It is {a}.")
+            target, expect_text, expect_obs = [], f"It is {a}.", [f"={a};"]
+        else:
+            a, c = rng.randrange(0, 100), rng.randrange(0, 100)
+            val = a + c
+            prompt = f"sum: {a} {c} =>"
+            b.prompt(prompt).emit(
+                [EX] + _push_const(a) + [SET] + _digits(0)
+                + _push_const(c) + [SET] + _digits(1)
+                + [REF] + _digits(0)
+            ).obs(f"={a};").emit(
+                [REF] + _digits(1)
+            ).obs(f"={c};").emit([END]).emit_text(" Add them. ").emit(
+                [EX] + [GET] + _digits(0) + [GET] + _digits(1) + [A["<i32.add>"], PRINT]
+            ).obs(f"={val};").emit([END]).emit_text(f" Total is {val}.")
+            target, expect_text, expect_obs = [val], f"Total is {val}.", [f"={a};", f"={c};", f"={val};"]
+
     else:  # dyn_tool: prompt-declared dynamic external tools via <call>name
         pool = DYN_TOOL_TRAIN_NAMES if split == "train" else DYN_TOOL_OOD_NAMES
         tpl = rng.randrange(7)
@@ -844,6 +895,7 @@ def make_task(tok, rng: random.Random, fam: str | None = None, split: str = "tra
         target=target,
         faults=faults,
         expect_text=expect_text,
+        expect_obs=expect_obs,
         tools=tools,
         prompt_ids=tok.encode(prompt),
         ids=ids,

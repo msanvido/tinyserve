@@ -175,6 +175,8 @@ class TinyEngine:
         Mode-switching & ephemeral execution:
           - Generation starts in TEXT mode, enters ISA mode on <exec>, returns to TEXT mode on
             top-level <end>, and stops on <|endoftext|> (1023).
+          - <ref> <0..7> can be emitted in TEXT or EXEC mode to peek at a persistent local and
+            inject "=locals[idx];" directly into context (no stack effect).
           - When compact_exec is True (default from checkpoint metadata), exiting a top-level
             <exec> block rewinds the KV cache back to before <exec> and keeps ONLY the injected
             observation tokens ("=v;" / "=ERR:...;"), evicting all transient ISA tokens from context.
@@ -193,7 +195,8 @@ class TinyEngine:
         merged_tools = dict(self.tools or {})
         if tools:
             merged_tools.update(tools)
-        interp = Interpreter(self.tok, tools=merged_tools, start_in_exec=start_in_exec)
+        interp = Interpreter(self.tok, tools=merged_tools, start_in_exec=start_in_exec,
+                             vocab_size=self.cfg.vocab_size)
         self.interp = interp
         controller.bind(self, seed)
         ctrl_temp = float(getattr(controller, "temp", 1.0) or 1.0)

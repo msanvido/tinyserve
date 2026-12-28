@@ -4,11 +4,12 @@
 
 **[▶ Live Chat](https://msanvido.github.io/tinyserve/chat.html)** ·
 **[⏭ Token-by-Token Inspector](https://msanvido.github.io/tinyserve/)** — runs the actual
-987,264-parameter transformer locally in your browser (`1.88 MB` fp16 weights, pure JS, zero server).
+987,392-parameter transformer locally in your browser (`1.88 MB` fp16 weights, pure JS, zero server).
 
-A **987,264-parameter** Llama-style transformer switches cleanly between natural language and a
-24-opcode WebAssembly-flavoured stack ISA (`<exec> ... <end>`), including **`<observe>`** (for
-ephemeral internal loop observations) vs. **`<print>`** (for final user-facing outputs), plus a
+A **987,392-parameter** Llama-style transformer switches cleanly between natural language and a
+25-opcode WebAssembly-flavoured stack ISA (`<exec> ... <end>`), including **`<observe>`** (for
+ephemeral internal loop observations) vs. **`<print>`** (for final user-facing outputs), **`<ref> <0..7>`**
+(direct, stack-free context peeks at persistent scratchpad locals), plus a
 single unified **`<call> <name>`** opcode for both built-in tools (`double`, `inc`, `sq`, `mix`,
 `probe`) and arbitrary prompt-declared external tools. Every action token is executed **the moment
 it is generated**, and observations (`=v;` or runtime faults `=ERR:div0;` / `=ERR:ovf;` /
@@ -25,9 +26,9 @@ python demo.py                      # live token-by-token stream across capabili
 python bench.py                     # ID + compositional OOD + binary search + Iris + speed
 python eval_riddles.py              # 55 hand-written math riddles + 100 stress tests + 6 invariants (~12s)
 python eval_summary.py              # regenerate EVALUATION.md + docs/evaluation.html (bench + riddles, ~1 min)
-python tests/test_quick.py          # 18 Python correctness, safety, algorithm & compaction checks
-node tests/test_js.mjs              # 13 JS interpreter, engine & web-demo checks
-python tests/test_parity.py         # 22 exact Python <-> JS transcript & compaction parity checks
+python tests/test_quick.py          # 19 Python correctness, safety, algorithm & compaction checks
+node tests/test_js.mjs              # 14 JS interpreter, engine & web-demo checks
+python tests/test_parity.py         # 22 exact Python <-> JS transcript & compaction parity checks + <ref> interpreter parity
 python rl.py                        # observation-masked GRPO RL (~38s CPU, 7/80 -> 80/80, 0 teacher programs)
 python -m tinyserve.cli "gcd: 89 55 =>"
 python -m tinyserve.cli "quad: 1 0 4 =>"
@@ -36,7 +37,7 @@ python -m tinyserve.cli "compute the root of 4"
 python -m tinyserve.cli "<call:test>this function is called when a test value is requested</call> add 4 to the test value" --tool test=10
 ```
 
-No downloads required: `weights/fc.pt` (3.9 MB, vocab 1048), `weights/base.pt` (3.9 MB, vocab 1024,
+No downloads required: `weights/fc.pt` (3.9 MB, vocab 1049), `weights/base.pt` (3.9 MB, vocab 1024,
 TinyStories base), and `weights/tokenizer.json` are included.
 `weights/base.pt` is reproducible from scratch with `python pretrain/train_base.py` (TinyStories
 download → BPE → 3000-step pretrain; see `pretrain/README.md`).
@@ -113,7 +114,7 @@ transcript  :  the tree. He was very happy to see the tree and the tree.
 output      : []   faults=[]   error=None
 ```
 
-## The Instruction Set (24 action tokens, ids 1024..1047)
+## The Instruction Set (25 action tokens, ids 1024..1048)
 
 | tokens | effect on the scratchpad (stack + 8 persistent `i32` locals) |
 |---|---|
@@ -123,6 +124,7 @@ output      : []   faults=[]   error=None
 | `<i32.eqz>` `<i32.lt>` | Comparisons → `0` / `1` |
 | `<dup>` `<drop>` `<swap>` | Duplicate, discard, or swap top stack items |
 | `<local.get> <0..7>` / `<local.set> <0..7>` | Read / write the 8 scratchpad slots |
+| **`<ref> <0..7>`** | **Context peek**: read `locals[idx]` directly and inject `=v;` into context without touching the stack or user `output` (kept across `<end>` compaction; valid in TEXT and EXEC mode; repeat for multiple slots) |
 | **`<call> <name>`** | **Unified tool call**: invokes built-in tools (`double`, `inc`, `sq`, `mix`, `probe`) or any external tool passed via `tools={"name": fn}` (auto 0-arg or 1-arg, prefix-trie validated) |
 | `<if>` `<else>` `<end>` | Structured conditionals (max depth `3`, enforced even inside skipped branches) |
 | `<observe>` | Pop `x` → inject ephemeral observation `=x;` for internal loops/branching (not added to `output`; evicted on `<end>`) |
@@ -132,7 +134,7 @@ output      : []   faults=[]   error=None
 
 | evaluation | score | details |
 |---|---:|---|
-| **Core In-distribution** (240 tasks, 12 families) | **239/240 (99.6%)** | Greedy (`237/240` at `temp=0.8`); `temp=1.5`: 196/240 (0 err) vs 162/240 (58 err) |
+| **Core In-distribution** (260 tasks, 13 families) | **260/260 (100.0%)** | Greedy (`259/260` at `temp=0.8`); `temp=1.5`: 209/260 (0 err) vs 174/260 (59 err); `peek` 20/20 |
 | **Modular Stack Algorithms** (`tinyserve/algos.py`, 80 tasks) | **79/80 (98.8%)** | `gcd` 20/20, `quad` 20/20, `sort3` 19/20, `collatz` 20/20 |
 | **Algorithmic Length Generalization** (12 OOD deep runs) | **12/12 (100.0%)** | `gcd` 5–10 steps (6/6, incl. `gcd(233,144)`) · `collatz` 9–10 steps (6/6, incl. `collatz(13)`) |
 | **Compositional OOD** (3 held-out patterns) | **60/60 (100.0%)** | `mix(a)*b` 20/20, `sq(a-b)` 20/20, `(a+b)*(c-d)` 20/20 |
@@ -158,12 +160,12 @@ A hand-written riddle set (55 items) + structured stress tests + safety invarian
 | section | score | what it shows |
 |---|---:|---|
 | direct spoken arithmetic ("What is 7 plus 5?") | 10/18 | plus/minus/times and 3-op parenthesised phrasings now route to `<exec>` |
-| simple word problems, freely worded | 2/16 | off-template wording mostly stays in prose |
+| simple word problems, freely worded | 1/16 | off-template wording mostly stays in prose |
 | classic riddles / tricks | 0/17 | needs language/world reasoning the 987K model does not have |
 | unanswerable / ambiguous | 2/4 abstained | 2/4 hallucinate a number |
-| structured `expr:` arithmetic, 3-digit OOD | 23/24 | exact within the trained grammar |
+| structured `expr:` arithmetic, 3-digit OOD | 24/24 | exact within the trained grammar |
 | negative operands | 8/8 | |
-| deep OOD compositions (depth 4 / precedence) | 5/16 | only shapes isomorphic to training work (BBH-style depth-4 now trained, see public bench) |
+| deep OOD compositions (depth 4 / precedence) | 4/16 | only shapes isomorphic to training work (BBH-style depth-4 now trained, see public bench) |
 | observable faults (div0 / ovf / neg) | 5/7 | traps cleanly where the shape was trained; OOD shapes fail |
 | algorithm edge cases (sort3/quad/gcd/collatz) | 12/14 | quad/gcd edges pass; 3-digit sort3, collatz(1) fail |
 | prompt-format robustness (12 + 34) | 10/11 | handles most spacing/punctuation variants |
@@ -189,19 +191,19 @@ these datasets). Full protocol, notes and code version: [`PUBLIC_BENCH.md`](PUBL
 | benchmark | result (n) |
 |---|---:|
 | lm-eval `arithmetic` 2da / 2ds / 2dm — two-digit +, −, × | **50/50** each |
-| lm-eval `arithmetic` 3da / 3ds — three-digit +, − | **50/50** each |
+| lm-eval `arithmetic` 3da / 3ds — three-digit +, − | **49/50 · 50/50** |
 | lm-eval `arithmetic` 1dc — single-digit three-op (`(9 + 8) * 2`) | **50/50** |
-| lm-eval `arithmetic` 4da / 4ds — four-digit +, − | 44/50 · 45/50 |
-| lm-eval `arithmetic` 5ds — five-digit subtraction | 18/50 |
+| lm-eval `arithmetic` 4da / 4ds — four-digit +, − | 41/50 · 46/50 |
+| lm-eval `arithmetic` 5ds — five-digit subtraction | 21/50 |
 | GSM8K · SVAMP word problems | 0/50 · 0/50 |
-| BBH `multistep_arithmetic_two` | **62/100** |
-| BFCL v3 simple — correct tool named via `<call>` | **22/30** |
+| BBH `multistep_arithmetic_two` | **65/100** |
+| BFCL v3 simple — correct tool named via `<call>` | **26/30** |
 
 Reading: after adding Q/A-template training data for parenthesised 3-op expressions, 4–5 digit
 operands (ISA immediates raised to 5 digits), BBH-shaped depth-4 expressions, and
 declared-tool questions, the model is 50/50 exact on public 2–3 digit arithmetic and 3-op
-expressions, ~90% on 4-digit arithmetic, solves 62/100 zero-shot BBH multistep expressions, and
-names the right BFCL tool 22/30; free-form word problems (GSM8K/SVAMP) and unrelated riddles remain
+expressions, ~90% on 4-digit arithmetic, solves 65/100 zero-shot BBH multistep expressions, and
+names the right BFCL tool 26/30; free-form word problems (GSM8K/SVAMP) and unrelated riddles remain
 out of reach for a 987K model.
 
 ## Interactive Web Demos (`docs/`)
@@ -221,16 +223,16 @@ from `weights/fc.pt`, **22/22 exact PyTorch parity**) with zero backend:
 
 ```text
 tinyserve/
-  model.py        Config + Llama-style Transformer forward (987,264 params)
+  model.py        Config + Llama-style Transformer forward (987,392 params)
   tokenizer.py    52-line byte-level BPE encode/decode
-  isa.py          24 action tokens (unified <call> <name>, <observe> vs <print>), signed i32 Interpreter, static validator, faults
+  isa.py          25 action tokens (unified <call> <name>, <observe> vs <print>, <ref>), signed i32 Interpreter, static validator, faults
   engine.py       Inline decode loop, KV-cache compaction, observation injection, stream()/generate()
   controllers.py  Greedy, Sampling (top-k/top-p/rep-penalty), GoalGreedy, MustPrintGuard
-  tasks.py        12 core compositional/interactive/prose/dynamic-tool families + OOD splits
+  tasks.py        13 core compositional/interactive/prose/dynamic-tool/ref families + OOD splits
   algos.py        4 modular stack algorithms (gcd, quad, sort3, collatz) + length-gen splits
   cli.py          CLI with --stream, --inspect (top-5 + stack), --step, --temp, --secret, --tool
 pretrain/         Reproducible TinyStories pretraining -> weights/base.pt (train_base.py, bpe_train.py)
-weights/          fc.pt (vocab 1048), base.pt (TinyStories, vocab 1024), tokenizer.json, *_log.json
+weights/          fc.pt (vocab 1049), base.pt (TinyStories, vocab 1024), tokenizer.json, *_log.json
 train.py          Loss-masked example-aligned SFT + base.pt prose replay + compaction alignment
 rl.py             Observation-masked GRPO RL post-training (verifiable interpreter reward + SFT anchor)
 plot_curves.py    Zero-dependency SVG chart generator -> assets/{sft_loss,ablation,grpo_rl}.svg
@@ -239,7 +241,7 @@ demo.py           Live token-by-token CLI showcase
 bench.py          ID + OOD + binary search + real Iris (iris_demo_data.json) + prose + speed benchmark
 export_web.py     Export weights/fc.pt -> docs/{model.bin,model.json,tokenizer.json} (fp16, 1.88 MB)
 docs/             GitHub Pages live in-browser app (chat.html, index.html, evaluation.html, tinyserve.js, shared.{js,css}, fp16 weights)
-tests/            test_quick.py (18 checks), test_js.mjs (13 checks), test_parity.py (22 exact parity checks)
+tests/            test_quick.py (19 checks), test_js.mjs (14 checks), test_parity.py (22 exact parity cases + <ref> interpreter parity)
 eval_riddles.py   Math riddles + structured stress tests + safety invariants
 eval_public.py    Zero-shot pilots on public benchmarks: lm-eval arithmetic, GSM8K, SVAMP, BBH, BFCL v3
 eval_summary.py   Regenerates EVALUATION.md + docs/evaluation.html (runs bench + riddles)

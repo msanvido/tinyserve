@@ -5,9 +5,9 @@
  *   - BPETokenizer   : byte-level BPE matching tinyserve/tokenizer.py
  *   - TinyModel      : 4-layer Llama transformer (RoPE, RMSNorm, SwiGLU, tied embeddings)
  *                      loading raw IEEE-754 fp16 weights (~1.88 MB) from docs/model.bin
- *   - Interpreter    : 24-opcode WebAssembly-flavoured stack machine + static grammar validator
- *                      (mode-switched <exec>...<end>, exact BigInt-checked i32, observable faults,
- *                       and unified <call> <name> built-in & external tools)
+ *   - Interpreter    : 25-opcode WebAssembly-flavoured stack machine + static grammar validator
+ *                      (mode-switched <exec>...<end>, <ref> scratchpad context peeks, exact
+ *                       BigInt-checked i32, observable faults, and unified <call> <name> tools)
  *   - TinyEngine     : live streaming decode loop yielding tokens, observations, stack/locals,
  *                      and top-5 next-token probabilities for real-time visualization.
  */
@@ -21,10 +21,11 @@ export const ACTION_NAMES = [
   "<print>", "<end>",
   "<exec>", "<dup>", "<i32.neg>", "<i32.rem>",
   "<i32.sqrt>", "<i32.pow>", "<i32.abs>", "<swap>", "<call>", "<observe>",
+  "<ref>",
 ];
 export const ACTION_ID = Object.fromEntries(ACTION_NAMES.map((n, i) => [n, BASE + i]));
 export const ID_ACTION = Object.fromEntries(ACTION_NAMES.map((n, i) => [BASE + i, n]));
-export const VOCAB_SIZE = BASE + ACTION_NAMES.length; // 1048
+export const VOCAB_SIZE = BASE + ACTION_NAMES.length; // 1049
 
 const N_LOCALS = 8;
 const MAX_STACK = 16;
@@ -193,10 +194,11 @@ export const DEFAULT_TOOLS = {
   probe: makeProbeOracle(42),
 };
 
-// ------------------------------------------------------------------ 24-Opcode Stack Interpreter
+// ------------------------------------------------------------------ 25-Opcode Stack Interpreter
 export class Interpreter {
-  constructor(tok, tools = null, startInExec = false) {
+  constructor(tok, tools = null, startInExec = false, vocabSize = VOCAB_SIZE) {
     this.tok = tok;
+    this.vocabSize = vocabSize;
     this.tools = new Map();     // bareName -> { fn, arity }
     this._callSeqs = new Map(); // bareName -> number[]
     const merged = { ...DEFAULT_TOOLS, ...(tools || {}) };
@@ -315,6 +317,12 @@ export class Interpreter {
       } else if (kind === "set") {
         if (v < 0 || v >= N_LOCALS) { this.error = `local index out of range: ${v}`; return false; }
         this.locals[v] = this._pop();
+      } else if (kind === "ref") {
+        if (v < 0 || v >= N_LOCALS) { this.error = `local index out of range: ${v}`; return false; }
+        const val = this.locals[v];
+        this.trace.push(`ref ${v} -> ${val}`);
+        this.observations.push(`=${val};`);
+        this._obsKeep.push(true);
       }
     } catch (e) {
       this.error = `${kind}: ${e.message}`;
@@ -382,6 +390,9 @@ export class Interpreter {
       this.trace.push(`print ${x}`);
       this.observations.push(`=${x};`);
       this._obsKeep.push(true);
+    } else if (name === "<ref>") {
+      this.pending = "ref";
+      this.buf = "";
     } else {
       throw new Error(`unknown op ${name}`);
     }
@@ -391,6 +402,15 @@ export class Interpreter {
     if (this.error !== null) return true;
 
     if (!this.inExec) {
+      if (this.pending === "ref") {
+        if (tid >= BASE) { this.error = "expected digit for <ref> in text mode"; return true; }
+        const p = this.tok.decode([tid]);
+        if (p.length !== 1 || p < "0" || p > "9") { this.error = `expected digit, got '${p}'`; return true; }
+        if (parseInt(p, 10) >= N_LOCALS) { this.error = `local index out of range: ${p}`; return true; }
+        this.buf = p;
+        if (!this._finishImm()) return true;
+        return false;
+      }
       if (tid < BASE) return false;
       const name = ID_ACTION[tid];
       if (name === "<exec>") {
@@ -398,6 +418,12 @@ export class Interpreter {
         this.stack.length = 0; this.frames.length = 0;
         this.pending = null; this.buf = ""; this.callIds = [];
         this.skipPending = null; this.skipBuf = "";
+        return false;
+      }
+      if (name === "<ref>") {
+        this.steps++;
+        if (this.steps > MAX_STEPS) { this.error = "step limit"; return true; }
+        this.pending = "ref"; this.buf = "";
         return false;
       }
       this.error = `action ${name || tid} outside <exec>`;
@@ -444,6 +470,7 @@ export class Interpreter {
         else if (name === "<local.get>") { this.skipPending = "get"; this.skipBuf = ""; }
         else if (name === "<local.set>") { this.skipPending = "set"; this.skipBuf = ""; }
         else if (name === "<call>") { this.skipPending = "call"; this.skipBuf = ""; }
+        else if (name === "<ref>") { this.skipPending = "ref"; this.skipBuf = ""; }
         return false;
       }
 
@@ -462,11 +489,11 @@ export class Interpreter {
       if (this.skipPending === "call") { this.skipBuf += this.tok.decode([tid]); return false; }
       const p = this.tok.decode([tid]);
       if (p.length !== 1 || p < "0" || p > "9") { this.error = `expected digit in skipped branch, got '${p}'`; return true; }
-      const maxLen = (this.skipPending === "get" || this.skipPending === "set") ? 1 : MAX_DIGITS;
+      const maxLen = (this.skipPending === "get" || this.skipPending === "set" || this.skipPending === "ref") ? 1 : MAX_DIGITS;
       if (this.skipBuf.length >= maxLen || (this.skipPending === "const" && this.skipBuf === "0")) {
         this.error = "immediate too long in skipped branch"; return true;
       }
-      if ((this.skipPending === "get" || this.skipPending === "set") && parseInt(p, 10) >= N_LOCALS) {
+      if ((this.skipPending === "get" || this.skipPending === "set" || this.skipPending === "ref") && parseInt(p, 10) >= N_LOCALS) {
         this.error = `local index out of range in skipped branch: ${p}`; return true;
       }
       this.skipBuf += p;
@@ -500,14 +527,15 @@ export class Interpreter {
 
     const p = this.tok.decode([tid]);
     if (p.length !== 1 || p < "0" || p > "9") { this.error = `expected digit, got '${p}'`; return true; }
-    const maxLen = (this.pending === "get" || this.pending === "set") ? 1 : MAX_DIGITS;
+    const maxLen = (this.pending === "get" || this.pending === "set" || this.pending === "ref") ? 1 : MAX_DIGITS;
     if (this.buf.length >= maxLen || (this.pending === "const" && this.buf === "0")) {
       this.error = "immediate too long"; return true;
     }
-    if ((this.pending === "get" || this.pending === "set") && parseInt(p, 10) >= N_LOCALS) {
+    if ((this.pending === "get" || this.pending === "set" || this.pending === "ref") && parseInt(p, 10) >= N_LOCALS) {
       this.error = `local index out of range: ${p}`; return true;
     }
     this.buf += p;
+    if (this.pending === "ref" && !this._finishImm()) return true;
     return false;
   }
 
@@ -521,7 +549,12 @@ export class Interpreter {
 
   validIds() {
     if (this.error !== null) return [];
-    if (!this.inExec) return [...TEXT_IDS, ACTION_ID["<exec>"]];
+    if (!this.inExec) {
+      if (this.pending === "ref") return [...LOCAL_DIGIT_IDS];
+      const out = [...TEXT_IDS, ACTION_ID["<exec>"]];
+      if (ACTION_ID["<ref>"] < this.vocabSize && this.steps < MAX_STEPS) out.push(ACTION_ID["<ref>"]);
+      return out;
+    }
     if (this.steps >= MAX_STEPS) return [];
 
     if (!this.executing()) {
@@ -530,7 +563,7 @@ export class Interpreter {
         const digits = (this.skipBuf.length < MAX_DIGITS && this.skipBuf !== "0") ? DIGIT_IDS : [];
         if (!this.skipBuf) return [...digits];
         allowed = [...digits];
-      } else if (this.skipPending === "get" || this.skipPending === "set") {
+      } else if (this.skipPending === "get" || this.skipPending === "set" || this.skipPending === "ref") {
         if (!this.skipBuf) return [...LOCAL_DIGIT_IDS];
       } else if (this.skipPending === "call") {
         const s = new Set();
@@ -539,6 +572,7 @@ export class Interpreter {
         allowed = Array.from(s);
       }
       for (const [name, aid] of Object.entries(ACTION_ID)) {
+        if (aid >= this.vocabSize) continue;
         if (name === "<exec>") continue;
         if (name === "<call>" && this.tools.size === 0) continue;
         if (name === "<if>" && this.frames.length >= MAX_DEPTH) continue;
@@ -582,10 +616,13 @@ export class Interpreter {
       if (!this.buf) return [...LOCAL_DIGIT_IDS];
       if (effDepth < 1) return [];
       effDepth -= 1;
+    } else if (this.pending === "ref") {
+      if (!this.buf) return [...LOCAL_DIGIT_IDS];
     }
 
     const allowed = [...prefixTokens];
     for (const [name, aid] of Object.entries(ACTION_ID)) {
+      if (aid >= this.vocabSize) continue;
       if (name === "<exec>") continue;
       else if (name === "<i32.const>" || name === "<local.get>") { if (effDepth < MAX_STACK) allowed.push(aid); }
       else if (name === "<dup>") { if (effDepth >= 1 && effDepth < MAX_STACK) allowed.push(aid); }
@@ -593,6 +630,7 @@ export class Interpreter {
       else if (name === "<local.set>") { if (effDepth >= 1) allowed.push(aid); }
       else if (BINARY_OPS.has(name)) { if (effDepth >= 2) allowed.push(aid); }
       else if (UNARY_OPS.has(name) || name === "<drop>" || name === "<observe>" || name === "<print>") { if (effDepth >= 1) allowed.push(aid); }
+      else if (name === "<ref>") allowed.push(aid);
       else if (name === "<call>") { if (this._hasCallableTool(effDepth, effCalls)) allowed.push(aid); }
       else if (name === "<if>") { if (effDepth >= 1 && this.frames.length < MAX_DEPTH) allowed.push(aid); }
       else if (name === "<else>") { if (this.frames.length && !this.frames[this.frames.length - 1].inElse) allowed.push(aid); }
@@ -838,7 +876,7 @@ export class TinyEngine {
       totalPos++;
     }
 
-    const interp = new Interpreter(this.tok, tools);
+    const interp = new Interpreter(this.tok, tools, false, this.cfg.vocab_size);
     const newIds = [];
     const fullIds = [];
     const activeCtx = [...ids];

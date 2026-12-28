@@ -1,6 +1,6 @@
 """Action tokens on a scratchpad — a tiny WebAssembly-flavoured ISA.
 
-Vocab = 1024 BPE text tokens + 24 action tokens (ids 1024..1047):
+Vocab = 1024 BPE text tokens + 25 action tokens (ids 1024..1048):
 
   Mode switch:
     <exec>                     enter execution mode (starts an ISA block)
@@ -19,6 +19,9 @@ Vocab = 1024 BPE text tokens + 24 action tokens (ids 1024..1047):
   Scratchpad (8 persistent i32 locals):
     <local.get> <0..7>         push locals[idx]
     <local.set> <0..7>         locals[idx] = pop()
+    <ref> <0..7>               context peek: read locals[idx] directly (no stack pop/push) and
+                               inject "=locals[idx];" into context (not user output; kept on <end>).
+                               Valid in both TEXT and EXEC mode; repeat to reference multiple slots.
 
   Unified pluggable tools:
     <call> <name>              invoke any registered tool (0-arg or 1-arg via inspect.signature,
@@ -51,10 +54,11 @@ ACTION_NAMES = [
     "<print>", "<end>",
     "<exec>", "<dup>", "<i32.neg>", "<i32.rem>",
     "<i32.sqrt>", "<i32.pow>", "<i32.abs>", "<swap>", "<call>", "<observe>",
+    "<ref>",
 ]
 ACTION_ID = {n: BASE + i for i, n in enumerate(ACTION_NAMES)}
 ID_ACTION = {v: k for k, v in ACTION_ID.items()}
-VOCAB_SIZE = BASE + len(ACTION_NAMES)          # 1048
+VOCAB_SIZE = BASE + len(ACTION_NAMES)          # 1049
 
 N_LOCALS = 8
 MAX_STACK = 16
@@ -73,7 +77,7 @@ BINARY_OPS = frozenset({
     "<i32.add>", "<i32.sub>", "<i32.mul>", "<i32.div>", "<i32.rem>", "<i32.pow>", "<i32.lt>",
 })
 UNARY_OPS = frozenset({"<i32.eqz>", "<i32.neg>", "<i32.sqrt>", "<i32.abs>"})
-_IMM_KIND = {"<i32.const>": "const", "<local.get>": "get", "<local.set>": "set", "<call>": "call"}
+_IMM_KIND = {"<i32.const>": "const", "<local.get>": "get", "<local.set>": "set", "<call>": "call", "<ref>": "ref"}
 
 
 def make_probe_oracle(secret: int):
@@ -161,8 +165,9 @@ def _i32_sqrt(x: int) -> int:
 class Interpreter:
     """Mode-switched stack machine on a scratchpad; feed() one committed token at a time."""
 
-    def __init__(self, tok, tools=None, start_in_exec: bool = False):
+    def __init__(self, tok, tools=None, start_in_exec: bool = False, vocab_size: int | None = None):
         self.tok = tok
+        self.vocab_size = int(vocab_size) if vocab_size is not None else VOCAB_SIZE
         self.tools: dict[str, tuple[object, int]] = {}             # bare name -> (callable, arity)
         self._call_seqs: dict[str, list[int]] = {}                 # bare name -> tok.encode(name)
         merged = dict(DEFAULT_TOOLS)
@@ -182,7 +187,7 @@ class Interpreter:
         self.trace: list[str] = []
         self.faults: list[str] = []            # observable runtime faults, e.g. ["div0"], ["ovf"], ["neg"]
         self.frames: list[dict] = []           # {"taken": bool, "in_else": bool}
-        self.pending: str | None = None        # None | "const" | "get" | "set" | "call"
+        self.pending: str | None = None        # None | "const" | "get" | "set" | "call" | "ref"
         self.buf: str = ""
         self.call_ids: list[int] = []          # token IDs accumulated for pending <call> name
         self.skip_pending: str | None = None   # immediate tracking inside skipped <if>/<else> branches
@@ -294,6 +299,14 @@ class Interpreter:
                     self.error = f"local index out of range: {v}"
                     return False
                 self.locals[v] = self._pop()
+            elif kind == "ref":
+                if not (0 <= v < N_LOCALS):
+                    self.error = f"local index out of range: {v}"
+                    return False
+                val = self.locals[v]
+                self.trace.append(f"ref {v} -> {val}")
+                self.observations.append(f"={val};")
+                self._obs_keep.append(True)
         except Exception as e:
             self.error = f"{kind}: {e}"
             return False
@@ -390,6 +403,9 @@ class Interpreter:
             self.trace.append(f"print {x}")
             self.observations.append(f"={x};")
             self._obs_keep.append(True)
+        elif name == "<ref>":
+            self.pending = "ref"
+            self.buf = ""
         else:
             raise ValueError("unknown op " + name)
 
@@ -402,6 +418,11 @@ class Interpreter:
 
         # ---- TEXT MODE ----
         if not self.in_exec:
+            if self.pending == "ref":
+                if tid >= BASE:
+                    self.error = "expected digit for <ref> in text mode"
+                    return True
+                return self._append_digit(tid, "ref", skipped=False)
             if tid < BASE:
                 return False
             name = ID_ACTION.get(tid)
@@ -416,6 +437,14 @@ class Interpreter:
                 self.call_ids = []
                 self.skip_pending = None
                 self.skip_buf = ""
+                return False
+            if name == "<ref>":
+                self.steps += 1
+                if self.steps > MAX_STEPS:
+                    self.error = "step limit"
+                    return True
+                self.pending = "ref"
+                self.buf = ""
                 return False
             self.error = f"action {name or tid} outside <exec>"
             return True
@@ -538,17 +567,20 @@ class Interpreter:
             self.error = f"expected digit{ctx}, got {p!r}"
             return True
         buf = self.skip_buf if skipped else self.buf
-        max_len = 1 if kind in ("get", "set") else MAX_DIGITS
+        max_len = 1 if kind in ("get", "set", "ref") else MAX_DIGITS
         if len(buf) >= max_len or (kind == "const" and buf == "0"):
             self.error = f"immediate too long{ctx}"
             return True
-        if kind in ("get", "set") and int(p) >= N_LOCALS:
+        if kind in ("get", "set", "ref") and int(p) >= N_LOCALS:
             self.error = f"local index out of range{ctx}: {p}"
             return True
         if skipped:
             self.skip_buf += p
         else:
             self.buf += p
+            if kind == "ref":
+                if not self._finish_imm():
+                    return True
         return False
 
     # ------------------------------------------------------------------ static validation (zero side effects!)
@@ -571,7 +603,12 @@ class Interpreter:
             return []
 
         if not self.in_exec:
-            return list(TEXT_IDS) + [ACTION_ID["<exec>"]]
+            if self.pending == "ref":
+                return list(LOCAL_DIGIT_IDS)
+            allowed = list(TEXT_IDS) + [ACTION_ID["<exec>"]]
+            if ACTION_ID["<ref>"] < self.vocab_size and self.steps < MAX_STEPS:
+                allowed.append(ACTION_ID["<ref>"])
+            return allowed
 
         if self.steps >= MAX_STEPS:
             return []
@@ -583,7 +620,7 @@ class Interpreter:
                 if not self.skip_buf:
                     return digits
                 allowed = list(digits)
-            elif self.skip_pending in ("get", "set"):
+            elif self.skip_pending in ("get", "set", "ref"):
                 if not self.skip_buf:
                     return list(LOCAL_DIGIT_IDS)
                 allowed = []
@@ -595,6 +632,8 @@ class Interpreter:
             else:
                 allowed = []
             for name, aid in ACTION_ID.items():
+                if aid >= self.vocab_size:
+                    continue
                 if name == "<exec>":
                     continue
                 if name == "<call>" and not self.tools:
@@ -649,9 +688,14 @@ class Interpreter:
             if eff_depth < 1:
                 return []
             eff_depth -= 1
+        elif self.pending == "ref":
+            if not self.buf:
+                return list(LOCAL_DIGIT_IDS)
 
         allowed: list[int] = list(prefix_tokens)
         for name, aid in ACTION_ID.items():
+            if aid >= self.vocab_size:
+                continue
             if name == "<exec>":
                 continue
             elif name in ("<i32.const>", "<local.get>"):
@@ -672,6 +716,8 @@ class Interpreter:
             elif name in UNARY_OPS or name in ("<drop>", "<observe>", "<print>"):
                 if eff_depth >= 1:
                     allowed.append(aid)
+            elif name == "<ref>":
+                allowed.append(aid)
             elif name == "<call>":
                 if self._has_callable_tool(eff_depth, eff_calls):
                     allowed.append(aid)
