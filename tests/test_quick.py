@@ -172,20 +172,7 @@ r_d3 = eng.generate(
 assert r_d3.success and r_d3.output == [37], r_d3
 print("13. zero-shot dynamic <call> tools (0-arg 'test' called exactly once, 2-tool, 1-arg 'gizmo')  OK")
 
-# 14. Observation-masked GRPO rollout helper (rl.py): prompt + '=v;' observations strictly masked to 0
-from rl import rollout_with_mask, seq_logprobs
-seq_rl, pmask_rl, res_rl = rollout_with_mask(eng, "expr: 837 * 946 =>", GreedyController())
-p_len = len(eng.tok.encode("expr: 837 * 946 =>"))
-obs_len = len(eng.tok.encode("=791802;"))
-assert res_rl.success and res_rl.output == [791802]
-assert sum(pmask_rl[:p_len]) == 0                                  # prompt masked
-assert sum(pmask_rl) == len(res_rl.new_ids)                        # only model tokens unmasked
-assert len(seq_rl) - p_len - sum(pmask_rl) == obs_len              # '=791802;' observation masked
-lp, m_rl = seq_logprobs(eng.model, [seq_rl], [pmask_rl], eng.device)
-assert int(m_rl.sum().item()) == len(res_rl.new_ids) and torch.isfinite(lp).all()
-print("14. GRPO observation masking (prompt + '=v;' masked to 0, finite log-probs)  OK")
-
-# 15. Modular stack algorithms (tinyserve/algos.py): gcd (incl. long OOD Fibonacci), quad (+ =ERR:neg;), sort3, collatz (long OOD)
+# 14. Modular stack algorithms (tinyserve/algos.py): gcd (incl. long OOD Fibonacci), quad (+ =ERR:neg;), sort3, collatz (long OOD)
 r_g1 = eng.generate("gcd: 48 18 =>", GreedyController())
 assert r_g1.success and r_g1.output == [6], r_g1
 r_g2 = eng.generate("gcd: 89 55 =>", GreedyController())  # 9 iterations via <observe> (train capped at 4!)
@@ -201,9 +188,9 @@ assert r_s3.success and r_s3.output == [12, 50, 74], r_s3
 
 r_c = eng.generate("collatz: 13 =>", GreedyController())  # 9-step OOD (train capped at 8!)
 assert r_c.success and r_c.output == [40, 20, 10, 5, 16, 8, 4, 2, 1], r_c
-print("15. modular stack algos: gcd (9-step OOD Fibonacci), quad (roots + No real roots), sort3, collatz (9-step OOD)  OK")
+print("14. modular stack algos: gcd (9-step OOD Fibonacci), quad (roots + No real roots), sort3, collatz (9-step OOD)  OK")
 
-# 16. Tightened skipped-branch validator (no stray digits like <print>3) + natural algorithm synonyms
+# 15. Tightened skipped-branch validator (no stray digits like <print>3) + natural algorithm synonyms
 it_skip = Interpreter(tok, start_in_exec=True)
 it_skip.feed(ACTION_ID["<i32.const>"]); it_skip.feed(ord("0")); it_skip.feed(ACTION_ID["<if>"])
 assert ord("3") not in set(it_skip.valid_ids()), "stray digit allowed in skipped branch!"
@@ -220,9 +207,9 @@ r_syn3 = eng.generate("sort 74, 12, and 50", GreedyController())
 assert r_syn3.success and r_syn3.output == [12, 50, 74] and "Sorted: 12, 50, 74." in r_syn3.text, r_syn3
 r_syn4 = eng.generate("solve quadratic 1 -5 6", GreedyController())
 assert r_syn4.success and r_syn4.output == [2, 3] and "The roots are 2 and 3." in r_syn4.text, r_syn4
-print("16. tightened skipped-branch validator + natural algorithm synonyms (gcd/divisor/denominator, sort, solve)  OK")
+print("15. tightened skipped-branch validator + natural algorithm synonyms (gcd/divisor/denominator, sort, solve)  OK")
 
-# 17. Python <-> JS engine & CLI parity (empty prompt, stream top-5 + snapshots, unified --tool syntax)
+# 16. Python <-> JS engine & CLI parity (empty prompt, stream top-5 + snapshots, unified --tool syntax)
 from tinyserve.cli import _parse_tool_spec
 
 r_empty = eng.generate("", GreedyController(), max_new=8)
@@ -252,9 +239,9 @@ assert (n0, f0()) == ("test", 10)
 assert (n1, f1(10)) == ("gizmo", 32)
 assert (n2, f2(20)) == ("fee", 5)
 assert (n3, f3(7)) == ("half", -3)   # truncating toward zero, matching JS Math.trunc
-print("17. Python <-> JS parity (empty prompt, top-5 + immutable snapshots, JS/Python --tool parser)  OK")
+print("16. Python <-> JS parity (empty prompt, top-5 + immutable snapshots, JS/Python --tool parser)  OK")
 
-# 18. Ephemeral <exec> context compaction (evict ISA opcodes on <end>, keep ONLY injected observations)
+# 17. Ephemeral <exec> context compaction (evict ISA opcodes on <end>, keep ONLY injected observations)
 assert eng.compact_exec is True
 r_cmp = eng.generate("Q: Maya buys 12 and 34 apples at 5 each. Total cost? A:", GreedyController())
 assert r_cmp.success and r_cmp.output == [230] and r_cmp.compacted_tokens > 0
@@ -271,9 +258,9 @@ assert "<exec>" not in r_2b.context_text and "=180;" in r_2b.context_text and "=
 
 r_gcd_cmp = eng.generate("gcd: 89 55 =>", GreedyController())
 assert r_gcd_cmp.output == [1] and r_gcd_cmp.context_text == "gcd: 89 55 =>=1;" and r_gcd_cmp.compacted_tokens >= 120, r_gcd_cmp
-print(f"18. ephemeral <exec> + <observe> compaction (gcd:89 55 -> '=1;' freed {r_gcd_cmp.compacted_tokens} tok; collatz freed {r_col.compacted_tokens} tok)  OK")
+print(f"17. ephemeral <exec> + <observe> compaction (gcd:89 55 -> '=1;' freed {r_gcd_cmp.compacted_tokens} tok; collatz freed {r_col.compacted_tokens} tok)  OK")
 
-# 19. Scratchpad references: <ref> <0..7> peeks locals directly (TEXT or EXEC mode, no stack effect)
+# 18. Scratchpad references: <ref> <0..7> peeks locals directly (TEXT or EXEC mode, no stack effect)
 from tinyserve.isa import Interpreter, ACTION_ID as AID
 it_ref = Interpreter(tok)
 it_ref.locals[0] = 12345
@@ -350,9 +337,9 @@ assert r_peek.observations == ["=12;", "=34;"] and "Values are 12 and 34." in r_
 assert "<ref>0" in r_peek.text and "<ref>1" in r_peek.text, r_peek.text
 r_sum = eng.generate("sum: 12 34 =>", GreedyController())
 assert r_sum.output == [46] and r_sum.observations == ["=12;", "=34;", "=46;"], r_sum
-print(f"19. scratchpad <ref> context peeks (TEXT/EXEC mode, no stack effect, repeated slots, skipped-branch grammar, {n_peek} generated peek traces + compaction expansion + trained model recall/peek/sum)  OK")
+print(f"18. scratchpad <ref> context peeks (TEXT/EXEC mode, no stack effect, repeated slots, skipped-branch grammar, {n_peek} generated peek traces + compaction expansion + trained model recall/peek/sum)  OK")
 
-# 20. 256-deep stack (MAX_STACK=256, MAX_STEPS=2048) + deep-stack/1k-context task generator + large preset
+# 19. 256-deep stack (MAX_STACK=256, MAX_STEPS=2048) + deep-stack/1k-context task generator + large preset
 from tinyserve.isa import MAX_STACK, MAX_STEPS
 from tinyserve.deepstack import make_deep_task, make_vault_task
 from tinyserve.model import MODEL_PRESETS
@@ -415,6 +402,6 @@ for _ in range(12):
 assert max(vpos) > 256, vpos
 cfg_large = MODEL_PRESETS["large"]
 assert cfg_large["max_seq_len"] == 1024 and cfg_large["d_model"] == 256 and cfg_large["n_layers"] == 12
-print(f"20. 256-deep stack (push/fold to 512 steps, overflow mask, generator peak depth {deep_seen['max_stack']}, {deep_seen['long']}/24 traces >256 ctx, large preset ctx 1024)  OK")
+print(f"19. 256-deep stack (push/fold to 512 steps, overflow mask, generator peak depth {deep_seen['max_stack']}, {deep_seen['long']}/24 traces >256 ctx, large preset ctx 1024)  OK")
 
-print("\nAll 20 checks passed!")
+print("\nAll 19 checks passed!")

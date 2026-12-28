@@ -395,7 +395,7 @@ def main():
     tr_nc = []
     if compact_exec:
         # keep ~25% non-compacted copies so the model also behaves in compact_exec=False mode
-        # (rl.py rollouts use non-compacted sequences)
+        # (non-compacted decoding / --no-compact-exec runs use uncompressed sequences)
         rng_nc = random.Random(5)
         tr_nc = ([ex for ex in tr_compute if rng_nc.random() < 0.25]
                  + [ex for ex in tr_algos if rng_nc.random() < 0.25]

@@ -149,10 +149,9 @@ respond honestly.
 pip install -r requirements.txt
 python train.py                                      # reproduces weights/fc.pt + weights/train_log.json
 python export_web.py                                 # exports docs/{model.bin,model.json,tokenizer.json}
-python rl.py                                         # optional: ~38s CPU GRPO post-training + weights/rl_log.json
-python plot_curves.py                                # regenerates assets/{sft_loss,ablation,grpo_rl}.svg
+python plot_curves.py                                # regenerates assets/{sft_loss,ablation}.svg
 python assets/make_architecture.py                   # regenerates assets/architecture.svg
-python tests/test_quick.py                           # 20 Python invariant & capability checks
+python tests/test_quick.py                           # 19 Python invariant & capability checks
 node tests/test_js.mjs                               # 15 JS interpreter, engine & web checks
 python tests/test_parity.py                          # 22 exact Python <-> JS parity checks + <ref> interpreter parity
 python bench.py                                      # ID + OOD + binary search + Iris + speed
@@ -210,27 +209,7 @@ Two crisp findings:
    held-out binary-search accuracy at 600 steps, because TinyStories pretraining already formed
    basic induction/copying circuits and English token embeddings.
 
-### 5.4 Observation-Masked GRPO Post-Training (`python rl.py`, ~38s CPU)
-
-![Observation-masked GRPO RL curves](assets/grpo_rl.svg)
-
-To demonstrate verifiable execution-reward RL with **zero teacher programs**, `rl.py` runs 50
-steps of **observation-masked GRPO** (`group=8`, `beta_kl=0.08`, PPO-ptx SFT anchor `0.6`) on
-unseen depth-3 expressions `expr: fn(a + b) op c =>` (`fn ∈ {sq, inc, double, mix}`, `op ∈ {+, -}`),
-rewarding exact interpreter execution minus a small conciseness penalty while masking prompt and
-`=v;` observation tokens out of the policy gradient. The logged table below is the historical v4
-24-opcode run (`weights/fc.pt@f4c0b04`); later v5/v6 SFT checkpoints take a deterministic
-plain-addition shortcut on this unseen composition during all-zero-variance exploratory rollouts,
-so the saved RL log was kept from the run that demonstrated the method:
-
-| benchmark | SFT (`weights/fc.pt@f4c0b04`) | **GRPO + SFT anchor (`weights/fc_rl.pt`, 37.5s CPU)** |
-|---|---:|---:|
-| **Unseen RL target `fn(a+b) op c`** (80 tasks, 0 teacher programs) | 7/80 (8.8%) | **80/80 (100.0%)** |
-| **Zero-shot RL transfer `sq(a+b) * c`** (20 tasks, NEVER in SFT or RL) | 0/20 (0.0%) | **20/20 (100.0%)** |
-| Compositional OOD expr (60) / Verbal OOD (5) / Dynamic `<call>` (5) | 60/60 · 5/5 · 5/5 | **60/60 · 5/5 · 5/5** |
-| Held-out binary search (16) / Prose retention (10) / SFT ID (240) | 16/16 · 10/10 · 240/240 | **16/16 · 10/10 · 238/240** |
-
-### 5.5 Runtime Overhead Note
+### 5.4 Runtime Overhead Note
 
 At 987,392 parameters and `max_seq_len = 256`, inference takes ~45–55 ms per 64-token program on a
 single CPU (`tinyserve/engine.py` uses a standard incremental KV cache internally so injected
@@ -293,7 +272,6 @@ analogous to tearing down a temporary call frame and leaving only its return val
 * **No ISA loops**: Iteration comes from autoregression (`search` proves this works cleanly for
   O(log N) search), which is bounded by `max_seq_len = 256` (though ephemeral `<exec>` compaction
   reclaims transient bytecode between blocks).
-* **RL scope**: `rl.py` demonstrates observation-masked GRPO on unseen depth-3 expressions (`7/80 -> 80/80` + `20/20` zero-shot transfer in 38s CPU); extending GRPO to multi-turn interactive tasks (e.g., adaptive search or multi-step fault recovery) is a natural next step.
 * **PoC runtime scope**: `batch = 1`, plain CPU/MPS/CUDA PyTorch (plus a zero-dependency pure-JS
   fp16 browser engine in `docs/tinyserve.js`), no paged attention or custom GPU kernels.
 
@@ -303,5 +281,5 @@ analogous to tearing down a temporary call frame and leaving only its return val
 
 See [RELATED.md](RELATED.md) for the full literature review connecting `tiny-serve` to Scratchpads /
 PAL, Toolformer / ToRA / CodeAct, Outlines / XGrammar / CRANE, MRKL / Neural Programmer / NALU,
-Context-Folding / FoldAct / ReFold, Deep Generative Replay, ToRL / Search-R1 / ReTool, and
-memory-augmented universality.
+Context-Folding / FoldAct / ReFold, Deep Generative Replay, and memory-augmented
+universality.

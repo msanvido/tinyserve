@@ -1,12 +1,11 @@
-"""Zero-dependency SVG training & RL curve generator for tiny-serve.
+"""Zero-dependency SVG training curve generator for tiny-serve.
 
     python plot_curves.py
 
-Reads weights/train_log.json and weights/rl_log.json and writes crisp, GitHub-friendly SVGs
+Reads weights/train_log.json and writes crisp, GitHub-friendly SVGs
 (light card background so they render cleanly in both light and dark themes) to assets/:
   - assets/sft_loss.svg   (SFT: log-scale val policy loss + train/prose loss)
   - assets/ablation.svg   (3-way controlled 600-step ablation: base+mask vs scratch vs unmasked)
-  - assets/grpo_rl.svg    (observation-masked GRPO accuracy + zero-shot transfer/retention)
 
 Note: assets/architecture.svg is generated separately by assets/make_architecture.py.
 """
@@ -190,94 +189,13 @@ def plot_ablation(out_path: str):
         f.write(_svg_wrap(W, H, "\n".join(parts)))
 
 
-def plot_grpo(rl_log: dict, out_path: str):
-    W, H = 900, 340
-    ev = rl_log["eval"]
-    max_step = max(p["step"] for p in ev)
-    parts: list[str] = []
-
-    parts.append(f'<text x="24" y="28" font-size="15.5" font-weight="700" fill="#0f172a">'
-                 f'Observation-Masked GRPO Post-Training (50 steps · 37.5s CPU · Zero Teacher Programs)</text>')
-
-    # ---------------- Panel 1: Eval accuracy over GRPO steps ----------------
-    x0, y0, pw, ph = 64, 58, 410, 224
-    sx = lambda s: x0 + (s / max_step) * pw
-    sy = lambda v: y0 + ph - (v / 100.0) * ph
-
-    parts.append(f'<text x="{x0}" y="{y0 - 10}" font-size="12.5" font-weight="650" fill="#1e293b">'
-                 f'Greedy Accuracy on 80 Unseen fn(a + b) op c Tasks</text>')
-    parts.append(f'<rect x="{x0}" y="{y0}" width="{pw}" height="{ph}" fill="#f8fafc" stroke="#cbd5e1"/>')
-    for tick in (0, 25, 50, 75, 100):
-        ty = sy(tick)
-        parts.append(f'<line x1="{x0}" y1="{ty:.1f}" x2="{x0+pw}" y2="{ty:.1f}" stroke="#e2e8f0" stroke-dasharray="3,3"/>')
-        parts.append(f'<text x="{x0-8}" y="{ty+4:.1f}" text-anchor="end" font-size="10.5" fill="#64748b" font-family="{MONO}">{tick}%</text>')
-    for st in _step_ticks(max_step, max(1, max_step // 5)):
-        tx = sx(st)
-        parts.append(f'<line x1="{tx:.1f}" y1="{y0}" x2="{tx:.1f}" y2="{y0+ph}" stroke="#e2e8f0" stroke-dasharray="3,3"/>')
-        parts.append(f'<text x="{tx:.1f}" y="{y0+ph+16}" text-anchor="middle" font-size="10.5" fill="#64748b" font-family="{MONO}">{st}</text>')
-    parts.append(f'<text x="{x0+pw/2:.1f}" y="{y0+ph+36}" text-anchor="middle" font-size="11" fill="#475569">GRPO step (group G=8, beta_kl=0.08, sft_anchor=0.6)</text>')
-
-    # Per-function faint lines
-    fn_cols = {"sq": "#8b5cf6", "inc": "#10b981", "double": "#f59e0b", "mix": "#ec4899"}
-    for fn, col in fn_cols.items():
-        fpts = [(sx(p["step"]), sy(100 * p["per"][fn])) for p in ev]
-        parts.append(f'<path d="{_line_path(fpts)}" fill="none" stroke="{col}" stroke-width="1.6" stroke-opacity="0.65" stroke-dasharray="4,2"/>')
-
-    # Overall bold line
-    opts = [(sx(p["step"]), sy(p["acc"])) for p in ev]
-    parts.append(f'<path d="{_line_path(opts)}" fill="none" stroke="#2563eb" stroke-width="3.0"/>')
-    for p, (px, py) in zip(ev, opts):
-        parts.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="4.2" fill="#2563eb" stroke="#ffffff" stroke-width="1.3"/>')
-    parts.append(f'<text x="{opts[0][0]+8:.1f}" y="{opts[0][1]-8:.1f}" font-size="11" font-weight="700" fill="#1d4ed8" font-family="{MONO}">8.8% (SFT)</text>')
-    parts.append(f'<text x="{opts[-1][0]-6:.1f}" y="{opts[-1][1]+18:.1f}" text-anchor="end" font-size="11.5" font-weight="700" fill="#1d4ed8" font-family="{MONO}">100.0% (80/80)</text>')
-
-    # Legend inside panel 1
-    lx, ly = x0 + 210, y0 + 130
-    parts.append(f'<rect x="{lx-8}" y="{ly-14}" width="194" height="82" rx="6" fill="#ffffff" fill-opacity="0.93" stroke="#e2e8f0"/>')
-    parts.append(f'<line x1="{lx}" y1="{ly-2}" x2="{lx+18}" y2="{ly-2}" stroke="#2563eb" stroke-width="3"/>')
-    parts.append(f'<text x="{lx+24}" y="{ly+2}" font-size="10.5" font-weight="700" fill="#0f172a">Overall (80 tasks)</text>')
-    for i, (fn, col) in enumerate(fn_cols.items()):
-        yy = ly + 16 + i * 14
-        parts.append(f'<line x1="{lx}" y1="{yy-3}" x2="{lx+18}" y2="{yy-3}" stroke="{col}" stroke-width="1.8" stroke-dasharray="4,2"/>')
-        parts.append(f'<text x="{lx+24}" y="{yy+1}" font-size="10" fill="#475569">{fn}(a+b) op c</text>')
-
-    # ---------------- Panel 2: Zero-shot transfer & retention horizontal bars ----------------
-    x2, y2, w2 = 520, 58, 354
-    parts.append(f'<text x="{x2}" y="{y2 - 10}" font-size="12.5" font-weight="650" fill="#1e293b">'
-                 f'Zero-Shot Transfer &amp; SFT Retention After GRPO</text>')
-    parts.append(f'<rect x="{x2}" y="{y2}" width="{w2}" height="{ph}" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>')
-
-    ret = rl_log.get("retention", {})
-    rows = [
-        ("Transfer sq(a+b)*c (before RL)", rl_log.get("transfer_before", 0.0), "#cbd5e1"),
-        ("Transfer sq(a+b)*c (after RL!)", rl_log.get("transfer_after", 100.0), "#16a34a"),
-        *[(k, v, "#2563eb") for k, v in ret.items()],
-    ]
-    bar_x = x2 + 178
-    bar_max = 128
-    for i, (lab, val, col) in enumerate(rows):
-        ry = y2 + 24 + i * 29
-        lab_esc = lab.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        parts.append(f'<text x="{bar_x-8}" y="{ry+4}" text-anchor="end" font-size="10.5" fill="#1e293b">{lab_esc}</text>')
-        parts.append(f'<rect x="{bar_x}" y="{ry-8}" width="{bar_max}" height="15" rx="3" fill="#e2e8f0"/>')
-        bw = max(2.0 if val > 0 else 0.0, (val / 100.0) * bar_max)
-        parts.append(f'<rect x="{bar_x}" y="{ry-8}" width="{bw:.1f}" height="15" rx="3" fill="{col}"/>')
-        parts.append(f'<text x="{bar_x+bar_max+6}" y="{ry+4}" font-size="10.5" font-weight="700" fill="{col if val > 0 else "#64748b"}" font-family="{MONO}">{val:.1f}%</text>')
-
-    with open(out_path, "w") as f:
-        f.write(_svg_wrap(W, H, "\n".join(parts)))
-
-
 def main():
     os.makedirs("assets", exist_ok=True)
     with open("weights/train_log.json") as f:
         train_log = json.load(f)
-    with open("weights/rl_log.json") as f:
-        rl_log = json.load(f)
     plot_sft(train_log, "assets/sft_loss.svg")
     plot_ablation("assets/ablation.svg")
-    plot_grpo(rl_log, "assets/grpo_rl.svg")
-    print("Generated assets/{sft_loss,ablation,grpo_rl}.svg")
+    print("Generated assets/{sft_loss,ablation}.svg")
 
 
 if __name__ == "__main__":

@@ -84,11 +84,9 @@ The references below expand on the four design axes of `tiny-serve` — inline a
 * **Type-Constrained Code Generation with Language Models** — Niels Mündler et al. (PLDI 2025, *arXiv:2504.09246*). Lifts constrained decoding from syntax to static type invariants via prefix automata, paralleling `tiny-serve`'s static stack-depth and arity checks inside `<exec>`.
 * **Execution-Guided Decoding** — **Execution-Guided Neural Program Synthesis** (Chen, Liu, Song, ICLR 2019) and **EG-CFG** (Lavon, Katz, Wolf, NeurIPS 2025, *arXiv:2506.10948*). Execute partial programs mid-generation and condition subsequent token probabilities on intermediate runtime states.
 
-### 4. Execution-Feedback Training, Observation Loss Masking & Verifiable-Reward RL
+### 4. Execution-Feedback Training & Self-Training
 
 * **Iterative Execution-Filtered Self-Training** — **STaR** (Zelikman et al., NeurIPS 2022, *arXiv:2203.14465*) and **$\text{ReST}^{\text{EM}}$** (Singh et al., TMLR 2024, *arXiv:2312.06585*). Bootstrap reasoning traces via rejection sampling filtered by verifiable execution outcomes.
-* **Verifiable-Reward & Execution RL** — **CodeRL** (Le et al., NeurIPS 2022, *arXiv:2207.01780*), **DeepSeekMath** (Shao et al., 2024, *arXiv:2402.03300*), **DeepSeek-R1** (DeepSeek-AI, *Nature* 645, 2025, *arXiv:2501.12948*), and **rStar-Math** (Guan et al., ICML 2025, *arXiv:2501.04519*). Show that RL/MCTS with deterministic execution rewards lets even small models master complex multi-step reasoning.
-* **Tool-Integrated RL with Observation Loss Masking (2025–2026)** — **ToRL** (Li et al., 2025, *arXiv:2503.23383*), **Search-R1** (Jin et al., COLM 2025, *arXiv:2503.09516*), **ReTool** (Feng et al., ICLR 2026, *arXiv:2504.11536*), **ToolRL** (Qian et al., 2025, *arXiv:2504.13958*), and **Tool-Star** (Dong et al., 2025, *arXiv:2505.16410*). Train LLMs inside live execution loops and explicitly adopt **observation loss masking** — zeroing gradients on interpreter outputs and retrieved tokens, exactly like `tiny-serve`'s policy-only `ignore_index=-100` masking.
 
 ### 5. Context Folding, Ephemeral Execution & Scratchpad Compaction
 

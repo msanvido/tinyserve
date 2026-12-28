@@ -51,12 +51,11 @@ python demo.py                      # live token-by-token stream across capabili
 python bench.py                     # ID + compositional OOD + binary search + Iris + speed
 python eval_riddles.py              # 55 hand-written math riddles + 100 stress tests + 6 invariants (~12s)
 python eval_summary.py              # regenerate EVALUATION.md + docs/evaluation.html (bench + riddles, ~1 min)
-python tests/test_quick.py          # 20 Python correctness, safety, algorithm, 256-stack & compaction checks
+python tests/test_quick.py          # 19 Python correctness, safety, algorithm, 256-stack & compaction checks
 node tests/test_js.mjs              # 15 JS interpreter, engine & web-demo checks
 python tests/test_parity.py         # 22 exact Python <-> JS transcript & compaction parity checks + <ref> interpreter parity
 python tests/test_parity.py --weights weights_10m --suffix _10m --deep  # same parity against the 10.5M / 1k-context model
 python bench.py --weights weights_10m # benchmark the 10.5M model (small 1M stays in weights/)
-python rl.py                        # observation-masked GRPO RL (~38s CPU, 7/80 -> 80/80, 0 teacher programs)
 python -m tinyserve.cli "gcd: 89 55 =>"
 python -m tinyserve.cli "quad: 1 0 4 =>"
 python -m tinyserve.cli "collatz: 13 =>"
@@ -170,15 +169,12 @@ output      : []   faults=[]   error=None
 | **Interactive Binary Search** (16 held-out secrets) | **16/16 (100.0%)** | Secrets `s % 4 == 1` never returned `=1;` in train; mean 5.00 probes |
 | **Real Iris dataset** (150 flowers) | **144/150 (96.0%)** | `150/150` exact match to classic petal decision tree |
 | **Prose retention** (10 free English prompts) | **10/10 (100.0%)** | Stays in `TEXT` mode with 0 spurious `<exec>` calls |
-| **GRPO RL post-training** (`python rl.py`, 38s CPU) | **80/80 (100.0%)** | Unseen `fn(a+b) op c` (`7/80 -> 80/80`, 0 teacher programs) + **20/20** zero-shot transfer on `sq(a+b)*c` |
 
 **Ablation (600 steps):** removing observation loss masking drops held-out binary search from
 **13/16 (81.2%) → 1/16 (6.2%)**; training from scratch instead of `base.pt` drops it to **5/16
 (31.2%)** with 6.7× higher policy loss.
 
 ![SFT training curves](assets/sft_loss.svg)
-
-![Observation-masked GRPO RL curves](assets/grpo_rl.svg)
 
 ### Math riddles & stress tests (`python eval_riddles.py`)
 
@@ -257,19 +253,19 @@ tinyserve/
   controllers.py  Greedy, Sampling (top-k/top-p/rep-penalty), GoalGreedy, MustPrintGuard
   tasks.py        13 core compositional/interactive/prose/dynamic-tool/ref families + OOD splits
   algos.py        4 modular stack algorithms (gcd, quad, sort3, collatz) + length-gen splits
+  deepstack.py    Deep-stack and long-context vault task generators (make_deep_task, make_vault_task)
   cli.py          CLI with --stream, --inspect (top-5 + stack), --step, --temp, --secret, --tool
 pretrain/         Reproducible TinyStories pretraining -> weights/base.pt (train_base.py, bpe_train.py)
 weights/          Tiny 1M checkpoint fc.pt (vocab 1049, ctx 256), base.pt, tokenizer.json
 weights_10m/      Large 10.5M checkpoint fc.pt (vocab 1049, ctx 1024, 12x256d), base.pt, train_log.json
 train.py          Loss-masked example-aligned SFT + base.pt prose replay + compaction alignment
-rl.py             Observation-masked GRPO RL post-training (verifiable interpreter reward + SFT anchor)
-plot_curves.py    Zero-dependency SVG chart generator -> assets/{sft_loss,ablation,grpo_rl}.svg
-assets/           architecture.svg (+ make_architecture.py), sft_loss.svg, ablation.svg, grpo_rl.svg
+plot_curves.py    Zero-dependency SVG chart generator -> assets/{sft_loss,ablation}.svg
+assets/           architecture.svg (+ make_architecture.py), sft_loss.svg, ablation.svg
 demo.py           Live token-by-token CLI showcase
 bench.py          ID + OOD + binary search + real Iris (iris_demo_data.json) + prose + speed benchmark
 export_web.py     Export weights/fc.pt -> docs/{model.bin,model.json,tokenizer.json} (fp16, 1.88 MB)
 docs/             GitHub Pages live in-browser app (chat.html, index.html, evaluation.html, tinyserve.js, shared.{js,css}, fp16 weights)
-tests/            test_quick.py (19 checks), test_js.mjs (14 checks), test_parity.py (22 exact parity cases + <ref> interpreter parity)
+tests/            test_quick.py (19 checks), test_js.mjs (15 checks), test_parity.py (22 exact parity cases + <ref> interpreter parity)
 eval_riddles.py   Math riddles + structured stress tests + safety invariants
 eval_public.py    Zero-shot pilots on public benchmarks: lm-eval arithmetic, GSM8K, SVAMP, BBH, BFCL v3
 eval_summary.py   Regenerates EVALUATION.md + docs/evaluation.html (runs bench + riddles)

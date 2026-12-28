@@ -180,29 +180,24 @@ tb = [
         "(gcd · quad · sort3 · collatz)",
         "+ prose replay from base.pt",
         "ignore_index=−100 on prompt + =obs;"]),
-    ("GRPO RL · interpreter reward", "#fff1f2", "#e11d48", "#9f1239", [
-        "verifiable reward, observation-masked,",
-        "SFT anchor · ~38 s CPU",
-        "unseen fn(a+b) op c: 7/80 → 80/80",
-        "+ 20/20 zero-shot sq(a+b)*c"]),
     ("DEPLOY", "#ecfdf5", "#10b981", "#047857", [
         "export_web.py → 1.88 MB fp16",
         "→ JS engine in docs/ (22/22 parity)",
         "→ GitHub Pages live demo",
         "PyTorch: tinyserve/ (tests + CI)"]),
 ]
-tx = 30
+tw, step = 366, 392
 for i, (title, f, st, tc, rows) in enumerate(tb):
-    rect(tx, 754, 272, 86, f, st, rx=9, sw=1.4)
+    tx = 30 + i * step
+    rect(tx, 754, tw, 86, f, st, rx=9, sw=1.4)
     text(tx + 12, 772, title, size=11.2, weight="700", fill=tc)
     lines(tx + 12, 789, rows, size=9.9, fill="#1e293b", lh=13.5)
     if i < len(tb) - 1:
-        arrow(tx + 272, 797, tx + 288, 797, sw=2)
-    tx += 288
+        arrow(tx + tw, 797, tx + step, 797, sw=2)
 
 # ---------------- results strip
 text(30, 866, "held-out:", size=10.5, fill="#64748b", weight="650")
-pills = ["239/240 core tasks", "79/80 stack algos", "12/12 length generalization", "60/60 compositional OOD",
+pills = ["260/260 core tasks", "79/80 stack algos", "12/12 length generalization", "60/60 compositional OOD",
          "16/16 binary search", "144/150 Iris", "10/10 prose retention", "22/22 Py↔JS parity"]
 px = 96
 for p in pills:
