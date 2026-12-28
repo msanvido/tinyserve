@@ -18,6 +18,31 @@ computed.
 
 ![tiny-serve architecture](assets/architecture.svg)
 
+## Two Models: Tiny 1M and Large 10.5M
+
+Both checkpoints are trained locally and shipped side by side; the 1M model in `weights/` is unchanged.
+The shared ISA stack capacity is **256 items** (`MAX_STACK=256`, `MAX_STEPS=2048`) for both.
+
+| | **Tiny 1M** (`weights/fc.pt`) | **Large 10.5M** (`weights_10m/fc.pt`) |
+|---|---|---|
+| Parameters | **987,392** (`1.88 MB` fp16) | **10,498,560** (`20.0 MB` fp16) |
+| Layers / `d_model` / heads / `d_ff` | 4 / 128 / 4 / 384 | 12 / 256 / 8 / 768 |
+| Context length (`max_seq_len`) | **256** | **1024** |
+| Action tokens / vocab | 25 / 1049 (`<ref>` included) | 25 / 1049 (`<ref>` included) |
+| Core ID (260 tasks, greedy) | **260/260 (100%)** | **260/260 (100%)** |
+| Core ID `temp=1.5` constrained | 209/260 | **232/260 (89.2%, 0 err)** |
+| Vault retrieval (`ctx` beyond 256) | 0/60 | **60/60 (100%)** |
+| Browser files | `docs/model.bin` / `model.json` | `docs/model_10m.bin` / `model_10m.json` |
+
+- **Use the Large model from Python / CLI**:
+  `python -m tinyserve.cli "sum: 12 34 =>" --weights weights_10m`,
+  `python bench.py --weights weights_10m --deep` (adds the long-context vault benchmark),
+  `python eval_summary.py --weights weights_10m --out-md EVALUATION_10M.md --out-html docs/evaluation_10m.html`.
+- **In the browser**: open `docs/index.html` or `docs/chat.html` and switch **Model** between
+  *Tiny 1M* and *Large 10.5M* (on the Inspector you can deep-link `?model=10m`).
+- Full 10M architecture, training stages, and limitations: [`MODEL_CARD_10M.md`](MODEL_CARD_10M.md).
+
+
 ## Quickstart
 
 ```bash

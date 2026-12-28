@@ -202,7 +202,7 @@ process.stdout.write(JSON.stringify(out));
     assert jip == pip, f"<ref> interpreter parity mismatch:\nPY={pip}\nJS={jip}"
     print("\nInterpreter <ref> parity (TEXT/EXEC/skipped branch): 3/3")
 
-    print(f"\nPython <-> JS exact parity: {len(CASES) - mismatches}/{len(CASES)}")
+    print(f"\nPython <-> JS exact parity: {len(cases) - mismatches}/{len(cases)}")
     assert mismatches == 0, f"{mismatches} parity mismatch(es)!"
 
 
