@@ -354,7 +354,7 @@ print(f"19. scratchpad <ref> context peeks (TEXT/EXEC mode, no stack effect, rep
 
 # 20. 256-deep stack (MAX_STACK=256, MAX_STEPS=2048) + deep-stack/1k-context task generator + large preset
 from tinyserve.isa import MAX_STACK, MAX_STEPS
-from tinyserve.deepstack import make_deep_task
+from tinyserve.deepstack import make_deep_task, make_vault_task
 from tinyserve.model import MODEL_PRESETS
 assert MAX_STACK == 256 and MAX_STEPS >= 1024, (MAX_STACK, MAX_STEPS)
 it_deep = Interpreter(tok, start_in_exec=True)
@@ -402,6 +402,17 @@ for _ in range(24):
     for seg in expand_compacted_examples([exd]):
         assert len(seg["ids"]) <= 1024
 assert deep_seen["max_stack"] > 16 and deep_seen["long"] > 0, deep_seen
+vpos = []
+for _ in range(12):
+    tv = make_vault_task(tok, random.Random(300 + _))
+    vpos.append(tv["marker_pos"])
+    itv = Interpreter(tok, vocab_size=VOCAB_SIZE)
+    for tid, m in zip(tv["ids"], tv["loss_mask"]):
+        if not m or tid == EOS_ID: continue
+        assert tid in set(itv.valid_ids())
+        itv.feed(tid); assert itv.error is None
+    assert itv.result()["out"] == tv["target"] and tv["marker_pos"] > 0 and len(tv["ids"]) <= 1024
+assert max(vpos) > 256, vpos
 cfg_large = MODEL_PRESETS["large"]
 assert cfg_large["max_seq_len"] == 1024 and cfg_large["d_model"] == 256 and cfg_large["n_layers"] == 12
 print(f"20. 256-deep stack (push/fold to 512 steps, overflow mask, generator peak depth {deep_seen['max_stack']}, {deep_seen['long']}/24 traces >256 ctx, large preset ctx 1024)  OK")

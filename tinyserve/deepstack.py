@@ -164,3 +164,81 @@ def make_deep_task(tok, rng: random.Random, kind: int | None = None) -> dict:
         expect_text=f"Total is {s}.", expect_obs=[f"={s};"],
         prompt_ids=tok.encode(prompt), ids=ids, loss_mask=mask,
     )
+
+
+VAULT_SENTENCES = [
+    "the locker number is {n}", "a notebook has {n} pages", "the bus carries {n} people",
+    "maya counted {n} shells", "the box weighs {n} kilos", "sam sold {n} apples",
+    "the library is open until {n} today", "a class has {n} desks", "the ladder is {n} steps tall",
+    "there are {n} chairs in the room", "the shelf holds {n} books", "leo bought {n} pencils",
+    "the train leaves in {n} minutes", "the garden has {n} flowers", "nora packed {n} shirts",
+    "the jar contains {n} beans", "the ticket costs {n} coins", "the wall is {n} meters long",
+    "the drawer holds {n} pens", "a tray carries {n} cups",
+]
+
+_VAULT_BANK: dict[int, list[str]] = {}
+
+
+def _vault_bank(tok) -> list[str]:
+    """Pre-format a bank of filler sentences so example generation doesn't re-encode loops."""
+    key = id(tok)
+    if key not in _VAULT_BANK:
+        bank = []
+        for t in VAULT_SENTENCES:
+            for n in (3, 17, 42, 88, 135, 260, 471, 809):
+                bank.append(t.format(n=n) + ".")
+        _VAULT_BANK[key] = bank
+    return _VAULT_BANK[key]
+
+
+def make_vault_task(tok, rng: random.Random, pos_range: tuple[int, int] = (40, 760)) -> dict:
+    """Long-context retrieval-into-code: secret `x` at token position up to ~800 among distractor numbers.
+
+    Prompt >256 tokens long physically overflows a max_seq_len=256 model (prompt is sliced to 256
+    tokens before prefill), whereas the 1k-context model reads the marker `the vault combination is X`
+    and emits a tiny `<exec><i32.const>X<i32.const>b<i32.add><print><end>` program for X + b.
+    """
+    bank = _vault_bank(tok)
+    x = rng.randint(10, 99)
+    b_val = rng.randint(3, 49)
+    target = x + b_val
+    goal = rng.randint(*pos_range)
+    before_s: list[str] = []
+    approx = 0
+    while approx < goal:
+        s = rng.choice(bank)
+        before_s.append(s)
+        approx += len(s) // 2 + 3
+    after_s: list[str] = []
+    after_chars = 0
+    after_goal = rng.randint(80, 220)
+    while after_chars < after_goal:
+        s = rng.choice(bank)
+        after_s.append(s)
+        after_chars += len(s)
+
+    before_text = "".join(before_s)
+    marker_prefix = f" The vault combination is {x}."
+    marker_body = before_text + marker_prefix + " " + " ".join(after_s)
+    prompt = marker_body.strip() + f" Q: What is the vault combination plus {b_val}? A:"
+    code = _push_const(x) + _push_const(b_val) + [A["<i32.add>"], A["<print>"]]
+    bb = _AlgoBuilder(tok)
+    bb.prompt(prompt).emit_text(" Compute ").emit([A["<exec>"]] + code).obs(f"={target};").emit([A["<end>"]]).emit_text(f" The answer is {target}.")
+    ids, mask = bb.finish()
+
+    prompt_ids = tok.encode(prompt)
+    # Exact token index covering the first digit of x via decoded character offsets (leading-space BPE safe)
+    char_idx = prompt.index("The vault combination is ") + len("The vault combination is ")
+    acc, marker_tok_pos = 0, 0
+    for i, tid in enumerate(prompt_ids):
+        n_ch = len(tok.decode([tid]))
+        if acc + n_ch > char_idx:
+            marker_tok_pos = i
+            break
+        acc += n_ch
+
+    return dict(
+        fam="vault", prompt=prompt, target=[target], faults=[], tools=None,
+        expect_text=f"The answer is {target}.", expect_obs=[f"={target};"],
+        prompt_ids=prompt_ids, ids=ids, loss_mask=mask, marker_pos=marker_tok_pos,
+    )

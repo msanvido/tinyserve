@@ -15,6 +15,13 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tinyserve import GreedyController, TinyEngine, make_probe_oracle
+from tinyserve.tokenizer import BPETokenizer
+
+
+def eng_tok_global():
+    if not hasattr(eng_tok_global, "tok"):
+        eng_tok_global.tok = BPETokenizer.load(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "weights", "tokenizer.json"))
+    return eng_tok_global.tok
 
 CASES = [
     ("expr_ood", "expr: (12 + 34) * (20 - 8) =>", None, 220),
@@ -92,12 +99,17 @@ def main():
 
     cases = list(CASES)
     if a.deep:
-        cases += [
-            ("sumlist_deep", "sumlist: 3 7 2 19 4 8 11 5 6 12 9 14 1 15 6 20 3 8 17 5 =>", None, 220),
-            ("rpn_mix", "rpn: 12 7 + 5 * 9 4 - + =>", None, 150),
-            ("peeksum_ref", "peeksum: 4 9 2 7 5 3 8 1 6 10 12 2 =>", None, 180),
-            ("acclist_long", "acclist: " + " ".join(str((i * 7) % 23 + 1) for i in range(40)) + " =>", None, 420),
-        ]
+        import random
+        from tinyserve.deepstack import make_vault_task
+        rng_v = random.Random(31415)
+        bands = {"lo": 0, "mid": 0, "hi": 0}
+        while any(v < 2 for v in bands.values()):
+            tv = make_vault_task(eng_tok_global(), rng_v)
+            mp = tv["marker_pos"]
+            bkey = "lo" if mp <= 256 else ("mid" if mp <= 450 else "hi")
+            if bands[bkey] < 2:
+                bands[bkey] += 1
+                cases.append((f"vault_{bkey}_{bands[bkey]}", tv["prompt"], None, 90))
 
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     env = dict(os.environ)

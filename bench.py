@@ -198,48 +198,32 @@ def bench_speed(eng, n: int = 64):
 
 
 def bench_deep(eng):
-    """Deep-stack (>16) and long-context (>256 prompt+trace tokens) evaluation for the 10M model."""
-    from tinyserve.deepstack import make_deep_task
-    print("\n7) Deep-stack & 1k-context benchmarks (tinyserve/deepstack.py, held-out seed 4242)")
+    """Long-context (>256 token prompt position) retrieval-into-code benchmark (make_vault_task)."""
+    from tinyserve.deepstack import make_vault_task
+    print("\n7) Long-context vault retrieval into <exec> (make_vault_task, held-out seed 4242)")
     rng = random.Random(4242)
-    plan = [
-        ("sumlist (stack depth 16..104)", [make_deep_task(eng.tok, rng, kind=0) for _ in range(24)]),
-        ("rpn (mixed ops, peak stack 12..72)", [make_deep_task(eng.tok, rng, kind=1) for _ in range(24)]),
-        ("peeksum (deep stack + text <ref>)", [make_deep_task(eng.tok, rng, kind=2) for _ in range(24)]),
-        ("acclist (>500 tok traces in local 1)", [t for t in (make_deep_task(eng.tok, rng, kind=3) for _ in range(48)) if len(t["ids"]) > 500][:24]),
-    ]
+    # Three bands by token position of the secret value: inside old ctx (<=256), 256-450, >450
+    bands = {
+        "<=256": [],
+        "256-450": [],
+        ">450": [],
+    }
+    while any(len(v) < 20 for v in bands.values()):
+        t = make_vault_task(eng.tok, rng, pos_range=(40, 760))
+        mp = t["marker_pos"]
+        b = "<=256" if mp <= 256 else ("256-450" if mp <= 450 else ">450")
+        if len(bands[b]) < 20:
+            bands[b].append(t)
     summary = {}
-    for label, tasks in plan:
+    for bname, tasks in bands.items():
         ok = 0
-        long_ok, long_n = 0, 0
-        for i, t in enumerate(tasks):
-            budget = eng.cfg.max_seq_len - len(t["prompt_ids"]) - 4
-            max_new = min(max(64, budget), 980)
-            r = eng.generate(t["prompt"], GreedyController(), max_new=max_new, constrained=True)
-            hit = _check_task(r, t)
-            ok += int(hit)
-            if len(t["ids"]) > 256:
-                long_n += 1
-                long_ok += int(hit)
-        n = len(tasks)
-        summary[label] = (ok, n, long_ok, long_n)
-        print(f"   {label:<40} {ok:2d}/{n:2d} ({100.0*ok/max(1,n):.1f}%)   [traces >256 tok: {long_ok}/{long_n}]")
-    # Extra out-of-range stack-depth probe: push 110..124 items (above train peak ~104)
-    probe_tasks = []
-    for k in (112, 120):
-        for _ in range(4):
-            vals = [rng.randint(1, 30) for _ in range(k)]
-            s = sum(vals)
-            prompt = f"sumlist: {' '.join(str(v) for v in vals)} =>"
-            probe_tasks.append(dict(fam="deep_probe", prompt=prompt, target=[s], faults=[],
-                                    expect_text=f"The sum is {s}.", expect_obs=[f"={s};"]))
-    pok = 0
-    for t in probe_tasks:
-        budget = eng.cfg.max_seq_len - len(eng.tok.encode(t["prompt"])) - 4
-        r = eng.generate(t["prompt"], GreedyController(), max_new=min(max(64, budget), 990), constrained=True)
-        pok += int(_check_task(r, t))
-    summary["sumlist OOD depth 112-124"] = (pok, len(probe_tasks), pok, pok)
-    print(f"   {'sumlist OOD stack depth 112-120':<40} {pok:2d}/{len(probe_tasks):2d} ({100.0*pok/max(1,len(probe_tasks)):.1f}%)")
+        for t in tasks:
+            r = eng.generate(t["prompt"], GreedyController(), max_new=90, constrained=True)
+            ok += int(_check_task(r, t))
+        summary[bname] = (ok, len(tasks))
+        pos_min = min(t["marker_pos"] for t in tasks)
+        pos_max = max(t["marker_pos"] for t in tasks)
+        print(f"   secret token pos {bname:<10} ({pos_min:3d}..{pos_max:3d})     {ok:2d}/{len(tasks)} ({100.0*ok/len(tasks):.0f}%)")
     return summary
 
 
