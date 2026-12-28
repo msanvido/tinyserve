@@ -236,7 +236,7 @@ def main():
     bt = chr(96)
     md = bt.join(md)
     open(os.path.join(ROOT, a.out), "w").write(md)
-    print(f"\nwrote PUBLIC_BENCH.md ({len(md)} chars)")
+    print(f"\nwrote {a.out} ({len(md)} chars)")
 
 
 if __name__ == "__main__":
