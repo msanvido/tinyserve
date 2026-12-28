@@ -404,4 +404,24 @@ cfg_large = MODEL_PRESETS["large"]
 assert cfg_large["max_seq_len"] == 1024 and cfg_large["d_model"] == 256 and cfg_large["n_layers"] == 12
 print(f"19. 256-deep stack (push/fold to 512 steps, overflow mask, generator peak depth {deep_seen['max_stack']}, {deep_seen['long']}/24 traces >256 ctx, large preset ctx 1024)  OK")
 
+# Word-multi zero-shot curriculum generator: train & held-out phrasing templates replay exactly
+from tinyserve.wordproblems import make_word_problem
+for _sp, _sd in (("train", 101), ("test", 202)):
+    _rw = random.Random(_sd)
+    for _ in range(12):
+        exw = make_word_problem(tok, _rw, split=_sp)
+        itw = Interpreter(tok, vocab_size=VOCAB_SIZE)
+        for tid, m in zip(exw["ids"], exw["loss_mask"]):
+            if not m or tid == EOS_ID:
+                continue
+            assert tid in set(itw.valid_ids()), (tid, itw.error)
+            itw.feed(tid)
+            assert itw.error is None, itw.error
+        resw = itw.result()
+        assert resw["out"] == exw["target"] and resw["faults"] == [] and not resw["in_exec"], (exw, resw)
+        assert all(o in itw.observations for o in exw["expect_obs"]) and exw["expect_text"] in resw["full_text"] if "full_text" in resw else True
+        assert all(o in itw.observations for o in exw["expect_obs"])
+        for segw in expand_compacted_examples([exw]):
+            assert len(segw["ids"]) <= 1024
+
 print("\nAll 19 checks passed!")

@@ -35,6 +35,7 @@ from tinyserve.algos import ALGO_FAMILIES, make_algo_task
 from tinyserve.isa import ACTION_ID, ACTION_NAMES, BASE, VOCAB_SIZE
 from tinyserve.model import MODEL_PRESETS, Config, Transformer, apply_rope
 from tinyserve.deepstack import make_deep_task, make_vault_task
+from tinyserve.wordproblems import make_word_problem
 from tinyserve.tasks import EOS_ID, make_dataset
 from tinyserve.tokenizer import BPETokenizer
 
@@ -356,6 +357,7 @@ def main():
     ap.add_argument("--n_algos", type=int, default=25000, help="modular stack algorithms (gcd, quad, sort3, collatz)")
     ap.add_argument("--n_deep", type=int, default=0, help="deep-stack SFT examples (tinyserve/deepstack.py)")
     ap.add_argument("--n_vault", type=int, default=0, help="long-context vault retrieval SFT examples (make_vault_task)")
+    ap.add_argument("--n_wpm", type=int, default=0, help="diverse zero-shot word-problem curriculum SFT examples (wordproblems.py)")
     ap.add_argument("--prose_seq_len", type=int, default=96, help="max token length of generative prose replay sequences")
     ap.add_argument("--n_val", type=int, default=2500)
     ap.add_argument("--n_prose", type=int, default=35000, help="generative prose replay samples from base.pt")
@@ -389,6 +391,9 @@ def main():
     tr_deep = [make_deep_task(tok, deep_rng) for _ in range(a.n_deep)] if a.n_deep > 0 else []
     vault_rng = random.Random(88)
     tr_vault = [make_vault_task(tok, vault_rng) for _ in range(a.n_vault)] if a.n_vault > 0 else []
+    wpm_rng = random.Random(99)
+    tr_wpm_raw = [make_word_problem(tok, wpm_rng, split="train") for _ in range(a.n_wpm)] if a.n_wpm > 0 else []
+    tr_wpm = tr_wpm_raw
     va_compute = make_dataset(tok, min(a.n_val, 480), seed=2, split="train")
     va_algos = [make_algo_task(tok, random.Random(22 + i), ALGO_FAMILIES[i % len(ALGO_FAMILIES)], split="train") for i in range(160)] if a.n_algos > 0 else []
     va_all = va_algos + va_compute
@@ -400,21 +405,23 @@ def main():
         tr_nc = ([ex for ex in tr_compute if rng_nc.random() < 0.25]
                  + [ex for ex in tr_algos if rng_nc.random() < 0.25]
                  + [ex for ex in tr_deep if rng_nc.random() < 0.25]
-                 + [ex for ex in tr_vault if rng_nc.random() < 0.25])
+                 + [ex for ex in tr_vault if rng_nc.random() < 0.25]
+                 + [ex for ex in tr_wpm_raw if rng_nc.random() < 0.25])
         tr_compute = expand_compacted_examples(tr_compute)
         tr_algos = expand_compacted_examples(tr_algos)
         tr_deep = expand_compacted_examples(tr_deep)
         tr_vault = expand_compacted_examples(tr_vault)
+        tr_wpm = expand_compacted_examples(tr_wpm)
         va_all = expand_compacted_examples(va_all)
     prose_cache = a.prose_cache or None
     tr_prose = sample_base_prose(a.prose_base, tok, a.n_prose, device=device, seed=42,
                                 seq_len=a.prose_seq_len, cache_path=prose_cache) if a.n_prose > 0 else []
     va_prose = sample_base_prose(a.prose_base, tok, 256, device=device, seed=999, n_unique=256,
                                 seq_len=a.prose_seq_len, cache_path=prose_cache) if a.n_prose > 0 else []
-    tr = tr_compute + tr_algos + tr_deep + tr_vault + tr_nc + tr_prose
+    tr = tr_compute + tr_algos + tr_deep + tr_vault + tr_wpm + tr_nc + tr_prose
     tr_toks = sum(len(ex["ids"]) for ex in tr)
     tr_act = sum(sum(ex["loss_mask"]) for ex in tr)
-    print(f"data: {len(tr_compute):,} compute + {len(tr_algos):,} algos + {len(tr_deep):,} deep + {len(tr_vault):,} vault + {len(tr_nc):,} non-compacted + {len(tr_prose):,} prose = {len(tr):,} train "
+    print(f"data: {len(tr_compute):,} compute + {len(tr_algos):,} algos + {len(tr_deep):,} deep + {len(tr_vault):,} vault + {len(tr_wpm):,} wpm + {len(tr_nc):,} non-compacted + {len(tr_prose):,} prose = {len(tr):,} train "
           f"({tr_toks:,} tok, {tr_act:,} supervised) | {len(va_all):,} val | bucketed={not a.no_bucket}  ({time.time() - t0:.1f}s)")
 
     decay = [p for p in model.parameters() if p.dim() >= 2]
@@ -446,7 +453,7 @@ def main():
     best = float("inf")
     seen_tokens = 0
     history = {"train": [], "val": [], "meta": {"steps": a.steps, "batch": a.batch, "lr": a.lr,
-                                                 "n_train": a.n_train, "n_prose": a.n_prose, "n_deep": a.n_deep, "n_vault": a.n_vault,
+                                                 "n_train": a.n_train, "n_prose": a.n_prose, "n_deep": a.n_deep, "n_vault": a.n_vault, "n_wpm": a.n_wpm,
                                                   "max_seq_len": cfg.max_seq_len,
                                                  "init": "scratch" if a.scratch else a.base,
                                                  "loss_mask": "policy_only" if mask_obs else "full_stream",
