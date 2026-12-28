@@ -60,7 +60,7 @@ def collect_meta(weights_dir: str = "weights", skip_out: tuple = ("EVALUATION.md
     run_url = os.environ.get("EVAL_RUN_URL", "")
     import torch
     from tinyserve.model import Config, Transformer
-    ck = torch.load(os.path.join(ROOT, "weights", "fc.pt"), map_location="cpu", weights_only=False)
+    ck = torch.load(os.path.join(ROOT, weights_dir, "fc.pt"), map_location="cpu", weights_only=False)
     cfg = Config(**{k: v for k, v in ck["config"].items() if k in Config.__dataclass_fields__})
     nparams = sum(p.numel() for p in Transformer(cfg).parameters())
     wpath = os.path.join(ROOT, weights_dir, "fc.pt")
