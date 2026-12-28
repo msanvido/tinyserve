@@ -48,13 +48,13 @@ def _git(args, default=""):
         return default
 
 
-def collect_meta():
+def collect_meta(weights_dir: str = "weights", skip_out: tuple = ("EVALUATION.md", "docs/evaluation.html")):
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     sha = os.environ.get("EVAL_COMMIT") or _git(["rev-parse", "HEAD"])
     sha_short = sha[:7] if sha else "unknown"
     branch = _git(["rev-parse", "--abbrev-ref", "HEAD"]) or "unknown"
     st = _git(["status", "--porcelain", "--untracked-files=no"]).splitlines()
-    skip = ("EVALUATION.md", "docs/evaluation.html")
+    skip = skip_out
     dirty = (not os.environ.get("EVAL_COMMIT")) and any(
         not any(s.split()[-1].endswith(f) for f in skip) for s in st if s.split())
     run_url = os.environ.get("EVAL_RUN_URL", "")
@@ -63,10 +63,10 @@ def collect_meta():
     ck = torch.load(os.path.join(ROOT, "weights", "fc.pt"), map_location="cpu", weights_only=False)
     cfg = Config(**{k: v for k, v in ck["config"].items() if k in Config.__dataclass_fields__})
     nparams = sum(p.numel() for p in Transformer(cfg).parameters())
-    wpath = os.path.join(ROOT, "weights", "fc.pt")
+    wpath = os.path.join(ROOT, weights_dir, "fc.pt")
     h = hashlib.sha256(open(wpath, "rb").read()).hexdigest()[:16]
-    th = hashlib.sha256(open(os.path.join(ROOT, "weights", "tokenizer.json"), "rb").read()).hexdigest()[:16]
-    return dict(now=now, sha_short=sha_short, branch=branch, dirty=dirty, run_url=run_url,
+    th = hashlib.sha256(open(os.path.join(ROOT, weights_dir, "tokenizer.json"), "rb").read()).hexdigest()[:16]
+    return dict(weights_dir=weights_dir, now=now, sha_short=sha_short, branch=branch, dirty=dirty, run_url=run_url,
                 params=nparams, cfg=cfg, wsha=h, wsize=os.path.getsize(wpath) / 1e6, tsha=th,
                 py=platform.python_version(), torch=torch.__version__, plat=platform.platform())
 
@@ -118,7 +118,7 @@ def render_markdown(meta, riddles_out, bench_out, A, B, C):
     L.append("|---|---|")
     L.append(f"| Generated | {meta['now']} |")
     L.append(f"| Code version | {ver} |")
-    L.append(f"| Model | `weights/fc.pt` — {meta['params']:,} params · vocab {cfg.vocab_size} · "
+    L.append(f"| Model | `{meta['weights_dir']}/fc.pt` — {meta['params']:,} params · vocab {cfg.vocab_size} · "
              f"d_model {cfg.d_model} · {cfg.n_layers} layers · {cfg.n_heads} heads · ctx {cfg.max_seq_len} |")
     L.append(f"| Weights | sha256 `{meta['wsha']}…` · {meta['wsize']:.2f} MB fp32 |")
     L.append(f"| Tokenizer | `weights/tokenizer.json` sha256 `{meta['tsha']}…` (vocab 1024 BPE) |")
@@ -206,7 +206,7 @@ def render_html(meta, riddles_out, bench_out, A, B, C):
 <table>
 <tr><th>Generated</th><td>{e(meta['now'])}</td></tr>
 <tr><th>Code version</th><td><code>{e(meta['sha_short'])}</code> on <code>{e(meta['branch'])}</code>{" (dirty)" if meta["dirty"] else ""}</td></tr>
-<tr><th>Model</th><td><code>weights/fc.pt</code> — {meta['params']:,} params · vocab {cfg.vocab_size} · d_model {cfg.d_model} · {cfg.n_layers} layers · {cfg.n_heads} heads · ctx {cfg.max_seq_len}</td></tr>
+<tr><th>Model</th><td><code>{e(meta['weights_dir'])}/fc.pt</code> — {meta['params']:,} params · vocab {cfg.vocab_size} · d_model {cfg.d_model} · {cfg.n_layers} layers · {cfg.n_heads} heads · ctx {cfg.max_seq_len}</td></tr>
 <tr><th>Weights</th><td>sha256 <code>{e(meta['wsha'])}…</code> · {meta['wsize']:.2f} MB fp32 · tokenizer <code>{e(meta['tsha'])}…</code></td></tr>
 <tr><th>Environment</th><td>Python {e(meta['py'])} · torch {e(meta['torch'])} · {e(meta['plat'])}</td></tr>
 </table>
@@ -242,19 +242,26 @@ def render_html(meta, riddles_out, bench_out, A, B, C):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--skip-run", action="store_true", help="use cached outputs in /tmp if present (dev only)")
+    ap.add_argument("--weights", default="weights", help="checkpoint directory (default: weights)")
+    ap.add_argument("--out-md", default="EVALUATION.md", help="markdown snapshot path relative to repo root")
+    ap.add_argument("--out-html", default="docs/evaluation.html", help="HTML snapshot path relative to repo root")
     a = ap.parse_args()
-    meta = collect_meta()
+    skip_out = (a.out_md, a.out_html)
+    meta = collect_meta(a.weights, skip_out)
     print("running eval_riddles.py ...", flush=True)
-    riddles_out = _run(["eval_riddles.py"])
+    riddles_out = _run(["eval_riddles.py", "--weights", a.weights])
     print("running bench.py ...", flush=True)
-    bench_out = _run(["bench.py"])
+    bench_out = _run(["bench.py", "--weights", a.weights])
     A, B, C = parse_riddles(riddles_out)
     md = render_markdown(meta, riddles_out, bench_out, A, B, C)
-    open(os.path.join(ROOT, "EVALUATION.md"), "w").write(md)
+    md_path = os.path.join(ROOT, a.out_md)
+    os.makedirs(os.path.dirname(md_path) or ROOT, exist_ok=True)
+    open(md_path, "w").write(md)
     htm = render_html(meta, riddles_out, bench_out, A, B, C)
-    os.makedirs(os.path.join(ROOT, "docs"), exist_ok=True)
-    open(os.path.join(ROOT, "docs", "evaluation.html"), "w").write(htm)
-    print(f"wrote EVALUATION.md ({len(md)} chars) and docs/evaluation.html ({len(htm)} chars)")
+    html_path = os.path.join(ROOT, a.out_html)
+    os.makedirs(os.path.dirname(html_path) or ROOT, exist_ok=True)
+    open(html_path, "w").write(htm)
+    print(f"wrote {a.out_md} ({len(md)} chars) and {a.out_html} ({len(htm)} chars)")
     print(f"code version {meta['sha_short']} · {meta['now']} · model {meta['params']:,} params · rid. invariants {sum(1 for s,_ in C if s=='PASS')}/{len(C)}")
 
 

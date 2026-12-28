@@ -22,6 +22,7 @@ import torch
 
 from tinyserve import TinyEngine, GreedyController, SamplingController, make_probe_oracle
 from tinyserve.algos import ALGO_FAMILIES, make_algo_task, make_ood_algo_tasks
+from tinyserve.deepstack import make_deep_task
 from tinyserve.tasks import (
     FAMILIES, OOD_SEARCH_SECRETS, make_ood_dyntool_tasks, make_ood_expr_tasks,
     make_ood_verbal_tasks, make_task,
@@ -196,9 +197,56 @@ def bench_speed(eng, n: int = 64):
               f"KV+ISA {t_c*1000:5.1f} ms ({res_c.cost:3d} pos, {t_naive/t_c:.1f}x)")
 
 
+def bench_deep(eng):
+    """Deep-stack (>16) and long-context (>256 prompt+trace tokens) evaluation for the 10M model."""
+    from tinyserve.deepstack import make_deep_task
+    print("\n7) Deep-stack & 1k-context benchmarks (tinyserve/deepstack.py, held-out seed 4242)")
+    rng = random.Random(4242)
+    plan = [
+        ("sumlist (stack depth 16..104)", [make_deep_task(eng.tok, rng, kind=0) for _ in range(24)]),
+        ("rpn (mixed ops, peak stack 12..72)", [make_deep_task(eng.tok, rng, kind=1) for _ in range(24)]),
+        ("peeksum (deep stack + text <ref>)", [make_deep_task(eng.tok, rng, kind=2) for _ in range(24)]),
+        ("acclist (>500 tok traces in local 1)", [t for t in (make_deep_task(eng.tok, rng, kind=3) for _ in range(48)) if len(t["ids"]) > 500][:24]),
+    ]
+    summary = {}
+    for label, tasks in plan:
+        ok = 0
+        long_ok, long_n = 0, 0
+        for i, t in enumerate(tasks):
+            budget = eng.cfg.max_seq_len - len(t["prompt_ids"]) - 4
+            max_new = min(max(64, budget), 980)
+            r = eng.generate(t["prompt"], GreedyController(), max_new=max_new, constrained=True)
+            hit = _check_task(r, t)
+            ok += int(hit)
+            if len(t["ids"]) > 256:
+                long_n += 1
+                long_ok += int(hit)
+        n = len(tasks)
+        summary[label] = (ok, n, long_ok, long_n)
+        print(f"   {label:<40} {ok:2d}/{n:2d} ({100.0*ok/max(1,n):.1f}%)   [traces >256 tok: {long_ok}/{long_n}]")
+    # Extra out-of-range stack-depth probe: push 110..124 items (above train peak ~104)
+    probe_tasks = []
+    for k in (112, 120):
+        for _ in range(4):
+            vals = [rng.randint(1, 30) for _ in range(k)]
+            s = sum(vals)
+            prompt = f"sumlist: {' '.join(str(v) for v in vals)} =>"
+            probe_tasks.append(dict(fam="deep_probe", prompt=prompt, target=[s], faults=[],
+                                    expect_text=f"The sum is {s}.", expect_obs=[f"={s};"]))
+    pok = 0
+    for t in probe_tasks:
+        budget = eng.cfg.max_seq_len - len(eng.tok.encode(t["prompt"])) - 4
+        r = eng.generate(t["prompt"], GreedyController(), max_new=min(max(64, budget), 990), constrained=True)
+        pok += int(_check_task(r, t))
+    summary["sumlist OOD depth 112-124"] = (pok, len(probe_tasks), pok, pok)
+    print(f"   {'sumlist OOD stack depth 112-120':<40} {pok:2d}/{len(probe_tasks):2d} ({100.0*pok/max(1,len(probe_tasks)):.1f}%)")
+    return summary
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--weights", default="weights", help="checkpoint directory with fc.pt & tokenizer.json")
+    ap.add_argument("--deep", action="store_true", help="also run deep-stack and >256-token context benchmarks")
     a = ap.parse_args()
     eng = TinyEngine(a.weights)
     nparams = sum(p.numel() for p in eng.model.parameters())
@@ -208,6 +256,8 @@ def main():
     bench_accuracy(eng)
     bench_ood(eng)
     bench_speed(eng)
+    if a.deep:
+        bench_deep(eng)
 
 
 if __name__ == "__main__":
