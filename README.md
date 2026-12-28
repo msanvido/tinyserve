@@ -231,6 +231,11 @@ out of reach for a 987K model.
 
 ## Interactive Web Demos (`docs/`)
 
+### Token & instruction embedding viewer
+- **Live viewer:** [`https://msanvido.github.io/tinyserve/embeddings.html`](https://msanvido.github.io/tinyserve/embeddings.html) (also linked as **Embeddings** in the site nav, or open `docs/embeddings.html` locally — no server needed). Plots all 1,049 tokens via a 2D PCA of `model.embed_tokens.weight`, with a **Focus 25 instructions** button, search, per-token 128-d vectors, and live cosine-similarity neighbors. Supports `--weights weights_10m` for the 10M model.
+- **Standard export formats** (`python export_embeddings.py`): writes `out/embeddings/vectors.tsv` and `metadata.tsv` (drag-and-drop into [Google Embedding Projector](https://projector.tensorflow.org/)), plus `embeddings.csv` and `embeddings.npz`.
+
+
 Both pages run real client-side JavaScript inference on `docs/model.bin` (`1.88 MB` fp16, exported
 from `weights/fc.pt`, **22/22 exact PyTorch parity**) with zero backend:
 
@@ -264,6 +269,7 @@ assets/           architecture.svg (+ make_architecture.py), sft_loss.svg, ablat
 demo.py           Live token-by-token CLI showcase
 bench.py          ID + OOD + binary search + real Iris (iris_demo_data.json) + prose + speed benchmark
 export_web.py     Export weights/fc.pt -> docs/{model.bin,model.json,tokenizer.json} (fp16, 1.88 MB)
+export_embeddings.py Export 1M token embeddings (Embedding Projector TSV, CSV, NPZ + interactive PCA HTML viewer)
 docs/             GitHub Pages live in-browser app (chat.html, index.html, evaluation.html, tinyserve.js, shared.{js,css}, fp16 weights)
 tests/            test_quick.py (19 checks), test_js.mjs (15 checks), test_parity.py (22 exact parity cases + <ref> interpreter parity)
 eval_riddles.py   Math riddles + structured stress tests + safety invariants
