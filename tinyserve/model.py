@@ -1,4 +1,7 @@
-"""The model: a 987K-parameter Llama-style transformer (987,392 params).
+"""The model: a Llama-style transformer in two presets (MODEL_PRESETS).
+
+  tiny  (default): 987,392 params at vocab 1049 (128d, 4 layers, ctx 256) -> weights/
+  large          : 10,498,560 params at vocab 1049 (256d, 12 layers, ctx 1024) -> weights_10m/
 
     token embedding -> N x [ RMSNorm -> causal self-attention (RoPE) -> residual
                              RMSNorm -> SwiGLU MLP -> residual ] -> RMSNorm -> lm_head -> logits
@@ -14,6 +17,12 @@ from dataclasses import dataclass
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+
+
+MODEL_PRESETS = {
+    "tiny": dict(d_model=128, n_layers=4, n_heads=4, d_ff=384, max_seq_len=256),
+    "large": dict(d_model=256, n_layers=12, n_heads=8, d_ff=768, max_seq_len=1024),
+}
 
 
 @dataclass

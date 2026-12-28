@@ -13,6 +13,7 @@ Evaluates:
 """
 from __future__ import annotations
 
+import argparse
 import json
 import random
 import time
@@ -196,11 +197,14 @@ def bench_speed(eng, n: int = 64):
 
 
 def main():
-    eng = TinyEngine("weights")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--weights", default="weights", help="checkpoint directory with fc.pt & tokenizer.json")
+    a = ap.parse_args()
+    eng = TinyEngine(a.weights)
     nparams = sum(p.numel() for p in eng.model.parameters())
     print(f"tiny-serve v4 — {nparams:,} params (vocab {eng.cfg.vocab_size} = 1024 BPE + "
           f"{eng.cfg.vocab_size - 1024} action tokens, d_model {eng.cfg.d_model}, "
-          f"{eng.cfg.n_layers} layers, {eng.cfg.n_heads} heads, ctx {eng.cfg.max_seq_len})\n")
+          f"{eng.cfg.n_layers} layers, {eng.cfg.n_heads} heads, ctx {eng.cfg.max_seq_len}) — {a.weights}/fc.pt\n")
     bench_accuracy(eng)
     bench_ood(eng)
     bench_speed(eng)

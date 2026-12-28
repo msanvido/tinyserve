@@ -24,8 +24,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
 const docsDir = path.join(repoRoot, "docs");
 
-const meta = JSON.parse(fs.readFileSync(path.join(docsDir, "model.json"), "utf8"));
-const binBuf = fs.readFileSync(path.join(docsDir, "model.bin"));
+const modelSuffix = process.env.MODEL_SUFFIX || "";
+const meta = JSON.parse(fs.readFileSync(path.join(docsDir, `model${modelSuffix}.json`), "utf8"));
+const binBuf = fs.readFileSync(path.join(docsDir, `model${modelSuffix}.bin`));
 const bin = binBuf.buffer.slice(binBuf.byteOffset, binBuf.byteOffset + binBuf.byteLength);
 const tokData = JSON.parse(fs.readFileSync(path.join(docsDir, "tokenizer.json"), "utf8"));
 
@@ -337,4 +338,30 @@ console.log("13. web demo ES-module syntax (docs/shared.js, docs/index.html, doc
 }
 console.log("14. scratchpad <ref> context peeks (TEXT/EXEC mode, no stack effect, repeated slots, skipped-branch grammar, trained model recall/sum)  OK");
 
-console.log("\nAll 14 JS checks passed!");
+// 15. 256-deep stack (MAX_STACK=256, MAX_STEPS=2048): push/fold past 400 steps, overflow mask at 256
+{
+  const itDeep = new Interpreter(tok, null, true);
+  for (let v = 1; v <= 256; v++) {
+    itDeep.feed(ACTION_ID["<i32.const>"]);
+    for (const ch of String(v)) itDeep.feed(ch.charCodeAt(0));
+  }
+  itDeep.feed(ACTION_ID["<print>"]);
+  assert.equal(itDeep.error, null);
+  assert.deepEqual(itDeep.out, [256]);
+  assert.equal(itDeep.stack.length, 255);
+  for (let i = 0; i < 254; i++) itDeep.feed(ACTION_ID["<i32.add>"]);
+  itDeep.feed(ACTION_ID["<print>"]);
+  assert.equal(itDeep.error, null);
+  assert.equal(itDeep.out.reduce((a, b) => a + b, 0), (256 * 257) / 2);
+  assert.ok(itDeep.steps > 400);
+
+  const itFull = new Interpreter(tok, null, true);
+  itFull.stack = Array.from({ length: 256 }, (_, i) => i);
+  const vf = new Set(itFull.validIds());
+  assert.ok(!vf.has(ACTION_ID["<i32.const>"]) && !vf.has(ACTION_ID["<local.get>"]) && !vf.has(ACTION_ID["<dup>"]));
+  assert.ok(vf.has(ACTION_ID["<i32.add>"]));
+  assert.throws(() => itFull._push(1), /stack overflow/);
+}
+console.log("15. 256-deep stack push/fold (512 steps) & overflow mask at 256  OK");
+
+console.log("\nAll 15 JS checks passed!");

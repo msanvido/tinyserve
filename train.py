@@ -33,26 +33,35 @@ import torch.nn.functional as F
 
 from tinyserve.algos import ALGO_FAMILIES, make_algo_task
 from tinyserve.isa import ACTION_ID, ACTION_NAMES, BASE, VOCAB_SIZE
-from tinyserve.model import Config, Transformer, apply_rope
+from tinyserve.model import MODEL_PRESETS, Config, Transformer, apply_rope
+from tinyserve.deepstack import make_deep_task
 from tinyserve.tasks import EOS_ID, make_dataset
 from tinyserve.tokenizer import BPETokenizer
 
 
-def build_model(base_path: str | None, device: str, scratch: bool = False):
+def build_model(base_path: str | None, device: str, scratch: bool = False,
+                preset: str | None = None, max_seq_len: int | None = None):
+    """Build a model from scratch or warm-start from a checkpoint (shape-safe, preset overrides)."""
+    arch = dict(MODEL_PRESETS[preset]) if preset else {}
     if scratch or base_path is None:
-        cfg = Config(vocab_size=VOCAB_SIZE)
+        cfg = Config(vocab_size=VOCAB_SIZE, **arch)
+        if max_seq_len is not None:
+            cfg.max_seq_len = max_seq_len
         model = Transformer(cfg).to(device)
         return model, cfg
     ck = torch.load(base_path, map_location="cpu", weights_only=False)
     old = Config(**{k: v for k, v in ck["config"].items() if k in Config.__dataclass_fields__})
-    cfg = Config(**{**old.__dict__, "vocab_size": VOCAB_SIZE})
+    cfg = Config(**{**old.__dict__, "vocab_size": VOCAB_SIZE, **arch})
+    if max_seq_len is not None:
+        cfg.max_seq_len = max_seq_len
     model = Transformer(cfg).to(device)
     sd = model.state_dict()
     for k, v in ck["model"].items():
         if k in ("model.embed_tokens.weight", "lm_head.weight"):
-            n = min(sd[k].shape[0], v.shape[0])
-            sd[k][:n] = v[:n].to(device)
-        elif k in sd:
+            r = min(sd[k].shape[0], v.shape[0])
+            c = min(sd[k].shape[1], v.shape[1])
+            sd[k][:r, :c] = v[:r, :c].to(device)
+        elif k in sd and sd[k].shape == v.shape:
             sd[k] = v.to(device)
     model.load_state_dict(sd)
     return model, cfg
@@ -260,7 +269,7 @@ def masked_cross_entropy(logits: torch.Tensor, targets: torch.Tensor) -> torch.T
     return F.cross_entropy(logits, targets, ignore_index=-100)
 
 
-LENGTH_BUCKETS = (32, 64, 96, 128, 192, 256)
+LENGTH_BUCKETS = (32, 64, 96, 128, 192, 256, 384, 512, 768, 1024)
 
 
 def _quantize_len(max_len: int, max_seq_len: int = 256) -> int:
@@ -273,7 +282,7 @@ def _quantize_len(max_len: int, max_seq_len: int = 256) -> int:
 
 class LengthBucketSampler:
     """Group examples into fixed length buckets to eliminate padding waste AND avoid
-    per-shape Metal/MPSGraph shader recompilation (at most 6 distinct tensor shapes)."""
+    per-shape Metal/MPSGraph shader recompilation (bounded set of bucket tensor shapes)."""
 
     def __init__(self, examples: list[dict], batch_size: int, seed: int = 0, max_seq_len: int = 256):
         self.batch_size = batch_size
@@ -333,6 +342,10 @@ def make_batch(examples: list[dict], indices: list[int], mask_obs: bool = True, 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="weights/base.pt")
+    ap.add_argument("--preset", choices=sorted(MODEL_PRESETS), default=None,
+                    help="override architecture preset (default: architecture stored in --base, or tiny if --scratch)")
+    ap.add_argument("--max_seq_len", type=int, default=None,
+                    help="override model context length (RoPE table + training max_seq_len)")
     ap.add_argument("--prose-base", default="weights/base.pt", help="frozen base checkpoint for prose replay")
     ap.add_argument("--out", default="weights/fc.pt")
     ap.add_argument("--log", default="weights/train_log.json", help="JSON metrics log path")
@@ -341,6 +354,8 @@ def main():
     ap.add_argument("--lr", type=float, default=3.0e-3)
     ap.add_argument("--n_train", type=int, default=75000)
     ap.add_argument("--n_algos", type=int, default=25000, help="modular stack algorithms (gcd, quad, sort3, collatz)")
+    ap.add_argument("--n_deep", type=int, default=0, help="deep-stack & long-context SFT examples (tinyserve/deepstack.py)")
+    ap.add_argument("--prose_seq_len", type=int, default=96, help="max token length of generative prose replay sequences")
     ap.add_argument("--n_val", type=int, default=2500)
     ap.add_argument("--n_prose", type=int, default=35000, help="generative prose replay samples from base.pt")
     ap.add_argument("--prose-cache", default="weights/prose_cache.pt", help="disk cache for base.pt prose replay ('' to disable)")
@@ -358,7 +373,7 @@ def main():
         device = "mps" if torch.backends.mps.is_available() else ("cuda" if torch.cuda.is_available() else "cpu")
     torch.manual_seed(a.seed)
     tok = BPETokenizer.load("weights/tokenizer.json")
-    model, cfg = build_model(a.base, device, scratch=a.scratch)
+    model, cfg = build_model(a.base, device, scratch=a.scratch, preset=a.preset, max_seq_len=a.max_seq_len)
     mask_obs = not a.no_obs_mask
     compact_exec = not a.no_compact_exec
     print(f"device {device} | vocab {cfg.vocab_size} | params {sum(p.numel() for p in model.parameters()):,} | "
@@ -369,6 +384,8 @@ def main():
     tr_compute = make_dataset(tok, a.n_train, seed=1, split="train")
     algo_rng = random.Random(11)
     tr_algos = [make_algo_task(tok, algo_rng, algo_rng.choice(ALGO_FAMILIES), split="train") for _ in range(a.n_algos)]
+    deep_rng = random.Random(77)
+    tr_deep = [make_deep_task(tok, deep_rng) for _ in range(a.n_deep)] if a.n_deep > 0 else []
     va_compute = make_dataset(tok, min(a.n_val, 480), seed=2, split="train")
     va_algos = [make_algo_task(tok, random.Random(22 + i), ALGO_FAMILIES[i % len(ALGO_FAMILIES)], split="train") for i in range(160)] if a.n_algos > 0 else []
     va_all = va_algos + va_compute
@@ -377,17 +394,22 @@ def main():
         # keep ~25% non-compacted copies so the model also behaves in compact_exec=False mode
         # (rl.py rollouts use non-compacted sequences)
         rng_nc = random.Random(5)
-        tr_nc = [ex for ex in tr_compute if rng_nc.random() < 0.25] + [ex for ex in tr_algos if rng_nc.random() < 0.25]
+        tr_nc = ([ex for ex in tr_compute if rng_nc.random() < 0.25]
+                 + [ex for ex in tr_algos if rng_nc.random() < 0.25]
+                 + [ex for ex in tr_deep if rng_nc.random() < 0.25])
         tr_compute = expand_compacted_examples(tr_compute)
         tr_algos = expand_compacted_examples(tr_algos)
+        tr_deep = expand_compacted_examples(tr_deep)
         va_all = expand_compacted_examples(va_all)
     prose_cache = a.prose_cache or None
-    tr_prose = sample_base_prose(a.prose_base, tok, a.n_prose, device=device, seed=42, cache_path=prose_cache) if a.n_prose > 0 else []
-    va_prose = sample_base_prose(a.prose_base, tok, 256, device=device, seed=999, n_unique=256, cache_path=prose_cache) if a.n_prose > 0 else []
-    tr = tr_compute + tr_algos + tr_nc + tr_prose
+    tr_prose = sample_base_prose(a.prose_base, tok, a.n_prose, device=device, seed=42,
+                                seq_len=a.prose_seq_len, cache_path=prose_cache) if a.n_prose > 0 else []
+    va_prose = sample_base_prose(a.prose_base, tok, 256, device=device, seed=999, n_unique=256,
+                                seq_len=a.prose_seq_len, cache_path=prose_cache) if a.n_prose > 0 else []
+    tr = tr_compute + tr_algos + tr_deep + tr_nc + tr_prose
     tr_toks = sum(len(ex["ids"]) for ex in tr)
     tr_act = sum(sum(ex["loss_mask"]) for ex in tr)
-    print(f"data: {len(tr_compute):,} compute + {len(tr_algos):,} algos + {len(tr_nc):,} non-compacted + {len(tr_prose):,} prose = {len(tr):,} train "
+    print(f"data: {len(tr_compute):,} compute + {len(tr_algos):,} algos + {len(tr_deep):,} deep + {len(tr_nc):,} non-compacted + {len(tr_prose):,} prose = {len(tr):,} train "
           f"({tr_toks:,} tok, {tr_act:,} supervised) | {len(va_all):,} val | bucketed={not a.no_bucket}  ({time.time() - t0:.1f}s)")
 
     decay = [p for p in model.parameters() if p.dim() >= 2]
@@ -419,7 +441,8 @@ def main():
     best = float("inf")
     seen_tokens = 0
     history = {"train": [], "val": [], "meta": {"steps": a.steps, "batch": a.batch, "lr": a.lr,
-                                                 "n_train": a.n_train, "n_prose": a.n_prose,
+                                                 "n_train": a.n_train, "n_prose": a.n_prose, "n_deep": a.n_deep,
+                                                  "max_seq_len": cfg.max_seq_len,
                                                  "init": "scratch" if a.scratch else a.base,
                                                  "loss_mask": "policy_only" if mask_obs else "full_stream",
                                                  "compact_exec": compact_exec,

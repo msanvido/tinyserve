@@ -61,9 +61,9 @@ ID_ACTION = {v: k for k, v in ACTION_ID.items()}
 VOCAB_SIZE = BASE + len(ACTION_NAMES)          # 1049
 
 N_LOCALS = 8
-MAX_STACK = 16
+MAX_STACK = 256
 MAX_CALLS = 32
-MAX_STEPS = 400
+MAX_STEPS = 2048
 MAX_DEPTH = 3          # max nested <if>
 MAX_DIGITS = 5         # const immediates 0..99999 (4-5 digit operands for exact arithmetic)
 I32_MIN = -(1 << 31)

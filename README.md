@@ -26,9 +26,11 @@ python demo.py                      # live token-by-token stream across capabili
 python bench.py                     # ID + compositional OOD + binary search + Iris + speed
 python eval_riddles.py              # 55 hand-written math riddles + 100 stress tests + 6 invariants (~12s)
 python eval_summary.py              # regenerate EVALUATION.md + docs/evaluation.html (bench + riddles, ~1 min)
-python tests/test_quick.py          # 19 Python correctness, safety, algorithm & compaction checks
-node tests/test_js.mjs              # 14 JS interpreter, engine & web-demo checks
+python tests/test_quick.py          # 20 Python correctness, safety, algorithm, 256-stack & compaction checks
+node tests/test_js.mjs              # 15 JS interpreter, engine & web-demo checks
 python tests/test_parity.py         # 22 exact Python <-> JS transcript & compaction parity checks + <ref> interpreter parity
+python tests/test_parity.py --weights weights_10m --suffix _10m --deep  # same parity against the 10.5M / 1k-context model
+python bench.py --weights weights_10m # benchmark the 10.5M model (small 1M stays in weights/)
 python rl.py                        # observation-masked GRPO RL (~38s CPU, 7/80 -> 80/80, 0 teacher programs)
 python -m tinyserve.cli "gcd: 89 55 =>"
 python -m tinyserve.cli "quad: 1 0 4 =>"
@@ -122,7 +124,7 @@ output      : []   faults=[]   error=None
 | `<i32.const> <0..99999>` `<i32.neg>` `<i32.abs>` | Push non-negative integer (up to 5 digits); negate; absolute value |
 | `<i32.add>` `<i32.sub>` `<i32.mul>` `<i32.div>` `<i32.rem>` `<i32.sqrt>` `<i32.pow>` | Exact signed 32-bit arithmetic; faults trap cleanly to `=ERR:div0;` / `=ERR:ovf;` / `=ERR:neg;` |
 | `<i32.eqz>` `<i32.lt>` | Comparisons → `0` / `1` |
-| `<dup>` `<drop>` `<swap>` | Duplicate, discard, or swap top stack items |
+| `<dup>` `<drop>` `<swap>` | Duplicate, discard, or swap top stack items (stack capacity: **256 items**, `MAX_STEPS=2048`) |
 | `<local.get> <0..7>` / `<local.set> <0..7>` | Read / write the 8 scratchpad slots |
 | **`<ref> <0..7>`** | **Context peek**: read `locals[idx]` directly and inject `=v;` into context without touching the stack or user `output` (kept across `<end>` compaction; valid in TEXT and EXEC mode; repeat for multiple slots) |
 | **`<call> <name>`** | **Unified tool call**: invokes built-in tools (`double`, `inc`, `sq`, `mix`, `probe`) or any external tool passed via `tools={"name": fn}` (auto 0-arg or 1-arg, prefix-trie validated) |
@@ -232,7 +234,8 @@ tinyserve/
   algos.py        4 modular stack algorithms (gcd, quad, sort3, collatz) + length-gen splits
   cli.py          CLI with --stream, --inspect (top-5 + stack), --step, --temp, --secret, --tool
 pretrain/         Reproducible TinyStories pretraining -> weights/base.pt (train_base.py, bpe_train.py)
-weights/          fc.pt (vocab 1049), base.pt (TinyStories, vocab 1024), tokenizer.json, *_log.json
+weights/          Tiny 1M checkpoint fc.pt (vocab 1049, ctx 256), base.pt, tokenizer.json
+weights_10m/      Large 10.5M checkpoint fc.pt (vocab 1049, ctx 1024, 12x256d), base.pt, train_log.json
 train.py          Loss-masked example-aligned SFT + base.pt prose replay + compaction alignment
 rl.py             Observation-masked GRPO RL post-training (verifiable interpreter reward + SFT anchor)
 plot_curves.py    Zero-dependency SVG chart generator -> assets/{sft_loss,ablation,grpo_rl}.svg

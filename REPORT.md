@@ -70,7 +70,7 @@ on **writing programs, reading observations, and speaking**.
 | Control flow | `<if>`, `<else>`, `<end>` | Structured conditionals (max depth `3`, enforced even inside skipped branches) |
 | Observations | `<observe>`, `<print>` | `<observe>` pops `x` → ephemeral internal `=x;` (evicted on `<end>`, not in `output`); `<print>` pops `x` → user `output` and kept `=x;` |
 
-Enforced runtime limits: `MAX_STACK=16`, `MAX_CALLS=32`, `MAX_STEPS=400` (counted even in skipped
+Enforced runtime limits: `MAX_STACK=256`, `MAX_CALLS=32`, `MAX_STEPS=2048` (counted even in skipped
 branches), `MAX_DEPTH=3`, `MAX_DIGITS=5`, `N_LOCALS=8`, `I32_MIN..I32_MAX`.
 
 ### Why static validation + observable faults matters
@@ -152,8 +152,8 @@ python export_web.py                                 # exports docs/{model.bin,m
 python rl.py                                         # optional: ~38s CPU GRPO post-training + weights/rl_log.json
 python plot_curves.py                                # regenerates assets/{sft_loss,ablation,grpo_rl}.svg
 python assets/make_architecture.py                   # regenerates assets/architecture.svg
-python tests/test_quick.py                           # 19 Python invariant & capability checks
-node tests/test_js.mjs                               # 14 JS interpreter, engine & web checks
+python tests/test_quick.py                           # 20 Python invariant & capability checks
+node tests/test_js.mjs                               # 15 JS interpreter, engine & web checks
 python tests/test_parity.py                          # 22 exact Python <-> JS parity checks + <ref> interpreter parity
 python bench.py                                      # ID + OOD + binary search + Iris + speed
 python demo.py                                       # live token-by-token demo

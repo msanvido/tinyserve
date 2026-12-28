@@ -4,3 +4,4 @@ __pycache__/
 .DS_Store
 pretrain/data/
 weights/prose_cache.pt
+weights_10m/prose_cache.pt

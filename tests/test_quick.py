@@ -1,5 +1,6 @@
 """Sanity & invariant test suite: python tests/test_quick.py (run from repo root)."""
 import os
+import random
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -10,7 +11,9 @@ from tinyserve import (
     TinyEngine, GreedyController, SamplingController, MustPrintGuard,
     GoalGreedyController, Interpreter, ACTION_ID, make_probe_oracle,
 )
-from tinyserve.isa import _trunc_div
+from tinyserve.isa import _trunc_div, VOCAB_SIZE
+from tinyserve.tasks import EOS_ID
+from train import expand_compacted_examples
 
 eng = TinyEngine("weights")
 tok = eng.tok
@@ -349,4 +352,58 @@ r_sum = eng.generate("sum: 12 34 =>", GreedyController())
 assert r_sum.output == [46] and r_sum.observations == ["=12;", "=34;", "=46;"], r_sum
 print(f"19. scratchpad <ref> context peeks (TEXT/EXEC mode, no stack effect, repeated slots, skipped-branch grammar, {n_peek} generated peek traces + compaction expansion + trained model recall/peek/sum)  OK")
 
-print("\nAll 19 checks passed!")
+# 20. 256-deep stack (MAX_STACK=256, MAX_STEPS=2048) + deep-stack/1k-context task generator + large preset
+from tinyserve.isa import MAX_STACK, MAX_STEPS
+from tinyserve.deepstack import make_deep_task
+from tinyserve.model import MODEL_PRESETS
+assert MAX_STACK == 256 and MAX_STEPS >= 1024, (MAX_STACK, MAX_STEPS)
+it_deep = Interpreter(tok, start_in_exec=True)
+peak_d = 0
+for v in range(1, 257):
+    it_deep.feed(ACTION_ID["<i32.const>"])
+    for ch in str(v):
+        it_deep.feed(ord(ch))
+    peak_d = max(peak_d, len(it_deep.stack) + (1 if it_deep.pending == "const" else 0))
+it_deep.feed(ACTION_ID["<print>"])  # flushes 256th const (stack hits 256) and prints 256
+assert it_deep.error is None and it_deep.out == [256] and peak_d == 256 and len(it_deep.stack) == 255, it_deep.result()
+for _ in range(254):
+    it_deep.feed(ACTION_ID["<i32.add>"])
+it_deep.feed(ACTION_ID["<print>"])
+assert it_deep.error is None and sum(it_deep.out) == sum(range(1, 257)) and it_deep.steps > 400, it_deep.result()
+
+it_full = Interpreter(tok, start_in_exec=True)
+it_full.stack = list(range(256))
+vfull = set(it_full.valid_ids())
+assert ACTION_ID["<i32.const>"] not in vfull and ACTION_ID["<local.get>"] not in vfull and ACTION_ID["<dup>"] not in vfull
+assert ACTION_ID["<i32.add>"] in vfull
+try:
+    it_full._push(1)
+    raise AssertionError("expected stack overflow at 257 items")
+except ValueError:
+    pass
+
+deep_seen = {"max_stack": 0, "long": 0}
+rng_deep = random.Random(2026)
+for _ in range(24):
+    exd = make_deep_task(tok, rng_deep)
+    itx = Interpreter(tok, vocab_size=VOCAB_SIZE)
+    for tid, m in zip(exd["ids"], exd["loss_mask"]):
+        if not m or tid == EOS_ID:
+            continue
+        assert tid in set(itx.valid_ids()), (exd["kind"], tid)
+        itx.feed(tid)
+        assert itx.error is None, (exd["kind"], itx.error)
+        peak_d = max(peak_d, len(itx.stack))
+        deep_seen["max_stack"] = max(deep_seen["max_stack"], len(itx.stack))
+    resd = itx.result()
+    assert resd["out"] == exd["target"] and resd["faults"] == [] and all(o in itx.observations for o in exd["expect_obs"]), (exd["kind"], resd)
+    if len(exd["ids"]) > 256:
+        deep_seen["long"] += 1
+    for seg in expand_compacted_examples([exd]):
+        assert len(seg["ids"]) <= 1024
+assert deep_seen["max_stack"] > 16 and deep_seen["long"] > 0, deep_seen
+cfg_large = MODEL_PRESETS["large"]
+assert cfg_large["max_seq_len"] == 1024 and cfg_large["d_model"] == 256 and cfg_large["n_layers"] == 12
+print(f"20. 256-deep stack (push/fold to 512 steps, overflow mask, generator peak depth {deep_seen['max_stack']}, {deep_seen['long']}/24 traces >256 ctx, large preset ctx 1024)  OK")
+
+print("\nAll 20 checks passed!")

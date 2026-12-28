@@ -28,9 +28,9 @@ export const ID_ACTION = Object.fromEntries(ACTION_NAMES.map((n, i) => [BASE + i
 export const VOCAB_SIZE = BASE + ACTION_NAMES.length; // 1049
 
 const N_LOCALS = 8;
-const MAX_STACK = 16;
+const MAX_STACK = 256;
 const MAX_CALLS = 32;
-const MAX_STEPS = 400;
+const MAX_STEPS = 2048;
 const MAX_DEPTH = 3;
 const MAX_DIGITS = 5;
 const I32_MIN = -2147483648n;
@@ -850,11 +850,11 @@ export class TinyEngine {
     this.compactExec = Boolean(compactExec);
   }
 
-  static async load(baseUrl = ".") {
+  static async load(baseUrl = ".", suffix = "") {
     const base = baseUrl.replace(/\/+$/, "");
     const [meta, bin, tokData] = await Promise.all([
-      fetch(`${base}/model.json`).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status} model.json`); return r.json(); }),
-      fetch(`${base}/model.bin`).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status} model.bin`); return r.arrayBuffer(); }),
+      fetch(`${base}/model${suffix}.json`).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status} model${suffix}.json`); return r.json(); }),
+      fetch(`${base}/model${suffix}.bin`).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status} model${suffix}.bin`); return r.arrayBuffer(); }),
       fetch(`${base}/tokenizer.json`).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status} tokenizer.json`); return r.json(); }),
     ]);
     return new TinyEngine(

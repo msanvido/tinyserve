@@ -370,7 +370,15 @@
   <main class="wrap">
     <section class="card" aria-label="Prompt and controls">
       <div class="card-head">
-        <h1 class="card-title">Token-by-Token Inspector (987,392 params · 25 opcodes · local JS)</h1>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;">
+          <h1 class="card-title" id="card-title">Token-by-Token Inspector (987,392 params · 25 opcodes · local JS)</h1>
+          <label style="font-size:0.8rem;color:var(--muted);">Model
+            <select id="sel-model" style="font:inherit;padding:2px 6px;border-radius:6px;border:1px solid var(--border,#ccc);background:var(--bg,#fff);color:inherit;">
+              <option value="">Tiny 1M · ctx 256</option>
+              <option value="_10m">Large 10.5M · ctx 1k</option>
+            </select>
+          </label>
+        </div>
         <span id="preset-hint" style="font-size:0.79rem;color:var(--muted);">Pick a preset or type any prompt, then Stream or Step (shortcut: N · ←/→ inspect · Esc stop).</span>
       </div>
 
@@ -964,12 +972,25 @@
     });
 
     // ------------------------------------------------------------------ Load model weights
-    (async () => {
+    const elModelSel = document.getElementById("sel-model");
+    const elCardTitle = document.getElementById("card-title");
+    const qsInit = new URLSearchParams(window.location.search);
+    if (qsInit.get("model") === "10m" || qsInit.get("model") === "_10m") elModelSel.value = "_10m";
+
+    async function loadModel(suffix) {
+      btnStream.disabled = true; btnStep.disabled = true; btnInstant.disabled = true;
+      runId++;
+      elStatus.textContent = "Loading weights…";
+      elStatus.className = "pill hide-sm";
       try {
         const t0 = performance.now();
-        engine = await TinyEngine.load(".");
+        const meta = await fetch(`./model${suffix}.json`).then((r) => r.json());
+        engine = await TinyEngine.load(".", suffix);
         const dt = (performance.now() - t0).toFixed(0);
-        elStatus.textContent = `Ready · 987,392 params · 1.88 MB · ${dt}ms`;
+        const mb = (meta.total_bytes / (1024 * 1024)).toFixed(2);
+        const nparams = (meta.num_params || 987392).toLocaleString("en-US");
+        elCardTitle.textContent = `Token-by-Token Inspector (${nparams} params · 25 opcodes · ctx ${meta.config.max_seq_len} · local JS)`;
+        elStatus.textContent = `Ready · ${nparams} params · ${mb} MB · ${dt}ms`;
         elStatus.className = "pill ready hide-sm";
         chkCompact.checked = engine.compactExec;
         refreshOptionsSummary();
@@ -977,9 +998,8 @@
         btnStep.disabled = false;
         btnInstant.disabled = false;
 
-        const qs = new URLSearchParams(window.location.search);
-        const urlPrompt = qs.get("prompt");
-        const urlSecret = qs.get("secret");
+        const urlPrompt = qsInit.get("prompt");
+        const urlSecret = qsInit.get("secret");
         if (urlSecret !== null && !Number.isNaN(parseInt(urlSecret, 10))) {
           rngSecret.value = String(Math.max(0, Math.min(63, parseInt(urlSecret, 10))));
           refreshOptionsSummary();
@@ -994,7 +1014,9 @@
         elStatus.className = "pill err hide-sm";
         elStreamBox.innerHTML = `<span style="color:var(--err-ink);">Could not load weights (${escapeHtml(err.message)}). Serve <code>docs/</code> over HTTP (e.g. <code>python3 -m http.server -d docs 8080</code>).</span>`;
       }
-    })();
+    }
+    elModelSel.addEventListener("change", () => loadModel(elModelSel.value));
+    loadModel(elModelSel.value);
   </script>
 </body>
 </html>

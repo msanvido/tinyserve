@@ -12,6 +12,7 @@ model.bin directly into Float32Arrays in ~15 ms and runs real 4-layer Llama infe
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shutil
@@ -22,7 +23,7 @@ from tinyserve.isa import ACTION_NAMES, BASE
 from tinyserve.model import Config, Transformer
 
 
-def export(weights_dir: str = "weights", out_dir: str = "docs"):
+def export(weights_dir: str = "weights", out_dir: str = "docs", suffix: str = ""):
     os.makedirs(out_dir, exist_ok=True)
     ck = torch.load(f"{weights_dir}/fc.pt", map_location="cpu", weights_only=False)
     cfg = Config(**{k: v for k, v in ck["config"].items() if k in Config.__dataclass_fields__})
@@ -50,7 +51,7 @@ def export(weights_dir: str = "weights", out_dir: str = "docs"):
         chunks.append(raw)
         byte_offset += len(raw)
 
-    bin_path = os.path.join(out_dir, "model.bin")
+    bin_path = os.path.join(out_dir, f"model{suffix}.bin")
     with open(bin_path, "wb") as f:
         for c in chunks:
             f.write(c)
@@ -58,19 +59,28 @@ def export(weights_dir: str = "weights", out_dir: str = "docs"):
     meta = {
         "format": "tinyserve-fp16-v1",
         "config": cfg.__dict__,
+        "num_params": sum(p.numel() for p in model.parameters()),
         "base_vocab": BASE,
         "action_names": ACTION_NAMES,
         "compact_exec": bool(ck.get("compact_exec", False)),
         "total_bytes": byte_offset,
         "tensors": manifest,
     }
-    meta_path = os.path.join(out_dir, "model.json")
+    meta_path = os.path.join(out_dir, f"model{suffix}.json")
     with open(meta_path, "w") as f:
         json.dump(meta, f, indent=2)
 
-    shutil.copyfile(f"{weights_dir}/tokenizer.json", os.path.join(out_dir, "tokenizer.json"))
+    tok_src = os.path.abspath(f"{weights_dir}/tokenizer.json")
+    tok_dst = os.path.abspath(os.path.join(out_dir, "tokenizer.json"))
+    if tok_src != tok_dst:
+        shutil.copyfile(tok_src, tok_dst)
     print(f"Exported {len(manifest)} tensors ({byte_offset / (1024*1024):.2f} MB fp16) -> {bin_path}, {meta_path}")
 
 
 if __name__ == "__main__":
-    export()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--weights", default="weights", help="directory containing fc.pt and tokenizer.json")
+    ap.add_argument("--out-dir", default="docs")
+    ap.add_argument("--suffix", default="", help="filename suffix, e.g. _10m -> model_10m.bin/.json")
+    args = ap.parse_args()
+    export(args.weights, args.out_dir, args.suffix)

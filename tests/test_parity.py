@@ -5,6 +5,7 @@ across ALL flagship demos, web presets, and CLI examples.
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shutil
@@ -45,8 +46,8 @@ import fs from "node:fs";
 import { BPETokenizer, TinyModel, TinyEngine, makeProbeOracle } from "./docs/tinyserve.js";
 
 const cases = JSON.parse(fs.readFileSync(0, "utf8"));
-const meta = JSON.parse(fs.readFileSync("./docs/model.json", "utf8"));
-const binBuf = fs.readFileSync("./docs/model.bin");
+const meta = JSON.parse(fs.readFileSync(process.env.MODEL_JSON || "./docs/model.json", "utf8"));
+const binBuf = fs.readFileSync(process.env.MODEL_BIN || "./docs/model.bin");
 const bin = binBuf.buffer.slice(binBuf.byteOffset, binBuf.byteOffset + binBuf.byteLength);
 const tokData = JSON.parse(fs.readFileSync("./docs/tokenizer.json", "utf8"));
 const eng = new TinyEngine(
@@ -79,24 +80,43 @@ process.stdout.write(JSON.stringify(out));
 
 
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--weights", default="weights", help="checkpoint directory (default: weights)")
+    ap.add_argument("--suffix", default="", help="web model suffix in docs/ (e.g. _10m -> docs/model_10m.json)")
+    ap.add_argument("--deep", action="store_true", help="also run deep-stack / sumlist parity prompts")
+    a = ap.parse_args()
+
     node = shutil.which("node")
     if not node:
         raise SystemExit("node binary not found; install Node.js to run Python <-> JS parity tests")
 
+    cases = list(CASES)
+    if a.deep:
+        cases += [
+            ("sumlist_deep", "sumlist: 3 7 2 19 4 8 11 5 6 12 9 14 1 15 6 20 3 8 17 5 =>", None, 220),
+            ("rpn_mix", "rpn: 12 7 + 5 * 9 4 - + =>", None, 150),
+            ("peeksum_ref", "peeksum: 4 9 2 7 5 3 8 1 6 10 12 2 =>", None, 180),
+            ("acclist_long", "acclist: " + " ".join(str((i * 7) % 23 + 1) for i in range(40)) + " =>", None, 420),
+        ]
+
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = dict(os.environ)
+    env["MODEL_JSON"] = f"./docs/model{a.suffix}.json"
+    env["MODEL_BIN"] = f"./docs/model{a.suffix}.bin"
     proc = subprocess.run(
         [node, "--input-type=module", "-e", JS_RUNNER],
-        input=json.dumps(CASES),
+        input=json.dumps(cases),
         text=True,
         capture_output=True,
         cwd=repo_root,
         check=True,
+        env=env,
     )
     js_results = json.loads(proc.stdout)
 
-    eng = TinyEngine(os.path.join(repo_root, "weights"))
+    eng = TinyEngine(os.path.join(repo_root, a.weights))
     mismatches = 0
-    for (name, prompt, tool_key, max_new), jr in zip(CASES, js_results):
+    for (name, prompt, tool_key, max_new), jr in zip(cases, js_results):
         tools = None
         if tool_key == "test=10":
             tools = {"test": lambda: 10}

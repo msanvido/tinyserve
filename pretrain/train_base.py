@@ -35,7 +35,7 @@ sys.path.insert(0, ROOT)
 import torch
 import torch.nn.functional as F
 
-from tinyserve.model import Config, Transformer
+from tinyserve.model import MODEL_PRESETS, Config, Transformer
 from tinyserve.tokenizer import BPETokenizer
 from pretrain.bpe_train import train_bpe
 
@@ -120,6 +120,13 @@ def main():
     ap.add_argument("--steps", type=int, default=3000)
     ap.add_argument("--batch", type=int, default=32)
     ap.add_argument("--block", type=int, default=256)
+    ap.add_argument("--max_seq_len", type=int, default=None, help="RoPE/model max_seq_len (defaults to --block)")
+    ap.add_argument("--preset", choices=sorted(MODEL_PRESETS), default="tiny",
+                    help="architecture preset (tiny=128x4 ~1M, large=256x12 ~10.5M)")
+    ap.add_argument("--d_model", type=int, default=None)
+    ap.add_argument("--n_layers", type=int, default=None)
+    ap.add_argument("--n_heads", type=int, default=None)
+    ap.add_argument("--d_ff", type=int, default=None)
     ap.add_argument("--lr", type=float, default=3e-3)
     ap.add_argument("--min_lr", type=float, default=3e-4)
     ap.add_argument("--warmup", type=int, default=100)
@@ -141,8 +148,14 @@ def main():
     text = load_corpus(a.raw)
     tok, train_t, val_t, _ = prepare(text, a.tokenizer, a.vocab_size, a.retrain_tokenizer)
 
-    cfg = Config(vocab_size=tok.vocab_size, d_model=128, n_layers=4, n_heads=4, d_ff=384,
-                 max_seq_len=a.block, rope_theta=10000.0, norm_eps=1e-6, tie_embeddings=True)
+    arch = dict(MODEL_PRESETS[a.preset])
+    for k in ("d_model", "n_layers", "n_heads", "d_ff"):
+        if getattr(a, k) is not None:
+            arch[k] = getattr(a, k)
+    max_seq_len = a.max_seq_len or a.block
+    cfg = Config(vocab_size=tok.vocab_size, d_model=arch["d_model"], n_layers=arch["n_layers"],
+                 n_heads=arch["n_heads"], d_ff=arch["d_ff"], max_seq_len=max_seq_len,
+                 rope_theta=10000.0, norm_eps=1e-6, tie_embeddings=True)
     model = Transformer(cfg).to(device)
     print(f"model: {sum(p.numel() for p in model.parameters()):,} params, config {cfg}")
 

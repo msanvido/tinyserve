@@ -74,3 +74,28 @@ pretrain/data/           gitignored download cache (tinystories.txt, 12 MB)
 After this, `python train.py` (repo root) takes `weights/base.pt`, extends the vocab by 25 action
 tokens (tied embeddings, new rows ~N(0,0.02), 987,392 params) and fine-tunes on the task families
 (see `REPORT.md`).
+
+
+## Large 10.5M preset (`--preset large`)
+
+`train_base.py` also supports a larger architecture preset used by `weights_10m/base.pt`:
+
+```bash
+# 10,492,160 params at vocab 1024 (d_model=256, 12 layers, 8 heads, d_ff=768), RoPE max_seq_len=1024,
+# trained on block=256 slices for throughput on CPU:
+python pretrain/train_base.py --preset large --max_seq_len 1024 --block 256 --batch 32 \
+  --steps 4000 --lr 0.002 --min_lr 0.0002 --warmup 150 --eval_every 500 --device cpu \
+  --out weights_10m/base.pt
+
+# SFT into weights_10m/fc.pt (ctx 1024, deep-stack + long-context tasks via --n_deep):
+python train.py --base weights_10m/base.pt --prose-base weights_10m/base.pt \
+  --out weights_10m/fc.pt --log weights_10m/train_log.json \
+  --steps 5500 --batch 32 --lr 0.002 --n_train 75000 --n_algos 25000 --n_deep 15000 --n_prose 35000 \
+  --prose-cache weights_10m/prose_cache.pt --device cpu
+```
+
+Export the 10M model for the browser model switcher without touching the 1M export:
+
+```bash
+python export_web.py --weights weights_10m --suffix _10m   # docs/model_10m.json + docs/model_10m.bin
+```
