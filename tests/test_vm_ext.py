@@ -63,7 +63,7 @@ for name in EXT_ACTION_NAMES:
 
 ext_it = Interpreter(tok, start_in_exec=True, vocab_size=EXT_VOCAB_SIZE)
 assert ext_it.vocab_size == EXT_VOCAB_SIZE and EXT_VOCAB_SIZE == 1055
-assert A["<load>"] in set(ext_it.valid_ids()), "<load> should be valid on empty stack"
+assert A["<load>"] not in set(ext_it.valid_ids()), "<load> pops an address -> invalid on empty stack"
 assert A["<store>"] not in set(ext_it.valid_ids()), "<store> should require stack depth >= 2"
 feed_model_tokens(ext_it, push(3) + push(7))
 vids = set(ext_it.valid_ids())

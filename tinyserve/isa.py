@@ -752,8 +752,12 @@ class Interpreter:
                 continue
             if name == "<exec>":
                 continue
-            elif name in ("<i32.const>", "<local.get>", "<load>"):
+            elif name in ("<i32.const>", "<local.get>"):
                 if eff_depth < MAX_STACK:
+                    allowed.append(aid)
+            elif name == "<load>":
+                # <load> pops addr and pushes ram[addr] (net depth 0 -> requires an address on stack)
+                if 1 <= eff_depth:
                     allowed.append(aid)
             elif name == "<dup>":
                 if 1 <= eff_depth < MAX_STACK:

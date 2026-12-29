@@ -44,6 +44,11 @@ Semantics are mirrored identically in `tinyserve/isa.py` and `docs/tinyserve.js`
 5. End-to-end `TinyEngine` constrained decoding on a 1055-vocab test model with `compact_exec=True`.
 6. Exact Python ↔ JS parity on RAM, locals, stack, output, full trace, observations, and step count.
 
+## Grammar note on `<load>` arity
+`<load>` pops an address and pushes `ram[addr]` (net stack depth 0), so `valid_ids()` requires stack
+depth `>= 1` (`<store>` requires `>= 2`). This was fixed after benchmark testing caught `<load>` being
+proposed on an empty stack and trapping stack-underflow on an unfamiliar prompt.
+
 ## Trained 1M RAM-VM checkpoint (`weights_1m_vm/fc.pt`) — separate from both shipped models
 
 The core 1M (`weights/fc.pt`) and 10.5M (`weights_10m/fc.pt`) checkpoints are unchanged. The VM-trained
@@ -84,6 +89,25 @@ Cross-runtime parity on `weights_1m_vm`:
 * `python tests/test_parity.py --weights weights_1m_vm --suffix _1m_vm` → **22/22** core cases + 3/3 `<ref>`.
 * Free-running RAM prompts on PyTorch fp32 (`weights_1m_vm`) vs exported JS fp16 (`docs/model_1m_vm.bin`)
   → **40/40 exact transcripts, outputs, and contexts**.
+
+### Public zero-shot pilots & tradeoffs (`python eval_public.py --weights weights_1m_vm`)
+
+| benchmark | Core 1M (`weights/fc.pt`) | 1M RAM-VM | 10.5M (`weights_10m`, ref) |
+|---|---:|---:|---:|
+| Two-digit + / − / × (`2da`/`2ds`/`2dm`) | 50/50 each | **50/50 each** | 50/50 each |
+| Three-digit + / − (`3da`/`3ds`) | 49/50 · 50/50 | **49/50 · 50/50** | 50/50 · 50/50 |
+| Four-digit + / − (`4da`/`4ds`) | 41/50 · 46/50 | **48/50 · 48/50** | 46/50 · 43/50 |
+| Five-digit subtraction (`5ds`) | 21/50 | **40/50** | 40/50 |
+| BBH multistep arithmetic | 65/100 | **67/100** | 59/100 |
+| GSM8K (50) / SVAMP (50) | 0/50 · 0/50 | 0/50 · 0/50 | 1/50 · 1/50 |
+| GSM8K (fixed 200) / SVAMP (fixed 200) | 1/200 · 2/200 | 6/200 · 3/200 (near noise) | 3/200 · 5/200 (for 10M baseline) |
+| BFCL v3 correct tool named | 26/30 | **16/30 (regression — tool replay diluted)** | 23/30 |
+| Riddle invariants | 5/6 | 5/6 (unanswerable abstains 4/4 vs 2/4) | 5/6 |
+
+Summary: arithmetic within format (especially 4–5 digit and BBH multistep) improved over the core 1M,
+RAM skills work (`ramset` bitwise RAM programs 100% on trained phrasings), while GSM8K/SVAMP remain
+effectively unsolved and BFCL tool-name selection traded off (`26/30 -> 16/30`) because RAM segments
+diluted `dyn_tool` replay weight.
 
 ### Try it
 

@@ -663,7 +663,8 @@ export class Interpreter {
     for (const [name, aid] of Object.entries(ALL_ACTION_ID)) {
       if (aid >= this.vocabSize) continue;
       if (name === "<exec>") continue;
-      else if (name === "<i32.const>" || name === "<local.get>" || name === "<load>") { if (effDepth < MAX_STACK) allowed.push(aid); }
+      else if (name === "<i32.const>" || name === "<local.get>") { if (effDepth < MAX_STACK) allowed.push(aid); }
+      else if (name === "<load>") { if (effDepth >= 1) allowed.push(aid); }
       else if (name === "<dup>") { if (effDepth >= 1 && effDepth < MAX_STACK) allowed.push(aid); }
       else if (name === "<swap>") { if (effDepth >= 2) allowed.push(aid); }
       else if (name === "<local.set>") { if (effDepth >= 1) allowed.push(aid); }
