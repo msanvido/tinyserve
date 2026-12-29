@@ -404,4 +404,27 @@ cfg_large = MODEL_PRESETS["large"]
 assert cfg_large["max_seq_len"] == 1024 and cfg_large["d_model"] == 256 and cfg_large["n_layers"] == 12
 print(f"19. 256-deep stack (push/fold to 512 steps, overflow mask, generator peak depth {deep_seen['max_stack']}, {deep_seen['long']}/24 traces >256 ctx, large preset ctx 1024)  OK")
 
+# RAM/bitwise VM extension generator check (opt-in 1055 vocab; default engine stays 1049)
+from tinyserve.ramtasks import make_ram_task
+from tinyserve.isa import EXT_VOCAB_SIZE, EXT_ACTION_NAMES, ALL_ACTION_ID
+_ram_rng = random.Random(55)
+for _sp in ("train", "test"):
+    for _ in range(10):
+        exr = make_ram_task(tok, _ram_rng, split=_sp, expand_fn=expand_compacted_examples)
+        itr = Interpreter(tok, vocab_size=EXT_VOCAB_SIZE)
+        for tid, m in zip(exr["ids"], exr["loss_mask"]):
+            if not m or tid == EOS_ID:
+                continue
+            assert tid in set(itr.valid_ids())
+            itr.feed(tid)
+            assert itr.error is None
+        rr = itr.result()
+        assert rr["out"] == exr["target"] and not rr["in_exec"] and not rr["faults"], (exr, rr)
+        for segr in expand_compacted_examples([exr]):
+            assert len(segr["ids"]) <= 242
+from tinyserve.isa import Interpreter as _Interp
+_core_v_it = _Interp(tok, start_in_exec=True)
+for _n in EXT_ACTION_NAMES:
+    assert ALL_ACTION_ID[_n] not in set(_core_v_it.valid_ids())
+
 print("\nAll 19 checks passed!")

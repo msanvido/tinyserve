@@ -32,26 +32,27 @@ import torch
 import torch.nn.functional as F
 
 from tinyserve.algos import ALGO_FAMILIES, make_algo_task
-from tinyserve.isa import ACTION_ID, ACTION_NAMES, BASE, VOCAB_SIZE
+from tinyserve.isa import ACTION_ID, ACTION_NAMES, ALL_ACTION_NAMES, BASE, VOCAB_SIZE
 from tinyserve.model import MODEL_PRESETS, Config, Transformer, apply_rope
 from tinyserve.deepstack import make_deep_task, make_vault_task
+from tinyserve.ramtasks import make_ram_task
 from tinyserve.tasks import EOS_ID, make_dataset
 from tinyserve.tokenizer import BPETokenizer
 
 
 def build_model(base_path: str | None, device: str, scratch: bool = False,
-                preset: str | None = None, max_seq_len: int | None = None):
+                preset: str | None = None, max_seq_len: int | None = None, vocab_size: int | None = None):
     """Build a model from scratch or warm-start from a checkpoint (shape-safe, preset overrides)."""
     arch = dict(MODEL_PRESETS[preset]) if preset else {}
     if scratch or base_path is None:
-        cfg = Config(vocab_size=VOCAB_SIZE, **arch)
+        cfg = Config(vocab_size=vocab_size or VOCAB_SIZE, **arch)
         if max_seq_len is not None:
             cfg.max_seq_len = max_seq_len
         model = Transformer(cfg).to(device)
         return model, cfg
     ck = torch.load(base_path, map_location="cpu", weights_only=False)
     old = Config(**{k: v for k, v in ck["config"].items() if k in Config.__dataclass_fields__})
-    cfg = Config(**{**old.__dict__, "vocab_size": VOCAB_SIZE, **arch})
+    cfg = Config(**{**old.__dict__, "vocab_size": vocab_size or VOCAB_SIZE, **arch})
     if max_seq_len is not None:
         cfg.max_seq_len = max_seq_len
     model = Transformer(cfg).to(device)
@@ -344,6 +345,8 @@ def main():
     ap.add_argument("--base", default="weights/base.pt")
     ap.add_argument("--preset", choices=sorted(MODEL_PRESETS), default=None,
                     help="override architecture preset (default: architecture stored in --base, or tiny if --scratch)")
+    ap.add_argument("--vocab_size", type=int, default=None,
+                    help="model vocab size override (default: VOCAB_SIZE=1049; pass 1055 for RAM/bitwise VM extension)")
     ap.add_argument("--max_seq_len", type=int, default=None,
                     help="override model context length (RoPE table + training max_seq_len)")
     ap.add_argument("--prose-base", default="weights/base.pt", help="frozen base checkpoint for prose replay")
@@ -356,6 +359,7 @@ def main():
     ap.add_argument("--n_algos", type=int, default=25000, help="modular stack algorithms (gcd, quad, sort3, collatz)")
     ap.add_argument("--n_deep", type=int, default=0, help="deep-stack SFT examples (tinyserve/deepstack.py)")
     ap.add_argument("--n_vault", type=int, default=0, help="long-context vault retrieval SFT examples (make_vault_task)")
+    ap.add_argument("--n_ram", type=int, default=0, help="RAM/bitwise VM SFT examples (ramtasks.py; pair with --vocab_size 1055)")
     ap.add_argument("--prose_seq_len", type=int, default=96, help="max token length of generative prose replay sequences")
     ap.add_argument("--n_val", type=int, default=2500)
     ap.add_argument("--n_prose", type=int, default=35000, help="generative prose replay samples from base.pt")
@@ -374,7 +378,7 @@ def main():
         device = "mps" if torch.backends.mps.is_available() else ("cuda" if torch.cuda.is_available() else "cpu")
     torch.manual_seed(a.seed)
     tok = BPETokenizer.load("weights/tokenizer.json")
-    model, cfg = build_model(a.base, device, scratch=a.scratch, preset=a.preset, max_seq_len=a.max_seq_len)
+    model, cfg = build_model(a.base, device, scratch=a.scratch, preset=a.preset, max_seq_len=a.max_seq_len, vocab_size=a.vocab_size)
     mask_obs = not a.no_obs_mask
     compact_exec = not a.no_compact_exec
     print(f"device {device} | vocab {cfg.vocab_size} | params {sum(p.numel() for p in model.parameters()):,} | "
@@ -406,15 +410,19 @@ def main():
         tr_deep = expand_compacted_examples(tr_deep)
         tr_vault = expand_compacted_examples(tr_vault)
         va_all = expand_compacted_examples(va_all)
+    ram_rng = random.Random(123)
+    # RAM traces already consist of compact stages; use compacted segments only (never un-compacted >256-token traces)
+    tr_ram_raw = [make_ram_task(tok, ram_rng, split="train", expand_fn=expand_compacted_examples) for _ in range(a.n_ram)] if a.n_ram > 0 else []
+    tr_ram = expand_compacted_examples(tr_ram_raw) if (tr_ram_raw and compact_exec) else tr_ram_raw
     prose_cache = a.prose_cache or None
     tr_prose = sample_base_prose(a.prose_base, tok, a.n_prose, device=device, seed=42,
                                 seq_len=a.prose_seq_len, cache_path=prose_cache) if a.n_prose > 0 else []
     va_prose = sample_base_prose(a.prose_base, tok, 256, device=device, seed=999, n_unique=256,
                                 seq_len=a.prose_seq_len, cache_path=prose_cache) if a.n_prose > 0 else []
-    tr = tr_compute + tr_algos + tr_deep + tr_vault + tr_nc + tr_prose
+    tr = tr_compute + tr_algos + tr_deep + tr_vault + tr_ram + tr_nc + tr_prose
     tr_toks = sum(len(ex["ids"]) for ex in tr)
     tr_act = sum(sum(ex["loss_mask"]) for ex in tr)
-    print(f"data: {len(tr_compute):,} compute + {len(tr_algos):,} algos + {len(tr_deep):,} deep + {len(tr_vault):,} vault + {len(tr_nc):,} non-compacted + {len(tr_prose):,} prose = {len(tr):,} train "
+    print(f"data: {len(tr_compute):,} compute + {len(tr_algos):,} algos + {len(tr_deep):,} deep + {len(tr_vault):,} vault + {len(tr_ram):,} ram + {len(tr_nc):,} non-compacted + {len(tr_prose):,} prose = {len(tr):,} train "
           f"({tr_toks:,} tok, {tr_act:,} supervised) | {len(va_all):,} val | bucketed={not a.no_bucket}  ({time.time() - t0:.1f}s)")
 
     decay = [p for p in model.parameters() if p.dim() >= 2]
@@ -447,7 +455,7 @@ def main():
     seen_tokens = 0
     history = {"train": [], "val": [], "meta": {"steps": a.steps, "batch": a.batch, "lr": a.lr,
                                                  "n_train": a.n_train, "n_prose": a.n_prose, "n_deep": a.n_deep, "n_vault": a.n_vault,
-                                                  "max_seq_len": cfg.max_seq_len,
+                                                  "max_seq_len": cfg.max_seq_len, "vocab_size": cfg.vocab_size, "n_ram": a.n_ram,
                                                  "init": "scratch" if a.scratch else a.base,
                                                  "loss_mask": "policy_only" if mask_obs else "full_stream",
                                                  "compact_exec": compact_exec,
@@ -489,7 +497,7 @@ def main():
                     "step": step,
                     "val_loss": vl,
                     "val_prose_loss": pl,
-                    "action_names": ACTION_NAMES,
+                    "action_names": ALL_ACTION_NAMES[:max(0, cfg.vocab_size - BASE)],
                     "base_vocab": BASE,
                     "init": "scratch" if a.scratch else a.base,
                     "loss_mask": "policy_only" if mask_obs else "full_stream",
