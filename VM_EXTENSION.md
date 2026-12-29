@@ -20,7 +20,7 @@ vocab-1049 checkpoints behave identically (`tests/test_quick.py`, `test_js.mjs`,
 | 1053 | `<i32.xor>` | `[a, b]` → `[a ^ b]` | Bitwise XOR, wrapped to signed `i32` |
 | 1054 | `<i32.popcnt>` | `[x]` → `[count]` | Number of set bits in the 32-bit representation `x & 0xFFFFFFFF` (0..32) |
 
-Semantics are mirrored identically in `tinyserve/isa.py` and `docs/tinyserve.js`.
+Semantics are mirrored identically in `tinyllmvm/isa.py` and `docs/tinyllmvm.js`.
 
 ## RAM & context compaction interaction (the key architectural finding)
 
@@ -68,7 +68,7 @@ or via `?model=ram` on the Inspector).
   (new rows `N(0, 0.02)`), adding **+768 params → 988,160 parameters**, and ran SFT on CPU.
 * **Final curriculum & run (`weights_1m_vm/train_log.json`):**
   - `--vocab_size 1055`, `--steps 10000`, `--batch 24`, `--lr 0.0008` cosine, `max_seq_len=256`, CPU.
-  - `--n_ram 45000` single-block RAM/bitwise tasks from `tinyserve/ramtasks.py` (8 families, 16 prompt
+  - `--n_ram 45000` single-block RAM/bitwise tasks from `tinyllmvm/ramtasks.py` (8 families, 16 prompt
     phrasings per family with 2/3 train / 1/3 held-out; RAM computation verified via `expect_ram` plus
     output) + `--n_train 70000` core replay + `--n_algos 20000` algorithm replay + `--n_prose 35000`
     prose replay from the 1M `base.pt`.
@@ -116,12 +116,12 @@ diluted `dyn_tool` replay weight.
 ### Try it
 
 ```bash
-python -m tinyserve.cli "ramset: 120 45 =>" --weights weights_1m_vm
+python -m tinyllmvm.cli "ramset: 120 45 =>" --weights weights_1m_vm
 # model stores 120 at RAM[0], 45 at RAM[1]; writes OR=125, AND=40, XOR=85, popcnt=6 into RAM[2..5];
 # prints RAM[2] -> output=[125]; compacted active context: 'ramset: 120 45 => =125; Done.' (24 pos)
 
-python -m tinyserve.cli "ramdot: 2 1 2 | 3 4 1 =>" --weights weights_1m_vm
-python -m tinyserve.cli "ramsum: 5 8 12 3 =>" --weights weights_1m_vm
+python -m tinyllmvm.cli "ramdot: 2 1 2 | 3 4 1 =>" --weights weights_1m_vm
+python -m tinyllmvm.cli "ramsum: 5 8 12 3 =>" --weights weights_1m_vm
 ```
 
 
@@ -169,6 +169,6 @@ Takeaways:
 
 Try it:
 ```bash
-python -m tinyserve.cli "ramset: 120 45 =>" --weights weights_10m_vm --stream
-python -m tinyserve.cli "ramhist: 2 0 3 2 1 4 2 =>" --weights weights_10m_vm
+python -m tinyllmvm.cli "ramset: 120 45 =>" --weights weights_10m_vm --stream
+python -m tinyllmvm.cli "ramhist: 2 0 3 2 1 4 2 =>" --weights weights_10m_vm
 ```

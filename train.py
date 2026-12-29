@@ -31,13 +31,13 @@ import time
 import torch
 import torch.nn.functional as F
 
-from tinyserve.algos import ALGO_FAMILIES, make_algo_task
-from tinyserve.isa import ACTION_ID, ACTION_NAMES, ALL_ACTION_NAMES, BASE, VOCAB_SIZE
-from tinyserve.model import MODEL_PRESETS, Config, Transformer, apply_rope
-from tinyserve.deepstack import make_deep_task, make_vault_task
-from tinyserve.ramtasks import make_ram_task
-from tinyserve.tasks import EOS_ID, make_dataset, make_task
-from tinyserve.tokenizer import BPETokenizer
+from tinyllmvm.algos import ALGO_FAMILIES, make_algo_task
+from tinyllmvm.isa import ACTION_ID, ACTION_NAMES, ALL_ACTION_NAMES, BASE, VOCAB_SIZE
+from tinyllmvm.model import MODEL_PRESETS, Config, Transformer, apply_rope
+from tinyllmvm.deepstack import make_deep_task, make_vault_task
+from tinyllmvm.ramtasks import make_ram_task
+from tinyllmvm.tasks import EOS_ID, make_dataset, make_task
+from tinyllmvm.tokenizer import BPETokenizer
 
 
 def build_model(base_path: str | None, device: str, scratch: bool = False,
@@ -357,7 +357,7 @@ def main():
     ap.add_argument("--lr", type=float, default=3.0e-3)
     ap.add_argument("--n_train", type=int, default=75000)
     ap.add_argument("--n_algos", type=int, default=25000, help="modular stack algorithms (gcd, quad, sort3, collatz)")
-    ap.add_argument("--n_deep", type=int, default=0, help="deep-stack SFT examples (tinyserve/deepstack.py)")
+    ap.add_argument("--n_deep", type=int, default=0, help="deep-stack SFT examples (tinyllmvm/deepstack.py)")
     ap.add_argument("--n_vault", type=int, default=0, help="long-context vault retrieval SFT examples (make_vault_task)")
     ap.add_argument("--n_ram", type=int, default=0, help="RAM/bitwise VM SFT examples (ramtasks.py; pair with --vocab_size 1055)")
     ap.add_argument("--dyn_extra", type=int, default=0, help="extra dyn_tool replay examples to protect BFCL-style tool routing")

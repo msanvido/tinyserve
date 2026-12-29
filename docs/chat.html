@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark")document.querySelector('meta[name="color-scheme"]').content=s;}catch{}</script>
-  <title>tiny-serve — Live Chat</title>
+  <title>tinyllmvm — Live Chat</title>
   <link rel="stylesheet" href="./shared.css">
   <style>
     html, body { height: 100%; overflow: hidden; }
@@ -466,7 +466,7 @@
     <!-- Left Sidebar -->
     <aside id="sidebar" class="panel sidebar" aria-label="Examples and history">
       <div class="panel-head">
-        <a href="./chat.html" class="brand-mark"><span class="spark" aria-hidden="true">ts</span><span>tiny-serve</span></a>
+        <a href="./chat.html" class="brand-mark"><span class="spark" aria-hidden="true">ts</span><span>tinyllmvm</span></a>
         <button id="btn-new-chat" type="button" class="btn sm">＋ New</button>
       </div>
 
@@ -609,7 +609,7 @@
   </div>
 
   <script type="module">
-    import { TinyEngine } from "./tinyserve.js";
+    import { TinyEngine } from "./tinyllmvm.js";
     import {
       DEFAULT_TOOLS_TEXT, EXAMPLES, escapeHtml, initThemeToggle,
       markLastExecBlockEvicted, parseToolsText, sleep, tokenClass,
@@ -776,7 +776,7 @@
       const box = document.createElement("div");
       box.className = "welcome";
       box.innerHTML = `
-        <h1>tiny-serve</h1>
+        <h1>tinyllmvm</h1>
         <p id="welcome-desc">A language model that executes a 25-opcode stack machine inline — running 100% locally in your browser.</p>
         <div class="starter-grid"></div>
         <details class="guide-box">

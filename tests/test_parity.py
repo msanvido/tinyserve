@@ -14,8 +14,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from tinyserve import GreedyController, TinyEngine, make_probe_oracle
-from tinyserve.tokenizer import BPETokenizer
+from tinyllmvm import GreedyController, TinyEngine, make_probe_oracle
+from tinyllmvm.tokenizer import BPETokenizer
 
 
 def eng_tok_global():
@@ -50,7 +50,7 @@ CASES = [
 
 JS_RUNNER = r"""
 import fs from "node:fs";
-import { BPETokenizer, TinyModel, TinyEngine, makeProbeOracle } from "./docs/tinyserve.js";
+import { BPETokenizer, TinyModel, TinyEngine, makeProbeOracle } from "./docs/tinyllmvm.js";
 
 const cases = JSON.parse(fs.readFileSync(0, "utf8"));
 const meta = JSON.parse(fs.readFileSync(process.env.MODEL_JSON || "./docs/model.json", "utf8"));
@@ -100,7 +100,7 @@ def main():
     cases = list(CASES)
     if a.deep:
         import random
-        from tinyserve.deepstack import make_vault_task
+        from tinyllmvm.deepstack import make_vault_task
         rng_v = random.Random(31415)
         bands = {"lo": 0, "mid": 0, "hi": 0}
         while any(v < 2 for v in bands.values()):
@@ -157,7 +157,7 @@ def main():
     # Interpreter-level <ref> parity (TEXT mode, EXEC mode, skipped branch)
     interp_js = r"""
 import fs from "node:fs";
-import { BPETokenizer, Interpreter, ACTION_ID } from "./docs/tinyserve.js";
+import { BPETokenizer, Interpreter, ACTION_ID } from "./docs/tinyllmvm.js";
 const tokData = JSON.parse(fs.readFileSync("./weights/tokenizer.json", "utf8"));
 const tok = new BPETokenizer(tokData.merges, tokData.vocab_size);
 const snap = (it) => ({
@@ -182,7 +182,7 @@ process.stdout.write(JSON.stringify(out));
     jip = subprocess.run([node, "--input-type=module", "-e", interp_js], text=True,
                          capture_output=True, cwd=repo_root, check=True)
     jip = json.loads(jip.stdout)
-    from tinyserve.isa import Interpreter as PyInterpreter, ACTION_ID as PyAID
+    from tinyllmvm.isa import Interpreter as PyInterpreter, ACTION_ID as PyAID
     pytok = eng.tok
     snap = lambda it: {
         "valid": it.valid_ids(), "obs": list(it.observations), "keep": list(it._obs_keep),

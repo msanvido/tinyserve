@@ -108,7 +108,7 @@ add('''<defs>
 rect(10, 10, W - 20, H - 20, "#ffffff", "#e2e8f0", rx=14, sw=1.5)
 
 # ------------------------------------------------------------------ title & legend
-text(32, 44, "tiny-serve — Decoder LLM + Deterministic Inline VM", size=26, weight="800", fill="#0f172a")
+text(32, 44, "tinyllmvm — Decoder LLM + Deterministic Inline VM", size=26, weight="800", fill="#0f172a")
 text(32, 70, "Unified vocabulary: core 1049 = 1024 BPE text + 25 action tokens  ·  VM extension 1055 (+<load>, <store>, 4 bitwise ops)  ·  KV compaction + persistent RAM/locals", size=13, fill="#475569")
 
 legend = [

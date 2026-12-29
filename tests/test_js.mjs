@@ -1,5 +1,5 @@
 /**
- * Comprehensive JS interpreter, engine, and web-demo test suite for tiny-serve v4.
+ * Comprehensive JS interpreter, engine, and web-demo test suite for tinyllmvm v4.
  * Mirrors tests/test_quick.py so both Python and JavaScript interpreters are verified identically.
  *
  * Run from repo root:
@@ -18,7 +18,7 @@ import {
   TinyEngine,
   TinyModel,
   makeProbeOracle,
-} from "../docs/tinyserve.js";
+} from "../docs/tinyllmvm.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");

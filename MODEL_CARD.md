@@ -1,4 +1,4 @@
-# Model Card — `tiny-serve` Inline Action-Token Model (`weights/fc.pt`)
+# Model Card — `tinyllmvm` Inline Action-Token Model (`weights/fc.pt`)
 
 ## What It Is
 
@@ -6,7 +6,7 @@ A **987,392-parameter** Llama-style transformer (`d_model=128`, `4` layers, `4` 
 `max_seq_len=256`, RoPE, RMSNorm, SwiGLU, tied embeddings) with a vocabulary of **1049** tokens:
 1024 byte-level BPE text tokens (vocab-1024 tokenizer; its 767 merges were trained on TinyShakespeare
 and are shared across every checkpoint) plus **25 action tokens** (`1024..1048`) forming a
-mode-switched WebAssembly-flavoured stack ISA (`tinyserve/isa.py`), including **`<observe>`** for
+mode-switched WebAssembly-flavoured stack ISA (`tinyllmvm/isa.py`), including **`<observe>`** for
 ephemeral internal loop observations vs. **`<print>`** for user-facing outputs, **`<ref> <0..7>`**
 for direct stack-free scratchpad peeks into context, and a unified
 **`<call> <name>`** opcode for both built-in tools (`double`, `inc`, `sq`, `mix`, `probe`) and
@@ -27,7 +27,7 @@ observations in the active KV cache (`compact_exec=True`).
    initialized from the 24-opcode v5 checkpoint (`weights/fc.pt@83508f1`), then trained on 75,000
    core examples from 13 families (`expr`, `div_err`, `sort2`, `clamp`, `iris`, `adapt`, `search`,
    `word`, `verbal`, `chain_exec`, `imperative`, `dyn_tool`, `peek`) + 25,000 modular stack algorithm
-   examples (`gcd`, `quad`, `sort3`, `collatz` in `tinyserve/algos.py`) + 35,000 zero-download
+   examples (`gcd`, `quad`, `sort3`, `collatz` in `tinyllmvm/algos.py`) + 35,000 zero-download
    generative prose replay examples sampled from `weights/base.pt`, using **example-aligned padded
    batches**, **policy-only loss masking** (`ignore_index = -100` on prompts and injected
    observations), and **post-compaction trace alignment** (`expand_compacted_examples()`). Logged

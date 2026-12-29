@@ -1,4 +1,4 @@
-"""Comprehensive benchmark for tiny-serve (v4).
+"""Comprehensive benchmark for tinyllmvm (v4).
 
     python bench.py
 
@@ -20,10 +20,10 @@ import time
 
 import torch
 
-from tinyserve import TinyEngine, GreedyController, SamplingController, make_probe_oracle
-from tinyserve.algos import ALGO_FAMILIES, make_algo_task, make_ood_algo_tasks
-from tinyserve.deepstack import make_deep_task
-from tinyserve.tasks import (
+from tinyllmvm import TinyEngine, GreedyController, SamplingController, make_probe_oracle
+from tinyllmvm.algos import ALGO_FAMILIES, make_algo_task, make_ood_algo_tasks
+from tinyllmvm.deepstack import make_deep_task
+from tinyllmvm.tasks import (
     FAMILIES, OOD_SEARCH_SECRETS, make_ood_dyntool_tasks, make_ood_expr_tasks,
     make_ood_verbal_tasks, make_task,
 )
@@ -199,7 +199,7 @@ def bench_speed(eng, n: int = 64):
 
 def bench_deep(eng):
     """Long-context (>256 token prompt position) retrieval-into-code benchmark (make_vault_task)."""
-    from tinyserve.deepstack import make_vault_task
+    from tinyllmvm.deepstack import make_vault_task
     print("\n7) Long-context vault retrieval into <exec> (make_vault_task, held-out seed 4242)")
     rng = random.Random(4242)
     # Three bands by token position of the secret value: inside old ctx (<=256), 256-450, >450
@@ -234,7 +234,7 @@ def main():
     a = ap.parse_args()
     eng = TinyEngine(a.weights)
     nparams = sum(p.numel() for p in eng.model.parameters())
-    print(f"tiny-serve v4 — {nparams:,} params (vocab {eng.cfg.vocab_size} = 1024 BPE + "
+    print(f"tinyllmvm v4 — {nparams:,} params (vocab {eng.cfg.vocab_size} = 1024 BPE + "
           f"{eng.cfg.vocab_size - 1024} action tokens, d_model {eng.cfg.d_model}, "
           f"{eng.cfg.n_layers} layers, {eng.cfg.n_heads} heads, ctx {eng.cfg.max_seq_len}) — {a.weights}/fc.pt\n")
     bench_accuracy(eng)

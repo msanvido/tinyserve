@@ -1,6 +1,6 @@
 # pretrain — how `weights/base.pt` was made (reproducible from scratch)
 
-`weights/base.pt` is the **984,192-parameter TinyStories pretrain** that every tiny-serve model starts
+`weights/base.pt` is the **984,192-parameter TinyStories pretrain** that every tinyllmvm model starts
 from (`train.py` copies its rows 0..1023 and adds the 25 action-token rows to reach 987,392).
 
 When the project began, this pretraining was done in a local `tiny-llm` folder (the "tiny-llm"

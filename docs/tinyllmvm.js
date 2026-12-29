@@ -1,8 +1,8 @@
 /**
- * tinyserve.js — Pure-JavaScript real neural-network inference engine for tiny-serve v4.
+ * tinyllmvm.js — Pure-JavaScript real neural-network inference engine for tinyllmvm v4.
  *
  * Zero dependencies. Runs identically in modern browsers (ES modules) and Node.js:
- *   - BPETokenizer   : byte-level BPE matching tinyserve/tokenizer.py
+ *   - BPETokenizer   : byte-level BPE matching tinyllmvm/tokenizer.py
  *   - TinyModel      : 4-layer Llama transformer (RoPE, RMSNorm, SwiGLU, tied embeddings)
  *                      loading raw IEEE-754 fp16 weights (~1.88 MB) from docs/model.bin
  *   - Interpreter    : 25-opcode WebAssembly-flavoured stack machine + static grammar validator
@@ -733,7 +733,7 @@ export class TinyModel {
       });
     }
 
-    // Precompute split-half RoPE cos/sin tables (matches tinyserve/model.py)
+    // Precompute split-half RoPE cos/sin tables (matches tinyllmvm/model.py)
     const half = this.D / 2;
     this.ropeCos = new Float32Array(T * half);
     this.ropeSin = new Float32Array(T * half);

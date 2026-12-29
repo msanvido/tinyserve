@@ -1,4 +1,4 @@
-"""Zero-dependency SVG training curve generator for tiny-serve.
+"""Zero-dependency SVG training curve generator for tinyllmvm.
 
     python plot_curves.py
 
@@ -52,7 +52,7 @@ def plot_sft(train_log: dict, out_path: str):
     parts: list[str] = []
 
     parts.append(f'<text x="24" y="28" font-size="15.5" font-weight="700" fill="#0f172a">'
-                 f'tiny-serve SFT Training Curves (987K params · {n_train}k core + {n_prose}k prose · {max_step:,} steps)</text>')
+                 f'tinyllmvm SFT Training Curves (987K params · {n_train}k core + {n_prose}k prose · {max_step:,} steps)</text>')
 
     # ---------------- Panel 1: Val policy loss (log10 scale) ----------------
     x0, y0, pw, ph = 64, 58, 360, 232

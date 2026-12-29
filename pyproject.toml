@@ -3,7 +3,7 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "tinyserve"
+name = "tinyllmvm"
 version = "0.4.0"
 description = "A tiny LLM inference engine whose action tokens execute inline on a deterministic stack machine"
 readme = "README.md"
@@ -13,11 +13,11 @@ keywords = ["llm", "inference", "wasm", "constrained-decoding", "tool-use", "pyt
 dependencies = ["torch>=2.1"]
 
 [project.scripts]
-tinyserve = "tinyserve.cli:main"
+tinyllmvm = "tinyllmvm.cli:main"
 
 [project.urls]
 Homepage = "https://msanvido.github.io/tinyserve/"
 Repository = "https://github.com/msanvido/tinyserve"
 
 [tool.setuptools]
-packages = ["tinyserve"]
+packages = ["tinyllmvm"]

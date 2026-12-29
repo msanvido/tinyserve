@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export token & instruction embeddings from a tiny-serve checkpoint.
+"""Export token & instruction embeddings from a tinyllmvm checkpoint.
 
     python export_embeddings.py                                  # 1M model (default)
     python export_embeddings.py --weights weights_10m --out-dir out/embeddings_10m --html out/embeddings_10m.html
@@ -24,8 +24,8 @@ import unicodedata
 import numpy as np
 import torch
 
-from tinyserve.isa import ID_ACTION
-from tinyserve.tokenizer import BPETokenizer
+from tinyllmvm.isa import ID_ACTION
+from tinyllmvm.tokenizer import BPETokenizer
 
 
 def token_kind(tok, tid: int) -> str:
@@ -67,7 +67,7 @@ HTML_TEMPLATE = r"""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token &amp; Instruction Embeddings — tiny-serve</title>
+<title>Token &amp; Instruction Embeddings — tinyllmvm</title>
 <style>
   :root { --bg:#f5f6f8; --card:#ffffff; --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; --accent:#e11d48; }
   * { box-sizing:border-box; }

@@ -1,4 +1,4 @@
-"""Byte-level BPE trainer (from scratch) - produces the vocab-1024 tokenizer tiny-serve's base model uses.
+"""Byte-level BPE trainer (from scratch) - produces the vocab-1024 tokenizer tinyllmvm's base model uses.
 
     python pretrain/bpe_train.py <corpus.txt> <tokenizer.json> [vocab_size=1024]
 
@@ -17,7 +17,7 @@ import sys
 from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from tinyserve.tokenizer import _PAT
+from tinyllmvm.tokenizer import _PAT
 
 
 def _merge_word(word, pair, new_id):

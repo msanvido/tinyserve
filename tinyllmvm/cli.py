@@ -1,11 +1,11 @@
-"""One-shot & live-streaming CLI for tiny-serve.
+"""One-shot & live-streaming CLI for tinyllmvm.
 
-    python -m tinyserve.cli "compute the root of 4"
-    python -m tinyserve.cli "expr: (12 + 34) * (20 - 8) =>" --stream --delay 25
-    python -m tinyserve.cli "gcd: 89 55 =>" --inspect
-    python -m tinyserve.cli "search: 0..63 =>" --secret 41
-    python -m tinyserve.cli "<call:test>this function is called when a test value is requested</call> add 4 to the test value" --tool test=10
-    python -m tinyserve.cli "<call:gizmo>computes gizmo on x</call> compute gizmo of 10 plus 5" --tool "gizmo(x)=3*x+2"
+    python -m tinyllmvm.cli "compute the root of 4"
+    python -m tinyllmvm.cli "expr: (12 + 34) * (20 - 8) =>" --stream --delay 25
+    python -m tinyllmvm.cli "gcd: 89 55 =>" --inspect
+    python -m tinyllmvm.cli "search: 0..63 =>" --secret 41
+    python -m tinyllmvm.cli "<call:test>this function is called when a test value is requested</call> add 4 to the test value" --tool test=10
+    python -m tinyllmvm.cli "<call:gizmo>computes gizmo on x</call> compute gizmo of 10 plus 5" --tool "gizmo(x)=3*x+2"
 """
 from __future__ import annotations
 
@@ -140,7 +140,7 @@ def _fmt_top5(top5: list[dict]) -> str:
 
 
 def main():
-    ap = argparse.ArgumentParser(description="tiny-serve inline-executing LLM inference CLI")
+    ap = argparse.ArgumentParser(description="tinyllmvm inline-executing LLM inference CLI")
     ap.add_argument("prompt")
     ap.add_argument("--sample", action="store_true", help="shorthand for --temp 0.8")
     ap.add_argument("--temp", type=float, default=None, help="sampling temperature (0 = greedy)")

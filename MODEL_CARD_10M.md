@@ -1,4 +1,4 @@
-# Model Card — `tiny-serve` Large (`weights_10m/fc.pt`)
+# Model Card — `tinyllmvm` Large (`weights_10m/fc.pt`)
 
 The **10.5M-parameter, 1k-context** sibling of the original 1M model (`weights/fc.pt`). Both checkpoints
 are trained locally and shipped side by side in this repository.
@@ -13,7 +13,7 @@ are trained locally and shipped side by side in this repository.
   `<call>` and `<ref>`.
 - **Stack & runtime limits**: `MAX_STACK = 256` (vs 16 in earlier revisions), `MAX_STEPS = 2048`,
   `MAX_CALLS = 32`, `MAX_DEPTH = 3` nested `<if>`, 8 persistent `i32` locals. Both limits live in the
-  shared interpreter (`tinyserve/isa.py` and `docs/tinyserve.js`).
+  shared interpreter (`tinyllmvm/isa.py` and `docs/tinyllmvm.js`).
 
 ## Training
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the README hero diagram assets/architecture.svg for tiny-serve v4.
+"""Generate the README hero diagram assets/architecture.svg for tinyllmvm v4.
 
     python assets/make_architecture.py     # rewrites assets/architecture.svg (no dependencies)
 """
@@ -43,7 +43,7 @@ add('<defs>'
     '<marker id="arrAmber" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/></marker>'
     '</defs>')
 
-text(28, 36, "tiny-serve — an LLM that executes its own tokens", size=21, weight="700", fill="#0f172a")
+text(28, 36, "tinyllmvm — an LLM that executes its own tokens", size=21, weight="700", fill="#0f172a")
 text(28, 57, "987,392-param Llama-style transformer · vocab 1049 = 1024 BPE + 25 action tokens · context 256 · PyTorch engine + in-browser JS engine (1.88 MB fp16)", size=12, fill="#475569")
 rect(916, 16, 256, 26, "#0f172a", None, rx=13)
 text(1044, 33, "▶ msanvido.github.io/tinyserve", size=11.5, fill="#ffffff", weight="650", anchor="middle")
@@ -184,7 +184,7 @@ tb = [
         "export_web.py → 1.88 MB fp16",
         "→ JS engine in docs/ (22/22 parity)",
         "→ GitHub Pages live demo",
-        "PyTorch: tinyserve/ (tests + CI)"]),
+        "PyTorch: tinyllmvm/ (tests + CI)"]),
 ]
 tw, step = 366, 392
 for i, (title, f, st, tc, rows) in enumerate(tb):

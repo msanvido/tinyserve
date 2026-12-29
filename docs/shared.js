@@ -1,8 +1,8 @@
 /**
  * Shared UI utilities, theme toggle, safe custom-tool parser, and flagship examples
- * for tiny-serve's GitHub Pages apps (chat.html & index.html).
+ * for tinyllmvm's GitHub Pages apps (chat.html & index.html).
  */
-import { BASE, makeProbeOracle } from "./tinyserve.js";
+import { BASE, makeProbeOracle } from "./tinyllmvm.js";
 
 export const DEFAULT_TOOLS_TEXT = [
   "test = 10",

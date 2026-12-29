@@ -1,4 +1,4 @@
-"""Math riddles & stress tests for tiny-serve — how well does the 987,392-param model + inline-ISA engine do?
+"""Math riddles & stress tests for tinyllmvm — how well does the 987,392-param model + inline-ISA engine do?
 
     python eval_riddles.py                # summary
     python eval_riddles.py --verbose      # every item with the model's transcript
@@ -19,9 +19,9 @@ from __future__ import annotations
 import argparse
 import random
 
-from tinyserve import TinyEngine, GreedyController, SamplingController
-from tinyserve.algos import make_collatz_task, make_gcd_task, make_quad_task, make_sort3_task
-from tinyserve.tasks import FAMILIES, _eval_bin, make_task
+from tinyllmvm import TinyEngine, GreedyController, SamplingController
+from tinyllmvm.algos import make_collatz_task, make_gcd_task, make_quad_task, make_sort3_task
+from tinyllmvm.tasks import FAMILIES, _eval_bin, make_task
 
 # --------------------------------------------------------------------------------------------- A
 # (group, prompt, expected numeric output | None, acceptable text substrings | None)

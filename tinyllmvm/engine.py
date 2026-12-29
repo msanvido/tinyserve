@@ -1,4 +1,4 @@
-"""tinyserve.engine — a compact inference engine whose tokens can execute inline.
+"""tinyllmvm.engine — a compact inference engine whose tokens can execute inline.
 
     prefill(prompt) -> KVCache (pre-allocated, O(T) decode per token)
     loop:

@@ -7,7 +7,7 @@ Outputs:
   - docs/model.json     : model config + ordered tensor manifest (name, shape, byte offset, count)
   - docs/tokenizer.json : copy of weights/tokenizer.json (8.7 KB)
 
-Zero external dependencies beyond torch. The browser engine (docs/tinyserve.js) decodes
+Zero external dependencies beyond torch. The browser engine (docs/tinyllmvm.js) decodes
 model.bin directly into Float32Arrays in ~15 ms and runs real 4-layer Llama inference in JS.
 """
 from __future__ import annotations
@@ -19,8 +19,8 @@ import shutil
 
 import torch
 
-from tinyserve.isa import ALL_ACTION_NAMES, BASE
-from tinyserve.model import Config, Transformer
+from tinyllmvm.isa import ALL_ACTION_NAMES, BASE
+from tinyllmvm.model import Config, Transformer
 
 
 def export(weights_dir: str = "weights", out_dir: str = "docs", suffix: str = ""):

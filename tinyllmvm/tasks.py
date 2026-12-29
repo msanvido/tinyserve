@@ -970,7 +970,7 @@ def make_dataset(tok, n: int, seed: int = 0, split: str = "train") -> list[dict]
 if __name__ == "__main__":
     import os, sys
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from tinyserve.tokenizer import BPETokenizer
+    from tinyllmvm.tokenizer import BPETokenizer
 
     tok = BPETokenizer.load("weights/tokenizer.json")
     rng = random.Random(7)

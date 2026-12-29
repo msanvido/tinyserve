@@ -1,4 +1,4 @@
-# tiny-serve — Technical Report
+# tinyllmvm — Technical Report
 
 *Technical overview of the architecture, training recipe, empirical evaluation, and ablations.*
 *Repo: https://github.com/msanvido/tinyserve*
@@ -10,7 +10,7 @@ tokens** forming a tiny WebAssembly-flavoured stack ISA (`<exec>/<end>`, signed 
 arithmetic including `sqrt`/`pow`/`abs`, `<dup>/<drop>/<swap>`, 8 persistent locals, `<if>/<else>`,
 `<observe>` vs. `<print>`, direct stack-free scratchpad peeks **`<ref> <0..7>`**, and a single unified **`<call> <name>`** opcode for both built-in tools
 and arbitrary prompt-declared external tools). A compact PyTorch and pure-JS **inference engine**
-(`tinyserve`) executes every action token **the moment it is generated**, injecting observations
+(`tinyllmvm`) executes every action token **the moment it is generated**, injecting observations
 (`=v;` or runtime faults `=ERR:div0;` / `=ERR:ovf;` / `=ERR:neg;`) directly back into context so
 subsequent tokens condition on what was just computed.
 
@@ -41,7 +41,7 @@ and **22/22** exact PyTorch ↔ browser JS parity plus `<ref>` interpreter parit
 
 ## 1. The Architecture in One Diagram
 
-![tiny-serve architecture](assets/architecture.svg)
+![tinyllmvm architecture](assets/architecture.svg)
 
 **Core thesis:** keep exact arithmetic, scratchpad state, and external tools *outside* the neural
 weights in an inspectable discrete interpreter, and let the sub-1M parameter model focus exclusively
@@ -57,7 +57,7 @@ on **writing programs, reading observations, and speaking**.
 
 ---
 
-## 3. The Action-Token ISA (`tinyserve/isa.py`)
+## 3. The Action-Token ISA (`tinyllmvm/isa.py`)
 
 | group | tokens (ids 1024..1048) | semantics |
 |---|---|---|
@@ -88,7 +88,7 @@ respond honestly.
 
 ---
 
-## 4. Training & Dataset (`tinyserve/tasks.py`, `train.py`)
+## 4. Training & Dataset (`tinyllmvm/tasks.py`, `train.py`)
 
 ### 4.1 Dataset — 13 focused families (75,000 core + 25,000 algos + 35,000 prose replay)
 
@@ -108,7 +108,7 @@ respond honestly.
 | `dyn_tool` (10%) | `<call:test>...</call> add 4 to the test value` | Prompt-declared dynamic external tools via `<call>name` (0-arg, 1-arg, 2-tool, distractor). **`test`, `gizmo`, `zork`, `magic` strictly held out.** |
 | `peek` (7%) | `recall: 42 =>`, `peek: 12 34 =>`, `sum: 12 34 =>` | Direct `<ref> <0..7>` scratchpad peeks: no stack round-trip, observations kept across `<end>`, single/multi-slot refs in EXEC and TEXT mode, plus ref-driven follow-up math. |
 
-**Modular stack algorithms (`tinyserve/algos.py`, 20k–25k examples, zero new opcodes):**
+**Modular stack algorithms (`tinyllmvm/algos.py`, 20k–25k examples, zero new opcodes):**
 
 | algorithm | prompt example | stack & control-flow mechanics |
 |---|---|---|
@@ -156,7 +156,7 @@ node tests/test_js.mjs                               # 15 JS interpreter, engine
 python tests/test_parity.py                          # 22 exact Python <-> JS parity checks + <ref> interpreter parity
 python bench.py                                      # ID + OOD + binary search + Iris + speed
 python demo.py                                       # live token-by-token demo
-python -m tinyserve.cli "search: 0..63 =>" --secret 41
+python -m tinyllmvm.cli "search: 0..63 =>" --secret 41
 ```
 
 ---
@@ -212,7 +212,7 @@ Two crisp findings:
 ### 5.4 Runtime Overhead Note
 
 At 987,392 parameters and `max_seq_len = 256`, inference takes ~45–55 ms per 64-token program on a
-single CPU (`tinyserve/engine.py` uses a standard incremental KV cache internally so injected
+single CPU (`tinyllmvm/engine.py` uses a standard incremental KV cache internally so injected
 observations don't trigger full re-prefill). Static ISA grammar masking adds ~0.08 ms/token with
 zero tool invocations.
 
@@ -222,7 +222,7 @@ zero tool invocations.
 
 ### 6.1 A Deterministic "Logic Head" Alongside the Stochastic Language Head
 
-At a high level, `tiny-serve` can be viewed as pairing a transformer's **stochastic language head**
+At a high level, `tinyllmvm` can be viewed as pairing a transformer's **stochastic language head**
 with a **deterministic logic coprocessor** — analogous to a CPU pairing a controller/instruction
 pointer with an exact ALU:
 
@@ -244,8 +244,8 @@ pointer with an exact ALU:
 ### 6.2 Ephemeral `<exec>` Context Compaction ("Call-Frame Teardown")
 
 When a top-level `<end>` closes an `<exec>` block that emitted at least one kept observation
-(`<print>` `=v;` or fault `=ERR:...;`), both [tinyserve/engine.py](tinyserve/engine.py) and
-[docs/tinyserve.js](docs/tinyserve.js) rewind the context back to before `<exec>` and keep **only**
+(`<print>` `=v;` or fault `=ERR:...;`), both [tinyllmvm/engine.py](tinyllmvm/engine.py) and
+[docs/tinyllmvm.js](docs/tinyllmvm.js) rewind the context back to before `<exec>` and keep **only**
 those kept observations (evicting all ISA opcodes and ephemeral `<observe>` loop probes) —
 analogous to tearing down a temporary call frame and leaving only its return value on the tape:
 
@@ -273,13 +273,13 @@ analogous to tearing down a temporary call frame and leaving only its return val
   O(log N) search), which is bounded by `max_seq_len = 256` (though ephemeral `<exec>` compaction
   reclaims transient bytecode between blocks).
 * **PoC runtime scope**: `batch = 1`, plain CPU/MPS/CUDA PyTorch (plus a zero-dependency pure-JS
-  fp16 browser engine in `docs/tinyserve.js`), no paged attention or custom GPU kernels.
+  fp16 browser engine in `docs/tinyllmvm.js`), no paged attention or custom GPU kernels.
 
 ---
 
 ## 8. Related Work
 
-See [RELATED.md](RELATED.md) for the full literature review connecting `tiny-serve` to Scratchpads /
+See [RELATED.md](RELATED.md) for the full literature review connecting `tinyllmvm` to Scratchpads /
 PAL, Toolformer / ToRA / CodeAct, Outlines / XGrammar / CRANE, MRKL / Neural Programmer / NALU,
 Context-Folding / FoldAct / ReFold, Deep Generative Replay, and memory-augmented
 universality.

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark")document.querySelector('meta[name="color-scheme"]').content=s;}catch{}</script>
-  <title>tiny-serve — Token Inspector</title>
+  <title>tinyllmvm — Token Inspector</title>
   <link rel="stylesheet" href="./shared.css">
   <style>
     body { background: var(--bg-subtle); }
@@ -343,7 +343,7 @@
 <body>
   <header class="topbar">
     <div class="topbar-left">
-      <a href="./chat.html" class="brand-mark"><span class="spark" aria-hidden="true">ts</span><span>tiny-serve</span></a>
+      <a href="./chat.html" class="brand-mark"><span class="spark" aria-hidden="true">ts</span><span>tinyllmvm</span></a>
       <nav class="view-tabs" aria-label="Views">
         <a href="./chat.html">Chat</a>
         <a href="./index.html" aria-current="page">Inspector</a>
@@ -536,7 +536,7 @@
   </main>
 
   <script type="module">
-    import { TinyEngine } from "./tinyserve.js";
+    import { TinyEngine } from "./tinyllmvm.js";
     import {
       DEFAULT_TOOLS_TEXT, EXAMPLES, escapeHtml, initThemeToggle,
       markLastExecBlockEvicted, parseToolsText, sleep, tokenClass,

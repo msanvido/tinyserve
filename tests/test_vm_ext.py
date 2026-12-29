@@ -25,11 +25,11 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from tinyserve import TinyEngine
-from tinyserve.isa import (
+from tinyllmvm import TinyEngine
+from tinyllmvm.isa import (
     ALL_ACTION_ID, EXT_ACTION_NAMES, EXT_VOCAB_SIZE, RAM_SIZE, VOCAB_SIZE, Interpreter,
 )
-from tinyserve.tokenizer import BPETokenizer
+from tinyllmvm.tokenizer import BPETokenizer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 tok = BPETokenizer.load(os.path.join(ROOT, "weights", "tokenizer.json"))
@@ -169,7 +169,7 @@ print(f"4. Multi-block Sieve of Eratosthenes in RAM: {n_blocks} stages, {len(sie
 
 # ------------------------------------------------------------------ 5: TinyEngine constrained decode + KV compaction
 import torch
-from tinyserve.model import Config, Transformer
+from tinyllmvm.model import Config, Transformer
 
 tmp_dir = tempfile.mkdtemp(prefix="vm_ext_engine_")
 shutil.copyfile(os.path.join(ROOT, "weights", "tokenizer.json"), os.path.join(tmp_dir, "tokenizer.json"))
@@ -203,7 +203,7 @@ print(f"5. TinyEngine (1055 vocab) constrained decode + per-block compaction: {l
 # ------------------------------------------------------------------ 6: Python <-> JS exact interpreter parity
 JS_RUNNER = r"""
 import fs from "node:fs";
-import { BPETokenizer, Interpreter, EXT_VOCAB_SIZE } from "./docs/tinyserve.js";
+import { BPETokenizer, Interpreter, EXT_VOCAB_SIZE } from "./docs/tinyllmvm.js";
 const tokens = JSON.parse(fs.readFileSync(0, "utf8"));
 const tokData = JSON.parse(fs.readFileSync("./weights/tokenizer.json", "utf8"));
 const tok = new BPETokenizer(tokData.merges, tokData.vocab_size);

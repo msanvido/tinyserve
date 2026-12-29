@@ -7,12 +7,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import torch
 
-from tinyserve import (
+from tinyllmvm import (
     TinyEngine, GreedyController, SamplingController, MustPrintGuard,
     GoalGreedyController, Interpreter, ACTION_ID, make_probe_oracle,
 )
-from tinyserve.isa import _trunc_div, VOCAB_SIZE
-from tinyserve.tasks import EOS_ID
+from tinyllmvm.isa import _trunc_div, VOCAB_SIZE
+from tinyllmvm.tasks import EOS_ID
 from train import expand_compacted_examples
 
 eng = TinyEngine("weights")
@@ -172,7 +172,7 @@ r_d3 = eng.generate(
 assert r_d3.success and r_d3.output == [37], r_d3
 print("13. zero-shot dynamic <call> tools (0-arg 'test' called exactly once, 2-tool, 1-arg 'gizmo')  OK")
 
-# 14. Modular stack algorithms (tinyserve/algos.py): gcd (incl. long OOD Fibonacci), quad (+ =ERR:neg;), sort3, collatz (long OOD)
+# 14. Modular stack algorithms (tinyllmvm/algos.py): gcd (incl. long OOD Fibonacci), quad (+ =ERR:neg;), sort3, collatz (long OOD)
 r_g1 = eng.generate("gcd: 48 18 =>", GreedyController())
 assert r_g1.success and r_g1.output == [6], r_g1
 r_g2 = eng.generate("gcd: 89 55 =>", GreedyController())  # 9 iterations via <observe> (train capped at 4!)
@@ -210,7 +210,7 @@ assert r_syn4.success and r_syn4.output == [2, 3] and "The roots are 2 and 3." i
 print("15. tightened skipped-branch validator + natural algorithm synonyms (gcd/divisor/denominator, sort, solve)  OK")
 
 # 16. Python <-> JS engine & CLI parity (empty prompt, stream top-5 + snapshots, unified --tool syntax)
-from tinyserve.cli import _parse_tool_spec
+from tinyllmvm.cli import _parse_tool_spec
 
 r_empty = eng.generate("", GreedyController(), max_new=8)
 assert r_empty.error is None and r_empty.elapsed_ms > 0, r_empty
@@ -261,7 +261,7 @@ assert r_gcd_cmp.output == [1] and r_gcd_cmp.context_text == "gcd: 89 55 =>=1;" 
 print(f"17. ephemeral <exec> + <observe> compaction (gcd:89 55 -> '=1;' freed {r_gcd_cmp.compacted_tokens} tok; collatz freed {r_col.compacted_tokens} tok)  OK")
 
 # 18. Scratchpad references: <ref> <0..7> peeks locals directly (TEXT or EXEC mode, no stack effect)
-from tinyserve.isa import Interpreter, ACTION_ID as AID
+from tinyllmvm.isa import Interpreter, ACTION_ID as AID
 it_ref = Interpreter(tok)
 it_ref.locals[0] = 12345
 it_ref.locals[2] = -7
@@ -302,7 +302,7 @@ assert it_ref_skip.skip_pending == "ref" and it_ref_skip.skip_buf == "3"
 
 # Generated peek family: trainer traces execute cleanly and compaction segments retain ref observations
 import random
-from tinyserve.tasks import make_task
+from tinyllmvm.tasks import make_task
 from train import expand_compacted_examples
 prng = random.Random(19)
 n_peek, saw_text_ref = 0, False
@@ -340,9 +340,9 @@ assert r_sum.output == [46] and r_sum.observations == ["=12;", "=34;", "=46;"], 
 print(f"18. scratchpad <ref> context peeks (TEXT/EXEC mode, no stack effect, repeated slots, skipped-branch grammar, {n_peek} generated peek traces + compaction expansion + trained model recall/peek/sum)  OK")
 
 # 19. 256-deep stack (MAX_STACK=256, MAX_STEPS=2048) + deep-stack/1k-context task generator + large preset
-from tinyserve.isa import MAX_STACK, MAX_STEPS
-from tinyserve.deepstack import make_deep_task, make_vault_task
-from tinyserve.model import MODEL_PRESETS
+from tinyllmvm.isa import MAX_STACK, MAX_STEPS
+from tinyllmvm.deepstack import make_deep_task, make_vault_task
+from tinyllmvm.model import MODEL_PRESETS
 assert MAX_STACK == 256 and MAX_STEPS >= 1024, (MAX_STACK, MAX_STEPS)
 it_deep = Interpreter(tok, start_in_exec=True)
 peak_d = 0
@@ -405,8 +405,8 @@ assert cfg_large["max_seq_len"] == 1024 and cfg_large["d_model"] == 256 and cfg_
 print(f"19. 256-deep stack (push/fold to 512 steps, overflow mask, generator peak depth {deep_seen['max_stack']}, {deep_seen['long']}/24 traces >256 ctx, large preset ctx 1024)  OK")
 
 # RAM/bitwise VM extension generator check (opt-in 1055 vocab; default engine stays 1049)
-from tinyserve.ramtasks import make_ram_task
-from tinyserve.isa import EXT_VOCAB_SIZE, EXT_ACTION_NAMES, ALL_ACTION_ID
+from tinyllmvm.ramtasks import make_ram_task
+from tinyllmvm.isa import EXT_VOCAB_SIZE, EXT_ACTION_NAMES, ALL_ACTION_ID
 _ram_rng = random.Random(55)
 for _sp in ("train", "test"):
     for _ in range(10):
@@ -422,7 +422,7 @@ for _sp in ("train", "test"):
         assert rr["out"] == exr["target"] and not rr["in_exec"] and not rr["faults"], (exr, rr)
         for segr in expand_compacted_examples([exr]):
             assert len(segr["ids"]) <= 242
-from tinyserve.isa import Interpreter as _Interp
+from tinyllmvm.isa import Interpreter as _Interp
 _core_v_it = _Interp(tok, start_in_exec=True)
 for _n in EXT_ACTION_NAMES:
     assert ALL_ACTION_ID[_n] not in set(_core_v_it.valid_ids())

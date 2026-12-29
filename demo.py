@@ -1,9 +1,9 @@
-"""Live demo of tiny-serve (v4): inline action-token execution, mode switching,
+"""Live demo of tinyllmvm (v4): inline action-token execution, mode switching,
 observable faults, dynamic tools, and causal observation-driven reasoning.
 
     python demo.py
 """
-from tinyserve import (
+from tinyllmvm import (
     TinyEngine, GreedyController, SamplingController,
     GoalGreedyController, MustPrintGuard, ACTION_ID, make_probe_oracle,
 )
@@ -32,7 +32,7 @@ def live(prompt, eng, controller=None, tools=None, title=None):
 def main():
     eng = TinyEngine("weights")
     nparams = sum(p.numel() for p in eng.model.parameters())
-    print(f"tiny-serve v4: {nparams:,} params | vocab {eng.cfg.vocab_size} "
+    print(f"tinyllmvm v4: {nparams:,} params | vocab {eng.cfg.vocab_size} "
           f"(1024 BPE + {eng.cfg.vocab_size - 1024} action tokens)")
 
     # 1) Exact compositional expression (unseen OOD combination: (a + b) * (c - d))
@@ -68,7 +68,7 @@ def main():
         print(f"   {p!r} -> {rp.text!r}  (blocks={rp.blocks}, out={rp.output})")
 
     # 6) Summary of additional capabilities (lossless tool override, clamp, modular stack algorithms, controllers)
-    print("\n=== 10. Modular Stack Algorithms (tinyserve/algos.py) ===")
+    print("\n=== 10. Modular Stack Algorithms (tinyllmvm/algos.py) ===")
     for prompt, note in [
         ("gcd: 89 55 =>", "Euclidean GCD — 9-step OOD Fibonacci length generalization (train <= 4)!"),
         ("quad: 1 -5 6 =>", "Quadratic solver x^2 - 5x + 6 = 0 -> roots [2, 3]"),

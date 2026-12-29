@@ -1,4 +1,4 @@
-# tiny-serve
+# tinyllmvm
 
 **A compact LLM inference engine whose action tokens execute inline on a deterministic stack machine.**
 
@@ -16,7 +16,11 @@ it is generated**, and observations (`=v;` or runtime faults `=ERR:div0;` / `=ER
 `=ERR:neg;`) are injected directly back into context so the next tokens condition on what was just
 computed.
 
-![tiny-serve architecture](assets/architecture.svg)
+![tinyllmvm architecture](assets/architecture.svg)
+
+![tinyllmvm Decoder LLM + Inline VM architecture](assets/vm_architecture.svg)
+
+*[Decoder + Inline VM architecture (vector SVG)](assets/vm_architecture.svg) · [2× PNG](assets/vm_architecture.png) — shows the Llama-style decoder block stack, `valid_ids()` grammar mask, both TEXT and EXEC modes, persistent RAM/locals, and `<end>` KV-cache compaction. Details in [`VM_EXTENSION.md`](VM_EXTENSION.md).*
 
 ## Two Models: Tiny 1M and Large 10.5M
 
@@ -35,12 +39,28 @@ The shared ISA stack capacity is **256 items** (`MAX_STACK=256`, `MAX_STEPS=2048
 | Browser files | `docs/model.bin` / `model.json` | `docs/model_10m.bin` / `model_10m.json` |
 
 - **Use the Large model from Python / CLI**:
-  `python -m tinyserve.cli "sum: 12 34 =>" --weights weights_10m`,
+  `python -m tinyllmvm.cli "sum: 12 34 =>" --weights weights_10m`,
   `python bench.py --weights weights_10m --deep` (adds the long-context vault benchmark),
   `python eval_summary.py --weights weights_10m --out-md EVALUATION_10M.md --out-html docs/evaluation_10m.html`.
 - **In the browser**: open `docs/index.html` or `docs/chat.html` and switch **Model** between
   *Tiny 1M* and *Large 10.5M* (on the Inspector you can deep-link `?model=10m`).
 - Full 10M architecture, training stages, and limitations: [`MODEL_CARD_10M.md`](MODEL_CARD_10M.md).
+
+### RAM/bitwise VM variants (vocab 1055 — separate checkpoints)
+
+In addition to the two core models above, the repository ships two optional VM-extended fine-tunes
+with **6 extra opcodes** (`<load>`/`<store>` over 256 persistent `i32` RAM words, `<i32.and/or/xor>`, `<i32.popcnt>`):
+**`weights_1m_vm/fc.pt`** (988,160 params, ctx 256) and **`weights_10m_vm/fc.pt`** (10,500,096 params, ctx 1024).
+All four checkpoints are selectable in the browser **Model** dropdown.
+
+| model | core ID greedy | RAM held-out phrasings (500, strict RAM+output) | BBH multistep | BFCL tool name | 5-digit sub (`5ds`) |
+|---|---:|---:|---:|---:|---:|
+| 1M RAM-VM (`weights_1m_vm`) | 260/260 | 48.2% (92.0% trained phrasings) | 67/100 | 16/30 | 40/50 |
+| 10M RAM-VM (`weights_10m_vm`) | 260/260 | **62.0%** (89.6% trained phrasings) | **77/100** | **30/30** | **44/50** |
+
+Try the 10M VM model:
+`python -m tinyllmvm.cli "ramset: 120 45 =>" --weights weights_10m_vm --stream`.
+Full VM spec, training recipes and benchmark caveats: [`VM_EXTENSION.md`](VM_EXTENSION.md).
 
 
 ## Quickstart
@@ -56,11 +76,11 @@ node tests/test_js.mjs              # 15 JS interpreter, engine & web-demo check
 python tests/test_parity.py         # 22 exact Python <-> JS transcript & compaction parity checks + <ref> interpreter parity
 python tests/test_parity.py --weights weights_10m --suffix _10m --deep  # same parity against the 10.5M / 1k-context model
 python bench.py --weights weights_10m # benchmark the 10.5M model (small 1M stays in weights/)
-python -m tinyserve.cli "gcd: 89 55 =>"
-python -m tinyserve.cli "quad: 1 0 4 =>"
-python -m tinyserve.cli "collatz: 13 =>"
-python -m tinyserve.cli "compute the root of 4"
-python -m tinyserve.cli "<call:test>this function is called when a test value is requested</call> add 4 to the test value" --tool test=10
+python -m tinyllmvm.cli "gcd: 89 55 =>"
+python -m tinyllmvm.cli "quad: 1 0 4 =>"
+python -m tinyllmvm.cli "collatz: 13 =>"
+python -m tinyllmvm.cli "compute the root of 4"
+python -m tinyllmvm.cli "<call:test>this function is called when a test value is requested</call> add 4 to the test value" --tool test=10
 ```
 
 No downloads required: `weights/fc.pt` (3.9 MB, vocab 1049), `weights/base.pt` (3.9 MB, vocab 1024,
@@ -91,22 +111,22 @@ download → BPE → 3000-step pretrain; see `pretrain/README.md`).
 
 ```text
 # 1. Zero-shot dynamic external tool (<call>test — 'test' was NEVER seen in training!)
-$ python -m tinyserve.cli "<call:test>this function is called when a test value is requested</call> add 4 to the test value" --tool test=10
+$ python -m tinyllmvm.cli "<call:test>this function is called when a test value is requested</call> add 4 to the test value" --tool test=10
 transcript  :  <exec><call>test<i32.const>4<i32.add><print>=14;<end> The answer is 14.
 output      : [14]   trace=['<call:test>() -> 10', 'print 14']   success=True
 
 # 2. Bare imperative math (no Q:/A: or expr: needed)
-$ python -m tinyserve.cli "compute the root of 4"
+$ python -m tinyllmvm.cli "compute the root of 4"
 transcript  :  <exec><i32.const>4<i32.sqrt><print>=2;<end> The answer is 2.
 output      : [2]   success=True
 
 # 3. Held-out compositional expression (NEVER seen in training!)
-$ python -m tinyserve.cli "expr: (12 + 34) * (20 - 8) =>"
+$ python -m tinyllmvm.cli "expr: (12 + 34) * (20 - 8) =>"
 transcript  : <exec><i32.const>12<i32.const>34<i32.add><i32.const>20<i32.const>8<i32.sub><i32.mul><print>=552;<end>
 output      : [552]   success=True
 
 # 4. Causal observation-driven loop: binary search on a held-out secret (41)
-$ python -m tinyserve.cli "search: 0..63 =>" --secret 41
+$ python -m tinyllmvm.cli "search: 0..63 =>" --secret 41
 transcript  : <exec><i32.const>31<dup><call>probe<observe>=0;<drop><i32.const>47<dup><call>probe<observe>=2;
               <drop><i32.const>39<dup><call>probe<observe>=0;<drop><i32.const>43<dup><call>probe<observe>=2;
               <drop><i32.const>41<dup><call>probe<observe>=1;<print>=41;<end>
@@ -114,28 +134,28 @@ context     : 'search: 0..63 =>=41;'  (active 17 pos, evicted 72 ISA/observe tok
 output      : [41]   success=True
 
 # 5. Zero-shot verbal grounding (('twice', 'week') NEVER paired in training!)
-$ python -m tinyserve.cli "Q: the quick fox jumped over the fence twice per day, how many times did he jump in a week? A:"
+$ python -m tinyllmvm.cli "Q: the quick fox jumped over the fence twice per day, how many times did he jump in a week? A:"
 transcript  :  Compute <exec><i32.const>2<i32.const>7<i32.mul><print>=14;<end> The answer is 14.
 output      : [14]   success=True
 
 # 6. Two <exec> blocks sharing persistent scratchpad (locals[0]) across English prose
-$ python -m tinyserve.cli "Q: Maya buys 12 books at 15 each and 8 pens at 4 each. Total cost? A:"
+$ python -m tinyllmvm.cli "Q: Maya buys 12 books at 15 each and 8 pens at 4 each. Total cost? A:"
 transcript  :  First <exec><i32.const>12<i32.const>15<i32.mul><dup><local.set>0<print>=180;<end> 180.
                Next <exec><i32.const>8<i32.const>4<i32.mul><local.get>0<i32.add><print>=212;<end> Total is 212.
 output      : [180, 212]   success=True
 
 # 7. Stack algorithm length generalization: 9-step Fibonacci Euclidean GCD (trained ONLY on <= 4 steps!)
-$ python -m tinyserve.cli "gcd: 89 55 =>"
+$ python -m tinyllmvm.cli "gcd: 89 55 =>"
 context     : 'gcd: 89 55 =>=1;'  (active 16 pos, evicted 120 ISA/observe tok)
 output      : [1]   success=True
 
 # 8. Quadratic solver with observable '=ERR:neg;' fault recovery (x^2 + 4 = 0)
-$ python -m tinyserve.cli "quad: 1 0 4 =>"
+$ python -m tinyllmvm.cli "quad: 1 0 4 =>"
 transcript  : <exec>...<i32.sqrt>=ERR:neg;<end> No real roots.
 output      : []   faults=['neg']   success=True
 
 # 9. Free English stays in TEXT mode (0 spurious <exec>, preserved via base.pt generative replay)
-$ python -m tinyserve.cli "the quick fox jumped over" --max_new 24
+$ python -m tinyllmvm.cli "the quick fox jumped over" --max_new 24
 transcript  :  the tree. He was very happy to see the tree and the tree.
 output      : []   faults=[]   error=None
 ```
@@ -161,7 +181,7 @@ output      : []   faults=[]   error=None
 | evaluation | score | details |
 |---|---:|---|
 | **Core In-distribution** (260 tasks, 13 families) | **260/260 (100.0%)** | Greedy (`259/260` at `temp=0.8`); `temp=1.5`: 209/260 (0 err) vs 174/260 (59 err); `peek` 20/20 |
-| **Modular Stack Algorithms** (`tinyserve/algos.py`, 80 tasks) | **79/80 (98.8%)** | `gcd` 20/20, `quad` 20/20, `sort3` 19/20, `collatz` 20/20 |
+| **Modular Stack Algorithms** (`tinyllmvm/algos.py`, 80 tasks) | **79/80 (98.8%)** | `gcd` 20/20, `quad` 20/20, `sort3` 19/20, `collatz` 20/20 |
 | **Algorithmic Length Generalization** (12 OOD deep runs) | **12/12 (100.0%)** | `gcd` 5–10 steps (6/6, incl. `gcd(233,144)`) · `collatz` 9–10 steps (6/6, incl. `collatz(13)`) |
 | **Compositional OOD** (3 held-out patterns) | **60/60 (100.0%)** | `mix(a)*b` 20/20, `sq(a-b)` 20/20, `(a+b)*(c-d)` 20/20 |
 | **Verbal OOD grounding** (`twice` + `week`) | **5/5 (100.0%)** | Never paired in training; composes `twice=2` × `week=7` zero-shot |
@@ -195,7 +215,7 @@ A hand-written riddle set (55 items) + structured stress tests + safety invarian
 | word problems, exact template + unseen nouns/names | 6/6 | template generalises over new words |
 | invariants (determinism, grammar, compaction, tools, limits) | 5/6 | 1/5 non-math prompts ('story about a dog') spuriously emits `<exec>`; collatz(27) self-terminates after 10 of 111 steps |
 
-Bottom line: tiny-serve is a **format specialist** — exact arithmetic, faults, locals and tool
+Bottom line: tinyllmvm is a **format specialist** — exact arithmetic, faults, locals and tool
 feedback inside its prompt grammar, generalising over new numbers and nouns — but it has no
 free-form math-riddle reasoning: when the prompt is not in a trained format it simply writes prose.
 
@@ -250,7 +270,7 @@ from `weights/fc.pt`, **22/22 exact PyTorch parity**) with zero backend:
 ## Repository Map
 
 ```text
-tinyserve/
+tinyllmvm/
   model.py        Config + Llama-style Transformer forward (987,392 params)
   tokenizer.py    52-line byte-level BPE encode/decode
   isa.py          25 action tokens (unified <call> <name>, <observe> vs <print>, <ref>), signed i32 Interpreter, static validator, faults
@@ -270,7 +290,7 @@ demo.py           Live token-by-token CLI showcase
 bench.py          ID + OOD + binary search + real Iris (iris_demo_data.json) + prose + speed benchmark
 export_web.py     Export weights/fc.pt -> docs/{model.bin,model.json,tokenizer.json} (fp16, 1.88 MB)
 export_embeddings.py Export 1M token embeddings (Embedding Projector TSV, CSV, NPZ + interactive PCA HTML viewer)
-docs/             GitHub Pages live in-browser app (chat.html, index.html, evaluation.html, tinyserve.js, shared.{js,css}, fp16 weights)
+docs/             GitHub Pages live in-browser app (chat.html, index.html, evaluation.html, tinyllmvm.js, shared.{js,css}, fp16 weights)
 tests/            test_quick.py (19 checks), test_js.mjs (15 checks), test_parity.py (22 exact parity cases + <ref> interpreter parity)
 eval_riddles.py   Math riddles + structured stress tests + safety invariants
 eval_public.py    Zero-shot pilots on public benchmarks: lm-eval arithmetic, GSM8K, SVAMP, BBH, BFCL v3

@@ -1,4 +1,4 @@
-"""Modular classic stack algorithms for tiny-serve (cleanly separated from basic tasks).
+"""Modular classic stack algorithms for tinyllmvm (cleanly separated from basic tasks).
 
 Each algorithm is self-contained, uses ZERO new ISA opcodes, and exercises a distinct
 combination of stack manipulation, persistent locals, conditionals, faults, and
@@ -382,7 +382,7 @@ def make_ood_algo_tasks(tok) -> list[dict]:
 if __name__ == "__main__":
     import os, sys
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from tinyserve.tokenizer import BPETokenizer
+    from tinyllmvm.tokenizer import BPETokenizer
 
     tok = BPETokenizer.load("weights/tokenizer.json")
     rng = random.Random(7)

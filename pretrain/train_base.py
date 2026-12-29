@@ -1,4 +1,4 @@
-"""Recreate weights/base.pt from scratch: the TinyStories pretraining behind tiny-serve's base model.
+"""Recreate weights/base.pt from scratch: the TinyStories pretraining behind tinyllmvm's base model.
 
     python pretrain/train_base.py                      # download TinyStories, tokenize, train 3000 steps -> weights/base.pt
     python pretrain/train_base.py --steps 50 --out /tmp/base_test.pt   # smoke test
@@ -35,8 +35,8 @@ sys.path.insert(0, ROOT)
 import torch
 import torch.nn.functional as F
 
-from tinyserve.model import MODEL_PRESETS, Config, Transformer
-from tinyserve.tokenizer import BPETokenizer
+from tinyllmvm.model import MODEL_PRESETS, Config, Transformer
+from tinyllmvm.tokenizer import BPETokenizer
 from pretrain.bpe_train import train_bpe
 
 URL = "https://huggingface.co/datasets/roneneldan/TinyStories/resolve/main/TinyStoriesV2-GPT4-valid.txt"
