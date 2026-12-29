@@ -2,8 +2,9 @@
 
 13 focused task families covering the full 25-opcode ISA:
 
-  1. expr        Recursive depth 1..3 infix-to-RPN expressions (+, -, *, /, %, ^, sqrt, abs,
-                 unary -, tools). Holds out 3 patterns: mix(a)*b, sq(a-b), (a+b)*(c-d).
+  1. expr        Recursive random AST infix-to-RPN compiler (depth 1..5, arbitrary nesting of
+                 +, -, *, /, %, ^, parens, unary -, sqrt, abs, and tools). Strictly holds out 3
+                 patterns everywhere: mix(a)*b, sq(a-b), (a+b)*(c-d).
   2. div_err     Observable runtime faults: '=ERR:div0;', '=ERR:ovf;', and '=ERR:neg;'
                  (e.g. 10/0, sq(sq(500)), 2^40, sqrt(-9), 2^-3).
   3. sort2       Scratchpad locals (0..3) + <if>/<else> -> prints [min, max].
@@ -171,160 +172,211 @@ def _ws_qa(prompt: str, rng: random.Random) -> str:
     if rng.random() < 0.4 and prompt.endswith("A:"):
         return chr(10) + chr(10) + prompt[:-2].rstrip() + chr(10) + chr(10) + "A:"
     return prompt
-# ------------------------------------------------------------------ expression compiler
-def _make_expr_node(tok, rng: random.Random, kind: str, split: str):
-    if kind == "bin3":
-        a, b = _rand_int_balanced(rng, 3), _rand_int_balanced(rng, 3)
-        op = rng.choice(["+", "-", "*"])
-        return f"{a} {op} {b}", _push_const(a) + _push_const(b) + [BIN_TOK[op]], _eval_bin(op, a, b)
+# ------------------------------------------------------------------ recursive AST expression compiler
+_OP_PREC = {"+": 1, "-": 1, "*": 2, "/": 2, "%": 2, "^": 3}
+_TOOL_FNS = ("double", "inc", "sq", "mix")
 
-    if kind == "divrem":
-        a, b = rng.randrange(0, 200), rng.randrange(1, 20)
-        op = rng.choice(["/", "%"])
-        return f"{a} {op} {b}", _push_const(a) + _push_const(b) + [BIN_TOK[op]], _eval_bin(op, a, b)
 
-    if kind == "math_new":  # sqrt, abs, pow
-        sub = rng.randrange(3)
-        if sub == 0:
-            a = rng.randrange(0, 32) ** 2 if rng.random() < 0.6 else _rand_int_balanced(rng, 3)
-            return f"sqrt({a})", _push_const(a) + [A["<i32.sqrt>"]], _i32_sqrt(a)
-        if sub == 1:
-            a = rng.randrange(0, 100)
-            b = rng.randrange(0, 100)
-            if rng.random() < 0.5:
-                return f"abs(-{a})", _push_const(-a) + [A["<i32.abs>"]], a
-            return f"abs({a} - {b})", _push_const(a) + _push_const(b) + [A["<i32.sub>"], A["<i32.abs>"]], abs(a - b)
-        a = rng.randrange(2, 13)
-        max_e = min(10, int(math.log(1_000_000, a)))
-        b = rng.randrange(0, max_e + 1)
-        return f"{a} ^ {b}", _push_const(a) + _push_const(b) + [A["<i32.pow>"]], _i32_pow(a, b)
+def _ast_leaf(rng: random.Random, max_digits: int = 2, allow_neg: bool = True):
+    """Return an atomic integer AST node dict: {kind, txt, code, val, prec, leaves}."""
+    if allow_neg and rng.random() < 0.18:
+        v = -rng.randrange(1, 100 if max_digits >= 2 else 10)
+    elif max_digits >= 3:
+        v = _rand_int_balanced(rng, 3)
+    elif max_digits == 2:
+        v = rng.randrange(0, 80)
+    else:
+        v = rng.randrange(0, 15)
+    return dict(kind="lit", op=None, txt=str(v), code=_push_const(v), val=v, prec=4, leaves=1)
 
-    if kind == "neg":
-        a, b = rng.randrange(1, 100), rng.randrange(0, 100)
-        op = rng.choice(["+", "-", "*"])
-        if rng.random() < 0.5:
-            return f"-{a} {op} {b}", _push_const(-a) + _push_const(b) + [BIN_TOK[op]], _eval_bin(op, -a, b)
-        return f"{b} {op} -{a}", _push_const(b) + _push_const(-a) + [BIN_TOK[op]], _eval_bin(op, b, -a)
 
-    if kind == "unary":
-        fn = rng.choice(["double", "inc", "sq", "mix"])
-        a = rng.randrange(0, 100 if fn != "sq" else 50)
-        return f"{fn}({a})", _push_const(a) + _call_tool(tok, fn), _eval_fn(fn, a)
+def _is_heldout_ast(op: str, left: dict, right: dict | None) -> bool:
+    """Block the 3 compositional OOD holdout patterns during training:
+    mix(a) * b, sq(a - b), and (a + b) * (c - d)."""
+    if right is None:  # unary
+        return (op == "sq" and left["kind"] == "bin" and left["op"] == "-"
+                and left["leaves"] == 2)
+    if op == "*":
+        if left["kind"] == "fn" and left["op"] == "mix" and left["leaves"] == 1 and right["kind"] == "lit":
+            return True
+        if (left["kind"] == "bin" and left["op"] == "+" and left["leaves"] == 2
+                and right["kind"] == "bin" and right["op"] == "-" and right["leaves"] == 2):
+            return True
+    return False
 
-    if kind == "chain":
-        fn1 = rng.choice(["double", "inc", "sq", "mix"])
-        fn2 = rng.choice(["double", "inc", "sq", "mix"])
-        a = rng.randrange(0, 15 if ("sq" in (fn1, fn2)) else 60)
-        val = _eval_fn(fn1, _eval_fn(fn2, a))
-        return f"{fn1}({fn2}({a}))", _push_const(a) + _call_tool(tok, fn2) + _call_tool(tok, fn1), val
 
-    if kind == "fn_op":  # [HOLDOUT: mix(a) * b]
-        while True:
-            fn = rng.choice(["double", "inc", "sq", "mix"])
-            op = rng.choice(["+", "-", "*"])
-            if split == "train" and fn == "mix" and op == "*":
+def _gen_ast(tok, rng: random.Random, depth: int, budget: int, split: str,
+             top_level: bool = False, tight_prob: float = 0.0) -> dict:
+    """Recursively build a random valid i32 expression AST of exact target depth (1..5)."""
+    if depth <= 0 or budget <= 1:
+        return _ast_leaf(rng, max_digits=2)
+
+    # Unary node: sqrt, abs, or built-in tool (double, inc, sq, mix)
+    unary_p = 0.24 if depth == 1 else (0.20 if depth <= 3 else 0.14)
+    if rng.random() < unary_p:
+        for _ in range(16):
+            fn = rng.choice(["sqrt", "abs", "double", "inc", "sq", "mix"])
+            if fn == "sqrt" and depth == 1:
+                a = rng.randrange(0, 32) ** 2 if rng.random() < 0.65 else _rand_int_balanced(rng, 3)
+                child = dict(kind="lit", op=None, txt=str(a), code=_push_const(a), val=a, prec=4, leaves=1)
+            elif fn == "abs" and depth == 1 and rng.random() < 0.5:
+                a = rng.randrange(1, 100)
+                child = dict(kind="lit", op=None, txt=f"-{a}", code=_push_const(-a), val=-a, prec=4, leaves=1)
+            else:
+                child = _gen_ast(tok, rng, depth - 1, budget, split, tight_prob=tight_prob)
+            if split == "train" and _is_heldout_ast(fn, child, None):
                 continue
-            break
-        a = rng.randrange(0, 40 if fn == "sq" else 100)
-        b = rng.randrange(0, 50)
-        v1 = _eval_fn(fn, a)
-        return f"{fn}({a}) {op} {b}", _push_const(a) + _call_tool(tok, fn) + _push_const(b) + [BIN_TOK[op]], _eval_bin(op, v1, b)
-
-    if kind == "fn_of_bin":  # [HOLDOUT: sq(a - b)]
-        while True:
-            fn = rng.choice(["double", "inc", "sq", "mix"])
-            op = rng.choice(["+", "-"])
-            if split == "train" and fn == "sq" and op == "-":
-                continue
-            break
-        a = rng.randrange(0, 40)
-        b = rng.randrange(0, 40)
-        if fn == "mix" and op == "-" and a < b:
-            a, b = b, a
-        v1 = _eval_bin(op, a, b)
-        return f"{fn}({a} {op} {b})", _push_const(a) + _push_const(b) + [BIN_TOK[op]] + _call_tool(tok, fn), _eval_fn(fn, v1)
-
-    if kind == "paren_left":
-        op1 = rng.choice(["+", "-"])
-        op2 = rng.choice(["+", "-", "*", "/"])
-        a, b = rng.randrange(0, 80), rng.randrange(0, 80)
-        c = rng.randrange(1, 15) if op2 == "/" else rng.randrange(0, 30)
-        v1 = _eval_bin(op1, a, b)
-        code = _push_const(a) + _push_const(b) + [BIN_TOK[op1]] + _push_const(c) + [BIN_TOK[op2]]
-        return f"({a} {op1} {b}) {op2} {c}", code, _eval_bin(op2, v1, c)
-
-    if kind == "paren_right":
-        op1 = rng.choice(["+", "-", "*"])
-        op2 = rng.choice(["+", "-"])
-        a = rng.randrange(0, 30)
-        b, c = rng.randrange(0, 80), rng.randrange(0, 80)
-        v2 = _eval_bin(op2, b, c)
-        code = _push_const(a) + _push_const(b) + _push_const(c) + [BIN_TOK[op2], BIN_TOK[op1]]
-        return f"{a} {op1} ({b} {op2} {c})", code, _eval_bin(op1, a, v2)
-
-    if kind == "multistep4":   # BBH multistep_arithmetic_two style: ((s1) op (s2)), 4 signed ints per side, +-* with precedence
-        def _side():
-            nums = [rng.choice([-1, 1]) * rng.randrange(0, 10) for _ in range(4)]
-            ops = [rng.choice(["+", "-", "*"]) for _ in range(3)]
-            txt = str(nums[0])
-            terms = [(1, [nums[0]])]                     # (sign, factors of the product term)
-            for i, o in enumerate(ops):
-                txt += f" {o} {nums[i + 1]}"
-                if o == "*":
-                    terms[-1][1].append(nums[i + 1])
+            try:
+                if fn == "sqrt":
+                    if child["val"] < 0:
+                        continue
+                    val = _i32_sqrt(child["val"])
+                    code = child["code"] + [A["<i32.sqrt>"]]
+                elif fn == "abs":
+                    val = _check_i32(abs(child["val"]))
+                    code = child["code"] + [A["<i32.abs>"]]
                 else:
-                    terms.append((1 if o == "+" else -1, [nums[i + 1]]))
-            return txt, terms
+                    if fn == "mix" and child["val"] < 0:
+                        continue
+                    val = _eval_fn(fn, child["val"])
+                    code = child["code"] + _call_tool(tok, fn)
+                return dict(kind="fn", op=fn, txt=f"{fn}({child['txt']})", code=code,
+                            val=val, prec=4, leaves=child["leaves"])
+            except (OverflowError, ValueError, ZeroDivisionError):
+                continue
 
-        def _emit(terms):
-            code = []
-            for ti, (sign, fac) in enumerate(terms):
-                for fi, f in enumerate(fac):
-                    code += _push_const(f)
-                    if fi > 0:
-                        code.append(A["<i32.mul>"])
-                if ti > 0:
-                    code.append(A["<i32.add>"] if sign > 0 else A["<i32.sub>"])
-            return code
+    # Binary node: +, -, *, /, %, ^
+    op_choices = ["+", "-", "*", "/", "%", "^"]
+    op_weights = [0.27, 0.27, 0.26, 0.09, 0.07, 0.04]
+    for _ in range(24):
+        op = rng.choices(op_choices, weights=op_weights, k=1)[0]
+        if depth == 1:
+            if op == "^":
+                a = rng.randrange(2, 13)
+                max_e = min(9, int(math.log(1_000_000, a)))
+                b = rng.randrange(0, max_e + 1)
+                left = dict(kind="lit", op=None, txt=str(a), code=_push_const(a), val=a, prec=4, leaves=1)
+                right = dict(kind="lit", op=None, txt=str(b), code=_push_const(b), val=b, prec=4, leaves=1)
+            elif op in ("/", "%"):
+                a = rng.randrange(0, 250)
+                b = rng.randrange(1, 25)
+                left = dict(kind="lit", op=None, txt=str(a), code=_push_const(a), val=a, prec=4, leaves=1)
+                right = dict(kind="lit", op=None, txt=str(b), code=_push_const(b), val=b, prec=4, leaves=1)
+            else:
+                maxd = 3 if (top_level and rng.random() < 0.65) else 2
+                left = _ast_leaf(rng, max_digits=maxd)
+                right = _ast_leaf(rng, max_digits=maxd)
+        else:
+            # Allocate depths & leaf budget across left and right subtrees (left-deep, right-deep, or balanced)
+            mode = rng.randrange(3)
+            if mode == 0:    # left-deep: e.g. ((a + b) * c) - d
+                dl = depth - 1
+                dr = rng.randrange(0, depth)
+            elif mode == 1:  # right-deep: e.g. a + (b * (c - d))
+                dl = rng.randrange(0, depth)
+                dr = depth - 1
+            else:            # balanced: e.g. (a + b) * (c - d)
+                dl = depth - 1
+                dr = depth - 1
+            min_r = 1 if dr == 0 else 2
+            max_l = max(1, budget - min_r)
+            bl = rng.randint(1 if dl == 0 else min(2, max_l), max_l)
+            br = max(1, budget - bl)
+            if op == "^":
+                # Keep exponent small so deep pow stays inside i32
+                left = _gen_ast(tok, rng, min(dl, 2), min(bl, 3), split, tight_prob=tight_prob)
+                e = rng.randrange(0, 5)
+                right = dict(kind="lit", op=None, txt=str(e), code=_push_const(e), val=e, prec=4, leaves=1)
+            else:
+                left = _gen_ast(tok, rng, dl, bl, split, tight_prob=tight_prob)
+                right = _gen_ast(tok, rng, dr, br, split, tight_prob=tight_prob)
 
-        def _val(terms):
-            v = 0
-            for sign, fac in terms:
-                p_ = 1
-                for f in fac:
-                    p_ *= f
-                v += sign * p_
-            return v
-
-        lt, lterms = _side()
-        rt, rterms = _side()
-        op = rng.choice(["+", "-", "*"])
-        txt = f"(({lt}) {op} ({rt}))"
-        lv, rv = _val(lterms), _val(rterms)
-        val = {"+": lv + rv, "-": lv - rv, "*": lv * rv}[op]
-        code = _emit(lterms) + _emit(rterms) + [BIN_TOK[op]]
-        return txt, code, _check_i32(val)
-
-    # depth 3: (a op1 b) op2 (c op3 d)  [HOLDOUT: (a + b) * (c - d)]
-    while True:
-        op1 = rng.choice(["+", "-"])
-        op2 = rng.choice(["+", "-", "*"])
-        op3 = rng.choice(["+", "-"])
-        if split == "train" and (op1, op2, op3) == ("+", "*", "-"):
+        if split == "train" and _is_heldout_ast(op, left, right):
             continue
-        break
-    a, b, c, d = (rng.randrange(0, 40) for _ in range(4))
-    vl, vr = _eval_bin(op1, a, b), _eval_bin(op3, c, d)
-    code = (_push_const(a) + _push_const(b) + [BIN_TOK[op1]]
-            + _push_const(c) + _push_const(d) + [BIN_TOK[op3], BIN_TOK[op2]])
-    return f"({a} {op1} {b}) {op2} ({c} {op3} {d})", code, _eval_bin(op2, vl, vr)
+        try:
+            if op in ("/", "%") and right["val"] == 0:
+                continue
+            val = _eval_bin(op, left["val"], right["val"])
+        except (OverflowError, ValueError, ZeroDivisionError):
+            continue
+
+        prec = _OP_PREC[op]
+        lt, rt = left["txt"], right["txt"]
+        need_lp = (left["prec"] < prec) or (op == "^" and (left["prec"] <= prec or lt.startswith("-")))
+        need_rp = (right["prec"] <= prec) or (op == "^" and rt.startswith("-"))
+        if need_lp or (left["prec"] < 4 and rng.random() < 0.22):
+            lt = f"({lt})"
+        if need_rp or (right["prec"] < 4 and rng.random() < 0.22):
+            rt = f"({rt})"
+
+        tight = (rng.random() < tight_prob) and not (op == "-" and rt.startswith("-"))
+        txt = f"{lt}{op}{rt}" if tight else f"{lt} {op} {rt}"
+        code = left["code"] + right["code"] + [BIN_TOK[op]]
+        return dict(kind="bin", op=op, txt=txt, code=code, val=val, prec=prec,
+                    leaves=left["leaves"] + right["leaves"])
+
+    # Safe fallback (depth 1 addition)
+    left = _ast_leaf(rng, max_digits=2, allow_neg=False)
+    right = _ast_leaf(rng, max_digits=2, allow_neg=False)
+    return dict(kind="bin", op="+", txt=f"{left['txt']} + {right['txt']}",
+                code=left["code"] + right["code"] + [BIN_TOK["+"]],
+                val=left["val"] + right["val"], prec=1, leaves=2)
 
 
-EXPR_KINDS = [
-    "bin3", "divrem", "math_new", "neg", "unary", "chain",
-    "fn_op", "fn_of_bin", "paren_left", "paren_right", "depth3",
-    "multistep4", "multistep4",
-]
+def _make_multistep4(rng: random.Random):
+    """BBH-style 2-sided 4-term precedence chain: ((s1) op (s2))."""
+    def _side():
+        nums = [rng.choice([-1, 1]) * rng.randrange(0, 10) for _ in range(4)]
+        ops = [rng.choice(["+", "-", "*"]) for _ in range(3)]
+        txt = str(nums[0])
+        terms = [(1, [nums[0]])]
+        for i, o in enumerate(ops):
+            txt += f" {o} {nums[i + 1]}"
+            if o == "*":
+                terms[-1][1].append(nums[i + 1])
+            else:
+                terms.append((1 if o == "+" else -1, [nums[i + 1]]))
+        return txt, terms
+
+    def _emit(terms):
+        code = []
+        for ti, (sign, fac) in enumerate(terms):
+            for fi, f in enumerate(fac):
+                code += _push_const(f)
+                if fi > 0:
+                    code.append(A["<i32.mul>"])
+            if ti > 0:
+                code.append(A["<i32.add>"] if sign > 0 else A["<i32.sub>"])
+        return code
+
+    def _val(terms):
+        v = 0
+        for sign, fac in terms:
+            p_ = 1
+            for f in fac:
+                p_ *= f
+            v += sign * p_
+        return v
+
+    lt, lterms = _side()
+    rt, rterms = _side()
+    op = rng.choice(["+", "-", "*"])
+    txt = f"(({lt}) {op} ({rt}))"
+    lv, rv = _val(lterms), _val(rterms)
+    val = {"+": lv + rv, "-": lv - rv, "*": lv * rv}[op]
+    return txt, _emit(lterms) + _emit(rterms) + [BIN_TOK[op]], _check_i32(val)
+
+
+def _make_expr_node(tok, rng: random.Random, split: str):
+    """Generate a random expression (90% recursive AST of depth 1..5, 10% 8-term flat precedence chain)."""
+    if rng.random() < 0.10:
+        return _make_multistep4(rng)
+    depth = rng.choices([1, 2, 3, 4, 5], weights=[0.20, 0.24, 0.24, 0.20, 0.12], k=1)[0]
+    budget = rng.randint(max(2, depth), min(8, depth + 4))
+    tight_prob = 0.25 if rng.random() < 0.22 else 0.0
+    node = _gen_ast(tok, rng, depth, budget, split, top_level=True, tight_prob=tight_prob)
+    txt = f"({node['txt']})" if (node["prec"] < 4 and rng.random() < 0.08) else node["txt"]
+    return txt, node["code"], node["val"]
 
 
 def make_task(tok, rng: random.Random, fam: str | None = None, split: str = "train",
@@ -346,9 +398,8 @@ def make_task(tok, rng: random.Random, fam: str | None = None, split: str = "tra
     expect_obs: list[str] | None = None
 
     if fam == "expr":
-        kind = rng.choice(EXPR_KINDS)
-        txt, code, val = _make_expr_node(tok, rng, kind, split)
-        prompt = f"expr: {txt} =>"
+        txt, code, val = _make_expr_node(tok, rng, split)
+        prompt = f"expr: {txt} =>" if rng.random() < 0.88 else f"expr: {txt}"
         b.prompt(prompt).emit([EX] + code + [PRINT]).obs(f"={val};").emit([END])
         target = [val]
 

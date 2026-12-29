@@ -360,6 +360,7 @@ def main():
     ap.add_argument("--n_vault", type=int, default=0, help="long-context vault retrieval SFT examples (make_vault_task)")
     ap.add_argument("--n_ram", type=int, default=0, help="RAM/bitwise VM SFT examples (ramtasks.py; pair with --vocab_size 1055)")
     ap.add_argument("--dyn_extra", type=int, default=0, help="extra dyn_tool replay examples to protect BFCL-style tool routing")
+    ap.add_argument("--expr_extra", type=int, default=0, help="extra recursive expr AST examples")
     ap.add_argument("--prose_seq_len", type=int, default=96, help="max token length of generative prose replay sequences")
     ap.add_argument("--n_val", type=int, default=2500)
     ap.add_argument("--n_prose", type=int, default=35000, help="generative prose replay samples from base.pt")
@@ -390,6 +391,9 @@ def main():
     if a.dyn_extra > 0:
         dt_rng = random.Random(909)
         tr_compute = tr_compute + [make_task(tok, dt_rng, fam="dyn_tool", split="train") for _ in range(a.dyn_extra)]
+    if a.expr_extra > 0:
+        ex_rng = random.Random(919)
+        tr_compute = tr_compute + [make_task(tok, ex_rng, fam="expr", split="train") for _ in range(a.expr_extra)]
     algo_rng = random.Random(11)
     tr_algos = [make_algo_task(tok, algo_rng, algo_rng.choice(ALGO_FAMILIES), split="train") for _ in range(a.n_algos)]
     vault_rng = random.Random(88)
@@ -453,7 +457,7 @@ def main():
     seen_tokens = 0
     history = {"train": [], "val": [], "meta": {"steps": a.steps, "batch": a.batch, "lr": a.lr,
                                                  "n_train": a.n_train, "n_prose": a.n_prose, "n_vault": a.n_vault,
-                                                  "max_seq_len": cfg.max_seq_len, "vocab_size": cfg.vocab_size, "n_ram": a.n_ram, "dyn_extra": a.dyn_extra,
+                                                  "max_seq_len": cfg.max_seq_len, "vocab_size": cfg.vocab_size, "n_ram": a.n_ram, "dyn_extra": a.dyn_extra, "expr_extra": a.expr_extra,
                                                  "init": "scratch" if a.scratch else a.base,
                                                  "loss_mask": "policy_only" if mask_obs else "full_stream",
                                                  "compact_exec": compact_exec,

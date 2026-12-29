@@ -19,6 +19,7 @@ from tinyllmvm.tokenizer import BPETokenizer
 
 CASES = [
     ("expr_ood", "expr: (12 + 34) * (20 - 8) =>", None, 220),
+    ("expr_rec_ast", "expr: ((12 + 34) * (20 - 8)) * 10 =>", None, 220),
     ("big_mul", "expr: 837 * 946 =>", None, 220),
     ("expr_mix_ood", "expr: mix(72) * 5 =>", None, 220),
     ("word_stack", "Q: Maya buys 12 and 34 apples at 5 each. Total cost? A:", None, 220),

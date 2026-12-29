@@ -46,7 +46,11 @@ r = eng.generate("expr: 25 % 4 =>", GreedyController())
 assert r.success and r.output == [1], r
 r = eng.generate("expr: (12 + 34) * (9 - 4) =>", GreedyController())
 assert r.success and r.output == [230], r
-print("2. compositional expressions (837*946=791802, -17+42=25, 25%4=1, depth-3 parens)  OK")
+r = eng.generate("expr: ((12 + 34) * (20 - 8))*10", GreedyController())
+assert r.success and r.output == [5520], r
+r = eng.generate("expr: ((8 + 4) * 3 - 6) / 5 =>", GreedyController())
+assert r.success and r.output == [6], r
+print("2. compositional & recursive AST expressions (837*946=791802, -17+42=25, depth-4+ parens)  OK")
 
 # 3. Observable runtime faults (no silent mutation of div-by-zero into <i32.lt>!)
 r = eng.generate("expr: 10 / 0 =>", GreedyController())
