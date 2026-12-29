@@ -27,6 +27,18 @@ export const ACTION_ID = Object.fromEntries(ACTION_NAMES.map((n, i) => [n, BASE 
 export const ID_ACTION = Object.fromEntries(ACTION_NAMES.map((n, i) => [BASE + i, n]));
 export const VOCAB_SIZE = BASE + ACTION_NAMES.length; // 1049
 
+// Optional memory / bitwise VM extension (ids 1049..1054, EXT_VOCAB_SIZE = 1055)
+export const EXT_ACTION_NAMES = [
+  "<load>", "<store>",
+  "<i32.and>", "<i32.or>", "<i32.xor>", "<i32.popcnt>",
+];
+export const ALL_ACTION_NAMES = [...ACTION_NAMES, ...EXT_ACTION_NAMES];
+export const EXT_ACTION_ID = Object.fromEntries(EXT_ACTION_NAMES.map((n, i) => [n, BASE + ACTION_NAMES.length + i]));
+export const ALL_ACTION_ID = { ...ACTION_ID, ...EXT_ACTION_ID };
+export const ALL_ID_ACTION = Object.fromEntries(ALL_ACTION_NAMES.map((n, i) => [BASE + i, n]));
+export const EXT_VOCAB_SIZE = BASE + ALL_ACTION_NAMES.length; // 1055
+const RAM_SIZE = 256;
+
 const N_LOCALS = 8;
 const MAX_STACK = 256;
 const MAX_CALLS = 32;
@@ -42,8 +54,9 @@ const TEXT_IDS = Array.from({ length: BASE }, (_, i) => i);
 
 const BINARY_OPS = new Set([
   "<i32.add>", "<i32.sub>", "<i32.mul>", "<i32.div>", "<i32.rem>", "<i32.pow>", "<i32.lt>",
+  "<i32.and>", "<i32.or>", "<i32.xor>",
 ]);
-const UNARY_OPS = new Set(["<i32.eqz>", "<i32.neg>", "<i32.sqrt>", "<i32.abs>"]);
+const UNARY_OPS = new Set(["<i32.eqz>", "<i32.neg>", "<i32.sqrt>", "<i32.abs>", "<i32.popcnt>"]);
 
 // ------------------------------------------------------------------ IEEE-754 float16 decode
 function f16ToF32(h) {
@@ -216,6 +229,7 @@ export class Interpreter {
     this.blocks = startInExec ? 1 : 0;
     this.stack = [];
     this.locals = new Array(N_LOCALS).fill(0);
+    this.ram = new Array(RAM_SIZE).fill(0);
     this.out = [];
     this.trace = [];
     this.faults = [];
@@ -234,7 +248,7 @@ export class Interpreter {
   }
 
   piece(tid) {
-    return tid >= BASE ? (ID_ACTION[tid] || "<?>") : this.tok.decode([tid]);
+    return tid >= BASE ? (ALL_ID_ACTION[tid] || "<?>") : this.tok.decode([tid]);
   }
 
   decode(ids) {
@@ -393,6 +407,31 @@ export class Interpreter {
     } else if (name === "<ref>") {
       this.pending = "ref";
       this.buf = "";
+    } else if (name === "<load>") {
+      const addr = this._pop();
+      if (addr < 0 || addr >= RAM_SIZE) throw new Error(`memory address out of range: ${addr}`);
+      const val = this.ram[addr];
+      this._push(val);
+      this.trace.push(`load ${addr} -> ${val}`);
+    } else if (name === "<store>") {
+      const val = this._pop(), addr = this._pop();
+      if (addr < 0 || addr >= RAM_SIZE) throw new Error(`memory address out of range: ${addr}`);
+      checkI32(val);
+      this.ram[addr] = val;
+      this.trace.push(`store ${addr} <- ${val}`);
+    } else if (name === "<i32.and>") {
+      const b = this._pop(), a = this._pop();
+      this._push(a & b);
+    } else if (name === "<i32.or>") {
+      const b = this._pop(), a = this._pop();
+      this._push(a | b);
+    } else if (name === "<i32.xor>") {
+      const b = this._pop(), a = this._pop();
+      this._push(a ^ b);
+    } else if (name === "<i32.popcnt>") {
+      let u = (this._pop() >>> 0), cnt = 0;
+      while (u) { u &= (u - 1); cnt++; }
+      this._push(cnt);
     } else {
       throw new Error(`unknown op ${name}`);
     }
@@ -431,7 +470,7 @@ export class Interpreter {
     }
 
     if (tid >= BASE) {
-      const name = ID_ACTION[tid];
+      const name = ALL_ID_ACTION[tid];
       if (!name) { this.error = "unknown action"; return true; }
       if (name === "<exec>") { this.error = "nested <exec>"; return true; }
       this.steps++;
@@ -571,7 +610,7 @@ export class Interpreter {
         if (!this.skipBuf) return Array.from(s).sort((a, b) => a - b);
         allowed = Array.from(s);
       }
-      for (const [name, aid] of Object.entries(ACTION_ID)) {
+      for (const [name, aid] of Object.entries(ALL_ACTION_ID)) {
         if (aid >= this.vocabSize) continue;
         if (name === "<exec>") continue;
         if (name === "<call>" && this.tools.size === 0) continue;
@@ -621,14 +660,14 @@ export class Interpreter {
     }
 
     const allowed = [...prefixTokens];
-    for (const [name, aid] of Object.entries(ACTION_ID)) {
+    for (const [name, aid] of Object.entries(ALL_ACTION_ID)) {
       if (aid >= this.vocabSize) continue;
       if (name === "<exec>") continue;
-      else if (name === "<i32.const>" || name === "<local.get>") { if (effDepth < MAX_STACK) allowed.push(aid); }
+      else if (name === "<i32.const>" || name === "<local.get>" || name === "<load>") { if (effDepth < MAX_STACK) allowed.push(aid); }
       else if (name === "<dup>") { if (effDepth >= 1 && effDepth < MAX_STACK) allowed.push(aid); }
       else if (name === "<swap>") { if (effDepth >= 2) allowed.push(aid); }
       else if (name === "<local.set>") { if (effDepth >= 1) allowed.push(aid); }
-      else if (BINARY_OPS.has(name)) { if (effDepth >= 2) allowed.push(aid); }
+      else if (BINARY_OPS.has(name) || name === "<store>") { if (effDepth >= 2) allowed.push(aid); }
       else if (UNARY_OPS.has(name) || name === "<drop>" || name === "<observe>" || name === "<print>") { if (effDepth >= 1) allowed.push(aid); }
       else if (name === "<ref>") allowed.push(aid);
       else if (name === "<call>") { if (this._hasCallableTool(effDepth, effCalls)) allowed.push(aid); }

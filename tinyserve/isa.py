@@ -16,6 +16,11 @@ Vocab = 1024 BPE text tokens + 25 action tokens (ids 1024..1048):
     <i32.eqz> <i32.lt>         comparisons -> 0/1  (eqz: x==0 ; lt: a<b)
     <dup> <drop> <swap>        stack manipulation
 
+  Optional VM extension (ids 1049..1054, EXT_VOCAB_SIZE=1055, opt-in via vocab_size):
+    <load> <store>   256-word persistent i32 RAM (<load>: pop addr -> push ram[addr];
+                     <store>: pop val, pop addr -> ram[addr] = val). Persists across <end>/compaction.
+    <i32.and> <i32.or> <i32.xor> <i32.popcnt>   signed-32-bit bitwise ALU + 32-bit popcount.
+
   Scratchpad (8 persistent i32 locals):
     <local.get> <0..7>         push locals[idx]
     <local.set> <0..7>         locals[idx] = pop()
@@ -58,8 +63,22 @@ ACTION_NAMES = [
 ]
 ACTION_ID = {n: BASE + i for i, n in enumerate(ACTION_NAMES)}
 ID_ACTION = {v: k for k, v in ACTION_ID.items()}
-VOCAB_SIZE = BASE + len(ACTION_NAMES)          # 1049
+VOCAB_SIZE = BASE + len(ACTION_NAMES)          # 1049 (core 25-opcode ISA)
 
+# Optional memory / bitwise VM extension (ids 1049..1054, EXT_VOCAB_SIZE = 1055).
+# Disabled unless vocab_size >= opcode id + 1 (e.g. Interpreter(..., vocab_size=EXT_VOCAB_SIZE)).
+# RAM persists across <exec> blocks and compaction, decoupling state from context tokens.
+EXT_ACTION_NAMES = [
+    "<load>", "<store>",
+    "<i32.and>", "<i32.or>", "<i32.xor>", "<i32.popcnt>",
+]
+ALL_ACTION_NAMES = ACTION_NAMES + EXT_ACTION_NAMES
+EXT_ACTION_ID = {n: BASE + len(ACTION_NAMES) + i for i, n in enumerate(EXT_ACTION_NAMES)}
+ALL_ACTION_ID = {**ACTION_ID, **EXT_ACTION_ID}
+ALL_ID_ACTION = {v: k for k, v in ALL_ACTION_ID.items()}
+EXT_VOCAB_SIZE = BASE + len(ALL_ACTION_NAMES)  # 1055
+
+RAM_SIZE = 256
 N_LOCALS = 8
 MAX_STACK = 256
 MAX_CALLS = 32
@@ -75,8 +94,9 @@ TEXT_IDS = tuple(range(BASE))                      # 0..1023 (BPE text + <|endof
 
 BINARY_OPS = frozenset({
     "<i32.add>", "<i32.sub>", "<i32.mul>", "<i32.div>", "<i32.rem>", "<i32.pow>", "<i32.lt>",
+    "<i32.and>", "<i32.or>", "<i32.xor>",
 })
-UNARY_OPS = frozenset({"<i32.eqz>", "<i32.neg>", "<i32.sqrt>", "<i32.abs>"})
+UNARY_OPS = frozenset({"<i32.eqz>", "<i32.neg>", "<i32.sqrt>", "<i32.abs>", "<i32.popcnt>"})
 _IMM_KIND = {"<i32.const>": "const", "<local.get>": "get", "<local.set>": "set", "<call>": "call", "<ref>": "ref"}
 
 
@@ -120,6 +140,12 @@ def _check_i32(v: int) -> int:
     if v < I32_MIN or v > I32_MAX:
         raise OverflowError("ovf")
     return v
+
+
+def _wrap_i32(v: int) -> int:
+    """Wrap a Python int into signed two's-complement 32-bit range (for bitwise ops)."""
+    u = int(v) & 0xFFFFFFFF
+    return u - 0x100000000 if u >= 0x80000000 else u
 
 
 def _trunc_div(a: int, b: int) -> int:
@@ -183,6 +209,7 @@ class Interpreter:
         self.blocks: int = 1 if start_in_exec else 0
         self.stack: list[int] = []
         self.locals: list[int] = [0] * N_LOCALS
+        self.ram: list[int] = [0] * RAM_SIZE
         self.out: list[int] = []
         self.trace: list[str] = []
         self.faults: list[str] = []            # observable runtime faults, e.g. ["div0"], ["ovf"], ["neg"]
@@ -203,7 +230,7 @@ class Interpreter:
     def piece(self, tid: int) -> str:
         tid = int(tid)
         if tid >= BASE:
-            return ID_ACTION.get(tid, "<?>")
+            return ALL_ID_ACTION.get(tid, "<?>")
         return self.tok.decode([tid])
 
     def decode(self, ids) -> str:
@@ -406,6 +433,33 @@ class Interpreter:
         elif name == "<ref>":
             self.pending = "ref"
             self.buf = ""
+        elif name == "<load>":
+            addr = self._pop()
+            if not (0 <= addr < RAM_SIZE):
+                raise ValueError(f"memory address out of range: {addr}")
+            val = self.ram[addr]
+            self._push(val)
+            self.trace.append(f"load {addr} -> {val}")
+        elif name == "<store>":
+            val = self._pop()
+            addr = self._pop()
+            if not (0 <= addr < RAM_SIZE):
+                raise ValueError(f"memory address out of range: {addr}")
+            _check_i32(val)
+            self.ram[addr] = val
+            self.trace.append(f"store {addr} <- {val}")
+        elif name == "<i32.and>":
+            b = self._pop(); a = self._pop()
+            self._push(_wrap_i32(a & b))
+        elif name == "<i32.or>":
+            b = self._pop(); a = self._pop()
+            self._push(_wrap_i32(a | b))
+        elif name == "<i32.xor>":
+            b = self._pop(); a = self._pop()
+            self._push(_wrap_i32(a ^ b))
+        elif name == "<i32.popcnt>":
+            x = self._pop()
+            self._push(bin(x & 0xFFFFFFFF).count("1"))
         else:
             raise ValueError("unknown op " + name)
 
@@ -451,7 +505,7 @@ class Interpreter:
 
         # ---- EXECUTION MODE ----
         if tid >= BASE:
-            name = ID_ACTION.get(tid)
+            name = ALL_ID_ACTION.get(tid)
             if name is None:
                 self.error = "unknown action"
                 return True
@@ -631,7 +685,7 @@ class Interpreter:
                 allowed = list(ctoks)
             else:
                 allowed = []
-            for name, aid in ACTION_ID.items():
+            for name, aid in ALL_ACTION_ID.items():
                 if aid >= self.vocab_size:
                     continue
                 if name == "<exec>":
@@ -693,12 +747,12 @@ class Interpreter:
                 return list(LOCAL_DIGIT_IDS)
 
         allowed: list[int] = list(prefix_tokens)
-        for name, aid in ACTION_ID.items():
+        for name, aid in ALL_ACTION_ID.items():
             if aid >= self.vocab_size:
                 continue
             if name == "<exec>":
                 continue
-            elif name in ("<i32.const>", "<local.get>"):
+            elif name in ("<i32.const>", "<local.get>", "<load>"):
                 if eff_depth < MAX_STACK:
                     allowed.append(aid)
             elif name == "<dup>":
@@ -710,7 +764,7 @@ class Interpreter:
             elif name == "<local.set>":
                 if eff_depth >= 1:
                     allowed.append(aid)
-            elif name in BINARY_OPS:
+            elif name in BINARY_OPS or name == "<store>":
                 if eff_depth >= 2:
                     allowed.append(aid)
             elif name in UNARY_OPS or name in ("<drop>", "<observe>", "<print>"):
@@ -731,7 +785,8 @@ class Interpreter:
                 allowed.append(aid)
         return allowed
 
-    def mask(self, vocab_size: int = VOCAB_SIZE):
+    def mask(self, vocab_size: int | None = None):
+        vocab_size = self.vocab_size if vocab_size is None else vocab_size
         import torch
         m = torch.zeros(vocab_size, dtype=torch.bool)
         ids = self.valid_ids()
@@ -751,6 +806,7 @@ class Interpreter:
             locals=list(self.locals),
             trace=list(self.trace),
             faults=list(self.faults),
+            ram=list(self.ram),
             blocks=self.blocks,
             in_exec=self.in_exec,
             terminated=self.terminated,

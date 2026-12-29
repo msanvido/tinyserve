@@ -19,7 +19,7 @@ import shutil
 
 import torch
 
-from tinyserve.isa import ACTION_NAMES, BASE
+from tinyserve.isa import ALL_ACTION_NAMES, BASE
 from tinyserve.model import Config, Transformer
 
 
@@ -61,7 +61,7 @@ def export(weights_dir: str = "weights", out_dir: str = "docs", suffix: str = ""
         "config": cfg.__dict__,
         "num_params": sum(p.numel() for p in model.parameters()),
         "base_vocab": BASE,
-        "action_names": ACTION_NAMES,
+        "action_names": ALL_ACTION_NAMES[:max(0, cfg.vocab_size - BASE)],
         "compact_exec": bool(ck.get("compact_exec", False)),
         "total_bytes": byte_offset,
         "tensors": manifest,
