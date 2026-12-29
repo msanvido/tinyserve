@@ -267,15 +267,15 @@ console.log("11. prose retention (0 spurious <exec>) & empty prompt guard  OK");
 }
 console.log("12. ephemeral <exec> compaction + stream top-5 / compact events  OK");
 
-// 13. Web demo ES-module syntax check (docs/shared.js, docs/index.html, docs/chat.html)
+// 13. Web demo ES-module syntax check (docs/shared.js, docs/index.html, docs/chat.html, docs/embeddings.html)
 execFileSync(process.execPath, ["--check", path.join(docsDir, "shared.js")], { stdio: ["ignore", "inherit", "inherit"] });
-for (const file of ["index.html", "chat.html"]) {
+for (const file of ["index.html", "chat.html", "embeddings.html"]) {
   const html = fs.readFileSync(path.join(docsDir, file), "utf8");
   const m = html.match(/<script type="module">([\s\S]*?)<\/script>/);
   assert.ok(m, `missing inline module script in docs/${file}`);
   execFileSync(process.execPath, ["--input-type=module", "--check"], { input: m[1], stdio: ["pipe", "inherit", "inherit"] });
 }
-console.log("13. web demo ES-module syntax (docs/shared.js, docs/index.html, docs/chat.html)  OK");
+console.log("13. web demo ES-module syntax (docs/shared.js, index.html, chat.html, embeddings.html)  OK");
 
 // 14. Scratchpad references: <ref> <0..7> peeks locals directly (TEXT or EXEC mode, no stack effect)
 {

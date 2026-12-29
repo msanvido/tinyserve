@@ -185,7 +185,7 @@ exact inside trained formats, while open-domain word problems simply fall back t
 pip install -r requirements.txt
 python train.py --n_ram 45000 --steps 10000 --batch 24 --lr 8e-4   # train 1M VM checkpoint
 python scripts/export_web.py                                        # export docs/model.{bin,json}
-python scripts/export_embeddings.py                                 # regenerate docs/embeddings.html
+python scripts/export_embeddings.py                                 # export TSV/CSV/NPZ to out/embeddings/
 python scripts/plot_curves.py                                       # regenerate assets/{sft_loss,ablation}.svg
 python tests/test_quick.py && python tests/test_vm_ext.py           # Python & VM tests
 node tests/test_js.mjs && python tests/test_parity.py               # JS & cross-runtime parity

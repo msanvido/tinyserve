@@ -143,8 +143,8 @@ exported fp16 weights (`docs/model.bin` and `docs/model_10m.bin`, exact PyTorch 
   token-by-token (`⏭ Step` or `N`), click any token to inspect stack/locals/top-5 probabilities,
   toggle static masking or compaction, and deep-link `?model=10m`.
 - **[Embedding Viewer (`docs/embeddings.html`)](https://msanvido.github.io/tinyserve/embeddings.html)**
-  — 2D PCA scatter of all 1,055 token embeddings with instruction-token focus, search, and live
-  cosine neighbors (regenerated via `python scripts/export_embeddings.py`).
+  — reads `embed_tokens` live from `docs/model.bin` / `docs/model_10m.bin`, computes 2D PCA in-browser,
+  and supports instruction-token focus, search, and live cosine neighbors for both models.
 
 ## Repository Map
 

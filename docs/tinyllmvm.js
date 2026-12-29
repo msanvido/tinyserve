@@ -63,7 +63,7 @@ function f16ToF32(h) {
   return s * Math.pow(2, e - 15) * (1 + m / 1024);
 }
 
-function decodeF16Buffer(buf, byteOffset, numel) {
+export function decodeF16Buffer(buf, byteOffset, numel) {
   const u16 = new Uint16Array(buf, byteOffset, numel);
   const out = new Float32Array(numel);
   for (let i = 0; i < numel; i++) out[i] = f16ToF32(u16[i]);
