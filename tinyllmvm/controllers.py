@@ -1,14 +1,12 @@
-"""Token-picking policies. A controller implements next_token(logits, new, mask) -> token id.
+"""Token-picking policies. A controller implements bind(engine, seed) and next_token(logits, new, mask) -> int.
 
-The engine also accepts an optional boolean mask (structurally valid tokens from the ISA);
-any controller can use it or ignore it. Plug in anything: greedy, sampling, guards, MPC, ...
+The engine passes an optional boolean mask of structurally valid ISA tokens; any controller can
+use it or ignore it (or read `engine.interp` for execution-aware guards).
 """
 from __future__ import annotations
 
 import torch
 import torch.nn.functional as F
-
-from .isa import ACTION_ID
 
 
 def _apply_mask(logits: torch.Tensor, mask):
@@ -54,52 +52,3 @@ class SamplingController:
             probs = probs / probs.sum()
         j = int(torch.multinomial(probs, 1, generator=self.g)[0])
         return int(idx[j])
-
-
-class MustPrintGuard:
-    """Goal-aware guard wrapping any controller: inside <exec>, blocks top-level <end> until
-    the interpreter has printed at least one value (or recorded a runtime fault).
-    Reads engine.interp — demonstrating controller access to live execution state."""
-
-    def __init__(self, inner=None):
-        self.inner = inner or GreedyController()
-
-    def bind(self, engine, seed: int = 0):
-        self.engine = engine
-        self.inner.bind(engine, seed)
-
-    def next_token(self, logits: torch.Tensor, new: list[int], mask=None) -> int:
-        interp = self.engine.interp
-        if (interp is not None and interp.in_exec and not interp.out
-                and not interp.faults and not interp.frames):
-            logits = logits.clone()
-            logits[ACTION_ID["<end>"]] = float("-inf")     # inside <if>, <end> closes the block (allowed)
-        return self.inner.next_token(logits, new, mask)
-
-
-class GoalGreedyController:
-    """H=1 goal-aware controller (MPC hook): if the next needed goal token is in the top-M of
-    the (masked) distribution, take it; otherwise take argmax."""
-
-    def __init__(self, goal, M: int = 6):
-        self.goal = list(goal)
-        self.M = M
-
-    def bind(self, engine, seed: int = 0):
-        self.engine = engine
-
-    @staticmethod
-    def _progress(new: list[int], goal: list[int]) -> int:
-        k = min(len(goal), len(new))
-        while k > 0 and list(new[-k:]) != list(goal[:k]):
-            k -= 1
-        return k
-
-    def next_token(self, logits: torch.Tensor, new: list[int], mask=None) -> int:
-        lg = _apply_mask(logits, mask)
-        k = self._progress(new, self.goal)
-        if k < len(self.goal):
-            top = torch.topk(lg, self.M).indices.tolist()
-            if int(self.goal[k]) in top:
-                return int(self.goal[k])
-        return int(lg.argmax())

@@ -1,6 +1,6 @@
 """Train the inline action-token model (weights/fc.pt) from the TinyStories base checkpoint.
 
-    python train.py                           # default: 75k core + 25k algos + 35k prose replay, 5500 steps
+    python train.py                           # default: 75k core + 25k algos + 35k prose replay, 2000 steps (batch 128)
     python train.py --n_prose 0               # ablation: no prose replay (catastrophic forgetting)
     python train.py --scratch --n_prose 0     # ablation: random init instead of TinyStories base
     python train.py --no-obs-mask             # ablation: unmasked loss on prompts & observations
@@ -32,9 +32,9 @@ import torch
 import torch.nn.functional as F
 
 from tinyllmvm.algos import ALGO_FAMILIES, make_algo_task
-from tinyllmvm.isa import ACTION_ID, ACTION_NAMES, ALL_ACTION_NAMES, BASE, VOCAB_SIZE
+from tinyllmvm.isa import ACTION_ID, ACTION_NAMES, BASE, VOCAB_SIZE
 from tinyllmvm.model import MODEL_PRESETS, Config, Transformer, apply_rope
-from tinyllmvm.deepstack import make_deep_task, make_vault_task
+from tinyllmvm.vault import make_vault_task
 from tinyllmvm.ramtasks import make_ram_task
 from tinyllmvm.tasks import EOS_ID, make_dataset, make_task
 from tinyllmvm.tokenizer import BPETokenizer
@@ -346,7 +346,7 @@ def main():
     ap.add_argument("--preset", choices=sorted(MODEL_PRESETS), default=None,
                     help="override architecture preset (default: architecture stored in --base, or tiny if --scratch)")
     ap.add_argument("--vocab_size", type=int, default=None,
-                    help="model vocab size override (default: VOCAB_SIZE=1049; pass 1055 for RAM/bitwise VM extension)")
+                    help="model vocab size override (default: VOCAB_SIZE=1055)")
     ap.add_argument("--max_seq_len", type=int, default=None,
                     help="override model context length (RoPE table + training max_seq_len)")
     ap.add_argument("--prose-base", default="weights/base.pt", help="frozen base checkpoint for prose replay")
@@ -357,7 +357,6 @@ def main():
     ap.add_argument("--lr", type=float, default=3.0e-3)
     ap.add_argument("--n_train", type=int, default=75000)
     ap.add_argument("--n_algos", type=int, default=25000, help="modular stack algorithms (gcd, quad, sort3, collatz)")
-    ap.add_argument("--n_deep", type=int, default=0, help="deep-stack SFT examples (tinyllmvm/deepstack.py)")
     ap.add_argument("--n_vault", type=int, default=0, help="long-context vault retrieval SFT examples (make_vault_task)")
     ap.add_argument("--n_ram", type=int, default=0, help="RAM/bitwise VM SFT examples (ramtasks.py; pair with --vocab_size 1055)")
     ap.add_argument("--dyn_extra", type=int, default=0, help="extra dyn_tool replay examples to protect BFCL-style tool routing")
@@ -393,8 +392,6 @@ def main():
         tr_compute = tr_compute + [make_task(tok, dt_rng, fam="dyn_tool", split="train") for _ in range(a.dyn_extra)]
     algo_rng = random.Random(11)
     tr_algos = [make_algo_task(tok, algo_rng, algo_rng.choice(ALGO_FAMILIES), split="train") for _ in range(a.n_algos)]
-    deep_rng = random.Random(77)
-    tr_deep = [make_deep_task(tok, deep_rng) for _ in range(a.n_deep)] if a.n_deep > 0 else []
     vault_rng = random.Random(88)
     tr_vault = [make_vault_task(tok, vault_rng) for _ in range(a.n_vault)] if a.n_vault > 0 else []
     va_compute = make_dataset(tok, min(a.n_val, 480), seed=2, split="train")
@@ -407,26 +404,23 @@ def main():
         rng_nc = random.Random(5)
         tr_nc = ([ex for ex in tr_compute if rng_nc.random() < 0.25]
                  + [ex for ex in tr_algos if rng_nc.random() < 0.25]
-                 + [ex for ex in tr_deep if rng_nc.random() < 0.25]
                  + [ex for ex in tr_vault if rng_nc.random() < 0.25])
         tr_compute = expand_compacted_examples(tr_compute)
         tr_algos = expand_compacted_examples(tr_algos)
-        tr_deep = expand_compacted_examples(tr_deep)
         tr_vault = expand_compacted_examples(tr_vault)
         va_all = expand_compacted_examples(va_all)
     ram_rng = random.Random(123)
-    # RAM traces already consist of compact stages; use compacted segments only (never un-compacted >256-token traces)
-    tr_ram_raw = [make_ram_task(tok, ram_rng, split="train", expand_fn=expand_compacted_examples) for _ in range(a.n_ram)] if a.n_ram > 0 else []
+    tr_ram_raw = [make_ram_task(tok, ram_rng, split="train") for _ in range(a.n_ram)] if a.n_ram > 0 else []
     tr_ram = expand_compacted_examples(tr_ram_raw) if (tr_ram_raw and compact_exec) else tr_ram_raw
     prose_cache = a.prose_cache or None
     tr_prose = sample_base_prose(a.prose_base, tok, a.n_prose, device=device, seed=42,
                                 seq_len=a.prose_seq_len, cache_path=prose_cache) if a.n_prose > 0 else []
     va_prose = sample_base_prose(a.prose_base, tok, 256, device=device, seed=999, n_unique=256,
                                 seq_len=a.prose_seq_len, cache_path=prose_cache) if a.n_prose > 0 else []
-    tr = tr_compute + tr_algos + tr_deep + tr_vault + tr_ram + tr_nc + tr_prose
+    tr = tr_compute + tr_algos + tr_vault + tr_ram + tr_nc + tr_prose
     tr_toks = sum(len(ex["ids"]) for ex in tr)
     tr_act = sum(sum(ex["loss_mask"]) for ex in tr)
-    print(f"data: {len(tr_compute):,} compute + {len(tr_algos):,} algos + {len(tr_deep):,} deep + {len(tr_vault):,} vault + {len(tr_ram):,} ram + {len(tr_nc):,} non-compacted + {len(tr_prose):,} prose = {len(tr):,} train "
+    print(f"data: {len(tr_compute):,} compute + {len(tr_algos):,} algos + {len(tr_vault):,} vault + {len(tr_ram):,} ram + {len(tr_nc):,} non-compacted + {len(tr_prose):,} prose = {len(tr):,} train "
           f"({tr_toks:,} tok, {tr_act:,} supervised) | {len(va_all):,} val | bucketed={not a.no_bucket}  ({time.time() - t0:.1f}s)")
 
     decay = [p for p in model.parameters() if p.dim() >= 2]
@@ -458,7 +452,7 @@ def main():
     best = float("inf")
     seen_tokens = 0
     history = {"train": [], "val": [], "meta": {"steps": a.steps, "batch": a.batch, "lr": a.lr,
-                                                 "n_train": a.n_train, "n_prose": a.n_prose, "n_deep": a.n_deep, "n_vault": a.n_vault,
+                                                 "n_train": a.n_train, "n_prose": a.n_prose, "n_vault": a.n_vault,
                                                   "max_seq_len": cfg.max_seq_len, "vocab_size": cfg.vocab_size, "n_ram": a.n_ram, "dyn_extra": a.dyn_extra,
                                                  "init": "scratch" if a.scratch else a.base,
                                                  "loss_mask": "policy_only" if mask_obs else "full_stream",
@@ -501,7 +495,7 @@ def main():
                     "step": step,
                     "val_loss": vl,
                     "val_prose_loss": pl,
-                    "action_names": ALL_ACTION_NAMES[:max(0, cfg.vocab_size - BASE)],
+                    "action_names": ACTION_NAMES[:max(0, cfg.vocab_size - BASE)],
                     "base_vocab": BASE,
                     "init": "scratch" if a.scratch else a.base,
                     "loss_mask": "policy_only" if mask_obs else "full_stream",

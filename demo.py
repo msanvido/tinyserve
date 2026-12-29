@@ -1,11 +1,10 @@
-"""Live demo of tinyllmvm (v4): inline action-token execution, mode switching,
+"""Live demo of tinyllmvm: inline action-token execution, mode switching,
 observable faults, dynamic tools, and causal observation-driven reasoning.
 
     python demo.py
 """
 from tinyllmvm import (
-    TinyEngine, GreedyController, SamplingController,
-    GoalGreedyController, MustPrintGuard, ACTION_ID, make_probe_oracle,
+    TinyEngine, GreedyController, SamplingController, make_probe_oracle,
 )
 
 
@@ -32,7 +31,7 @@ def live(prompt, eng, controller=None, tools=None, title=None):
 def main():
     eng = TinyEngine("weights")
     nparams = sum(p.numel() for p in eng.model.parameters())
-    print(f"tinyllmvm v4: {nparams:,} params | vocab {eng.cfg.vocab_size} "
+    print(f"tinyllmvm: {nparams:,} params | vocab {eng.cfg.vocab_size} "
           f"(1024 BPE + {eng.cfg.vocab_size - 1024} action tokens)")
 
     # 1) Exact compositional expression (unseen OOD combination: (a + b) * (c - d))
@@ -54,7 +53,7 @@ def main():
          title="4. Zero-Shot Dynamic Pluggable Tool (<call>test -> test()=10, +4 = 14)")
     live("compute the root of 4", eng,
          title="5. Bare Imperative Math (no Q:/A: needed -> <i32.sqrt>)")
-    live("Q: the quick fox jumped over the fence twice per day, how many times did he jump in a week? A:", eng,
+    live("Q: Maya swam twice per day, how many times did she swim in a week? A:", eng,
          title="6. Zero-Shot Verbal Grounding (('twice', 'week') held out from training!)")
     live("Q: Maya buys 12 books at 15 each and 8 pens at 4 each. Total cost? A:", eng,
          title="7. Two <exec> Blocks Sharing Persistent Scratchpad (locals[0])")
@@ -89,6 +88,7 @@ def main():
         ("compute the root of -9", None, "negative sqrt -> '=ERR:neg;'"),
         ("Q: What is sq(sq(500))? A:", None, "signed i32 overflow -> '=ERR:ovf;'"),
         ("adapt: mix(72) + 5 =>", {"mix": lambda x: -50}, "lossless <dup> with negative override (-50)"),
+        ("ramset: 120 45 =>", None, "256-word RAM <store>/<load> + bitwise OR/AND/XOR/popcnt -> 125"),
         ("clamp: 95 10 80 =>", None, "nested <if>/<else> + 3 locals"),
         ("sort2: 74 50 =>", None, "scratchpad locals + <if>/<else>"),
     ]
@@ -96,10 +96,6 @@ def main():
         g = eng.generate(prompt, GreedyController(), tools=tools)
         s = eng.generate(prompt, SamplingController(), seed=1, tools=tools)
         print(f"   {prompt:<26} greedy={g.output!s:<14} sample={s.output!s:<14} ({note})")
-
-    guard = MustPrintGuard(GoalGreedyController([ACTION_ID["<end>"]], M=6))
-    r = eng.generate("expr: 3 + 4 =>", guard)
-    print(f"   MustPrintGuard hook        output={r.output}  transcript={r.full_text}")
 
 
 if __name__ == "__main__":

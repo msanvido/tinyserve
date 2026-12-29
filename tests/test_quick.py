@@ -8,11 +8,15 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import torch
 
 from tinyllmvm import (
-    TinyEngine, GreedyController, SamplingController, MustPrintGuard,
-    GoalGreedyController, Interpreter, ACTION_ID, make_probe_oracle,
+    TinyEngine, GreedyController, SamplingController,
+    Interpreter, ACTION_ID, make_probe_oracle,
 )
-from tinyllmvm.isa import _trunc_div, VOCAB_SIZE
-from tinyllmvm.tasks import EOS_ID
+from tinyllmvm.cli import _parse_tool_spec
+from tinyllmvm.isa import MAX_STACK, MAX_STEPS, VOCAB_SIZE, _trunc_div
+from tinyllmvm.model import MODEL_PRESETS
+from tinyllmvm.ramtasks import make_ram_task
+from tinyllmvm.tasks import EOS_ID, make_task
+from tinyllmvm.vault import make_vault_task
 from train import expand_compacted_examples
 
 eng = TinyEngine("weights")
@@ -103,15 +107,13 @@ r = eng.generate("Q: Share 24 apples among 0 friends. How many each? A:", Greedy
 assert r.success and r.faults == ["div0"] and "Cannot divide by zero" in r.text, r
 print("8. mode-switched prose + inline <exec>...<end> (incl. div0 recovery)  OK")
 
-# 9. Hot sampling constrained safety, determinism, and controller guard hook
+# 9. Hot sampling constrained safety and determinism
 r_hot = eng.generate("expr: (12 + 34) * 5 =>", SamplingController(temp=1.5, top_k=200), seed=4)
 assert r_hot.error is None, r_hot
 a = eng.generate("expr: 9 * 9 =>", SamplingController(), seed=3)
 b = eng.generate("expr: 9 * 9 =>", SamplingController(), seed=3)
 assert a.new_ids == b.new_ids
-r_guard = eng.generate("expr: 3 + 4 =>", MustPrintGuard(GoalGreedyController([ACTION_ID["<end>"]], M=6)))
-assert r_guard.success and r_guard.output == [7], r_guard
-print("9. constrained temp=1.5, determinism, MustPrintGuard controller hook  OK")
+print("9. constrained temp=1.5 and seeded sampling determinism  OK")
 
 # 10. Prose retention (generative replay prevents catastrophic forgetting & spurious <exec>)
 for prose_prompt in ("the quick fox jumped over", "Once upon a time"):
@@ -120,7 +122,7 @@ for prose_prompt in ("the quick fox jumped over", "Once upon a time"):
 print("10. prose retention: free English stays in TEXT mode (0 spurious <exec>)  OK")
 
 # 11. Zero-shot verbal grounding (('twice', 'week') NEVER paired in training!), multi-exec, and i32 overflow
-r_v = eng.generate("Q: the quick fox jumped over the fence twice per day, how many times did he jump in a week? A:", GreedyController())
+r_v = eng.generate("Q: Maya swam twice per day, how many times did she swim in a week? A:", GreedyController())
 assert r_v.success and r_v.output == [14] and "14" in r_v.text, r_v
 
 r_m = eng.generate("Q: Maya buys 12 books at 15 each and 8 pens at 4 each. Total cost? A:", GreedyController())
@@ -210,8 +212,6 @@ assert r_syn4.success and r_syn4.output == [2, 3] and "The roots are 2 and 3." i
 print("15. tightened skipped-branch validator + natural algorithm synonyms (gcd/divisor/denominator, sort, solve)  OK")
 
 # 16. Python <-> JS engine & CLI parity (empty prompt, stream top-5 + snapshots, unified --tool syntax)
-from tinyllmvm.cli import _parse_tool_spec
-
 r_empty = eng.generate("", GreedyController(), max_new=8)
 assert r_empty.error is None and r_empty.elapsed_ms > 0, r_empty
 
@@ -261,7 +261,7 @@ assert r_gcd_cmp.output == [1] and r_gcd_cmp.context_text == "gcd: 89 55 =>=1;" 
 print(f"17. ephemeral <exec> + <observe> compaction (gcd:89 55 -> '=1;' freed {r_gcd_cmp.compacted_tokens} tok; collatz freed {r_col.compacted_tokens} tok)  OK")
 
 # 18. Scratchpad references: <ref> <0..7> peeks locals directly (TEXT or EXEC mode, no stack effect)
-from tinyllmvm.isa import Interpreter, ACTION_ID as AID
+AID = ACTION_ID
 it_ref = Interpreter(tok)
 it_ref.locals[0] = 12345
 it_ref.locals[2] = -7
@@ -301,9 +301,6 @@ assert it_ref_skip.observations == [] and it_ref_skip.error is None
 assert it_ref_skip.skip_pending == "ref" and it_ref_skip.skip_buf == "3"
 
 # Generated peek family: trainer traces execute cleanly and compaction segments retain ref observations
-import random
-from tinyllmvm.tasks import make_task
-from train import expand_compacted_examples
 prng = random.Random(19)
 n_peek, saw_text_ref = 0, False
 for _ in range(40):
@@ -339,10 +336,7 @@ r_sum = eng.generate("sum: 12 34 =>", GreedyController())
 assert r_sum.output == [46] and r_sum.observations == ["=12;", "=34;", "=46;"], r_sum
 print(f"18. scratchpad <ref> context peeks (TEXT/EXEC mode, no stack effect, repeated slots, skipped-branch grammar, {n_peek} generated peek traces + compaction expansion + trained model recall/peek/sum)  OK")
 
-# 19. 256-deep stack (MAX_STACK=256, MAX_STEPS=2048) + deep-stack/1k-context task generator + large preset
-from tinyllmvm.isa import MAX_STACK, MAX_STEPS
-from tinyllmvm.deepstack import make_deep_task, make_vault_task
-from tinyllmvm.model import MODEL_PRESETS
+# 19. 256-deep stack (MAX_STACK=256, MAX_STEPS=2048) + 1k-context vault generator + large preset
 assert MAX_STACK == 256 and MAX_STEPS >= 1024, (MAX_STACK, MAX_STEPS)
 it_deep = Interpreter(tok, start_in_exec=True)
 peak_d = 0
@@ -369,49 +363,29 @@ try:
 except ValueError:
     pass
 
-deep_seen = {"max_stack": 0, "long": 0}
-rng_deep = random.Random(2026)
-for _ in range(24):
-    exd = make_deep_task(tok, rng_deep)
-    itx = Interpreter(tok, vocab_size=VOCAB_SIZE)
-    for tid, m in zip(exd["ids"], exd["loss_mask"]):
-        if not m or tid == EOS_ID:
-            continue
-        assert tid in set(itx.valid_ids()), (exd["kind"], tid)
-        itx.feed(tid)
-        assert itx.error is None, (exd["kind"], itx.error)
-        peak_d = max(peak_d, len(itx.stack))
-        deep_seen["max_stack"] = max(deep_seen["max_stack"], len(itx.stack))
-    resd = itx.result()
-    assert resd["out"] == exd["target"] and resd["faults"] == [] and all(o in itx.observations for o in exd["expect_obs"]), (exd["kind"], resd)
-    if len(exd["ids"]) > 256:
-        deep_seen["long"] += 1
-    for seg in expand_compacted_examples([exd]):
-        assert len(seg["ids"]) <= 1024
-assert deep_seen["max_stack"] > 16 and deep_seen["long"] > 0, deep_seen
 vpos = []
-for _ in range(12):
-    tv = make_vault_task(tok, random.Random(300 + _))
+for i_v in range(12):
+    tv = make_vault_task(tok, random.Random(300 + i_v))
     vpos.append(tv["marker_pos"])
     itv = Interpreter(tok, vocab_size=VOCAB_SIZE)
     for tid, m in zip(tv["ids"], tv["loss_mask"]):
-        if not m or tid == EOS_ID: continue
+        if not m or tid == EOS_ID:
+            continue
         assert tid in set(itv.valid_ids())
-        itv.feed(tid); assert itv.error is None
+        itv.feed(tid)
+        assert itv.error is None
     assert itv.result()["out"] == tv["target"] and tv["marker_pos"] > 0 and len(tv["ids"]) <= 1024
 assert max(vpos) > 256, vpos
 cfg_large = MODEL_PRESETS["large"]
 assert cfg_large["max_seq_len"] == 1024 and cfg_large["d_model"] == 256 and cfg_large["n_layers"] == 12
-print(f"19. 256-deep stack (push/fold to 512 steps, overflow mask, generator peak depth {deep_seen['max_stack']}, {deep_seen['long']}/24 traces >256 ctx, large preset ctx 1024)  OK")
+print(f"19. 256-deep stack (push/fold 512 steps, overflow mask), vault generator (max pos {max(vpos)} > 256), large preset ctx 1024  OK")
 
-# RAM/bitwise VM extension generator check (opt-in 1055 vocab; default engine stays 1049)
-from tinyllmvm.ramtasks import make_ram_task
-from tinyllmvm.isa import EXT_VOCAB_SIZE, EXT_ACTION_NAMES, ALL_ACTION_ID
+# 20. RAM/bitwise VM: task generator, live model execution, and vocab_size gating
 _ram_rng = random.Random(55)
 for _sp in ("train", "test"):
     for _ in range(10):
-        exr = make_ram_task(tok, _ram_rng, split=_sp, expand_fn=expand_compacted_examples)
-        itr = Interpreter(tok, vocab_size=EXT_VOCAB_SIZE)
+        exr = make_ram_task(tok, _ram_rng, split=_sp)
+        itr = Interpreter(tok, vocab_size=VOCAB_SIZE)
         for tid, m in zip(exr["ids"], exr["loss_mask"]):
             if not m or tid == EOS_ID:
                 continue
@@ -422,9 +396,11 @@ for _sp in ("train", "test"):
         assert rr["out"] == exr["target"] and not rr["in_exec"] and not rr["faults"], (exr, rr)
         for segr in expand_compacted_examples([exr]):
             assert len(segr["ids"]) <= 242
-from tinyllmvm.isa import Interpreter as _Interp
-_core_v_it = _Interp(tok, start_in_exec=True)
-for _n in EXT_ACTION_NAMES:
-    assert ALL_ACTION_ID[_n] not in set(_core_v_it.valid_ids())
+r_ram = eng.generate("ramset: 120 45 =>", GreedyController())
+assert r_ram.success and r_ram.output == [125] and eng.interp.ram[2:6] == [125, 40, 85, 6], (r_ram, eng.interp.ram[:6])
+_small_v_it = Interpreter(tok, start_in_exec=True, vocab_size=1049)
+for _n in ("<load>", "<store>", "<i32.and>", "<i32.or>", "<i32.xor>", "<i32.popcnt>"):
+    assert ACTION_ID[_n] not in set(_small_v_it.valid_ids())
+print("20. RAM/bitwise VM (task generator, live ramset RAM[2..5]=[125,40,85,6], vocab_size gating)  OK")
 
-print("\nAll 19 checks passed!")
+print("\nAll 20 checks passed!")

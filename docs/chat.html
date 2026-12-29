@@ -466,7 +466,7 @@
     <!-- Left Sidebar -->
     <aside id="sidebar" class="panel sidebar" aria-label="Examples and history">
       <div class="panel-head">
-        <a href="./chat.html" class="brand-mark"><span class="spark" aria-hidden="true">ts</span><span>tinyllmvm</span></a>
+        <a href="./chat.html" class="brand-mark"><span class="spark" aria-hidden="true">vm</span><span>tinyllmvm</span></a>
         <button id="btn-new-chat" type="button" class="btn sm">＋ New</button>
       </div>
 
@@ -487,8 +487,6 @@
         <a href="https://github.com/msanvido/tinyserve/blob/main/REPORT.md" target="_blank" rel="noopener">Report</a>
         <span>·</span>
         <a href="https://github.com/msanvido/tinyserve/blob/main/RELATED.md" target="_blank" rel="noopener">Papers</a>
-        <span>·</span>
-        <a href="./evaluation.html">Eval</a>
       </div>
     </aside>
 
@@ -525,7 +523,7 @@
           <button id="btn-run" type="submit" class="btn primary" disabled>Run</button>
         </form>
         <div class="composer-hint">
-          <span id="composer-model-hint">Single-turn runs · 100% local in-browser JS (987,392 params, 25 opcodes)</span>
+          <span id="composer-model-hint">Single-turn runs · 100% local in-browser JS (988,160 params, 31 opcodes)</span>
           <span class="hide-xs">Enter to run · Shift+Enter newline · Esc to stop</span>
         </div>
       </div>
@@ -535,20 +533,21 @@
     <aside id="settings" class="panel settings" aria-label="Run settings">
       <div class="panel-head">
         <span>Settings</span>
-        <span class="pill" id="pill-params">987K fp16</span>
+        <span class="pill" id="pill-params">988K fp16</span>
       </div>
 
       <div class="panel-scroll">
         <div>
+          <label class="field" style="margin-bottom:8px;">
+            <div class="field-row"><span>Model</span></div>
+            <select id="sel-model" style="font:inherit;font-size:0.8rem;padding:4px 8px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--text);">
+              <option value="">Tiny 1M · ctx 256</option>
+              <option value="_10m">Large 10.5M · ctx 1k</option>
+            </select>
+          </label>
           <div class="ctx-row">
             <span>Last turn context</span>
             <span id="ctx-readout">0 / 256</span>
-          <label style="font-size:0.75rem;">Model <select id="sel-model">
-            <option value="">Tiny 1M</option>
-            <option value="_10m">Large 10.5M</option>
-            <option value="_1m_vm">1M RAM-VM</option>
-            <option value="_10m_vm">10M RAM-VM</option>
-          </select></label>
           </div>
           <div class="ctx-bar"><div id="ctx-bar-fill" class="ctx-bar-fill"></div></div>
         </div>
@@ -777,7 +776,7 @@
       box.className = "welcome";
       box.innerHTML = `
         <h1>tinyllmvm</h1>
-        <p id="welcome-desc">A language model that executes a 25-opcode stack machine inline — running 100% locally in your browser.</p>
+        <p id="welcome-desc">A language model that executes a deterministic stack VM inline — running 100% locally in your browser.</p>
         <div class="starter-grid"></div>
         <details class="guide-box">
           <summary>What prompts work?</summary>
@@ -786,6 +785,7 @@
             <li><strong>Expressions &amp; bare imperatives:</strong> <code>expr: (12 + 34) * (20 - 8) =&gt;</code> · <code>compute the root of 4</code></li>
             <li><strong>Stack algorithms:</strong> <code>gcd: 89 55 =&gt;</code> · <code>quad: 1 -5 6 =&gt;</code> · <code>sort3: 74 12 50 =&gt;</code> · <code>collatz: 13 =&gt;</code></li>
             <li><strong>Binary search &amp; dynamic tools:</strong> <code>search: 0..63 =&gt;</code> · <code>&lt;call:test&gt;returns test value&lt;/call&gt; add 4 to the test value</code></li>
+            <li><strong>RAM &amp; bitwise VM:</strong> <code>ramset: 120 45 =&gt;</code> · <code>ramsum: 5 8 12 3 =&gt;</code> · <code>ramhist: 2 0 3 2 1 4 2 =&gt;</code></li>
             <li><strong>Free prose (stays in TEXT mode):</strong> <code>the quick fox jumped over</code></li>
           </ul>
         </details>
@@ -828,7 +828,7 @@
       const av = document.createElement("span");
       av.className = "spark";
       av.setAttribute("aria-hidden", "true");
-      av.textContent = "ts";
+      av.textContent = "vm";
       const body = document.createElement("div");
       body.className = "model-body";
 
@@ -880,9 +880,10 @@
         dom.thoughtBadge.textContent = res.output.length ? `out ${JSON.stringify(res.output)}` : "done";
         dom.thoughtBadge.className = "thought-badge pill ready";
       }
+      const maxCtx = engine ? engine.cfg.max_seq_len : 256;
       const parts = [];
       if (res.trace.length) parts.push(`Trace: ${escapeHtml(res.trace.join(" · "))}`);
-      parts.push(`Active context: ${res.contextPos} / 256`);
+      parts.push(`Active context: ${res.contextPos} / ${maxCtx}`);
       dom.thoughtMeta.innerHTML = parts.join(" &nbsp;|&nbsp; ");
     }
 
@@ -924,8 +925,9 @@
       inspectLink.href = `./index.html?${params.toString()}`;
       inspectLink.textContent = "Step in Inspector";
 
+      const maxCtx = engine ? engine.cfg.max_seq_len : 256;
       const meta = document.createElement("span");
-      meta.textContent = `${turn.computeMs.toFixed(0)}ms · ctx ${res.contextPos}/256`;
+      meta.textContent = `${turn.computeMs.toFixed(0)}ms · ctx ${res.contextPos}/${maxCtx}`;
 
       elActions.appendChild(copyBtn);
       elActions.appendChild(inspectLink);
@@ -1117,9 +1119,9 @@
       try {
         const t0 = performance.now();
         engine = await TinyEngine.load(".", suffix);
+        const meta = engine.meta;
         const dt = (performance.now() - t0).toFixed(0);
-        const meta = await fetch(`./model${suffix}.json`).then((r) => r.json());
-        const nparams = (meta.num_params || 987392);
+        const nparams = (meta.num_params || 988160);
         elPillParams.textContent = nparams >= 5_000_000 ? `${(nparams / 1e6).toFixed(1)}M fp16` : `${Math.round(nparams / 1000)}K fp16`;
         elModelHint.textContent = `Single-turn runs · 100% local in-browser JS (${nparams.toLocaleString("en-US")} params, ${meta.action_names.length} opcodes, ctx ${engine.cfg.max_seq_len})`;
         elStatus.textContent = `Ready · ${dt}ms`;

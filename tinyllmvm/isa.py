@@ -1,6 +1,6 @@
-"""Action tokens on a scratchpad — a tiny WebAssembly-flavoured ISA.
+"""Action tokens on a scratchpad — a tiny WebAssembly-flavoured stack & RAM VM.
 
-Vocab = 1024 BPE text tokens + 25 action tokens (ids 1024..1048):
+Vocab = 1024 BPE text tokens + 31 action tokens (ids 1024..1054):
 
   Mode switch:
     <exec>                     enter execution mode (starts an ISA block)
@@ -13,20 +13,16 @@ Vocab = 1024 BPE text tokens + 25 action tokens (ids 1024..1048):
     <i32.div> <i32.rem>        exact truncating div/rem toward 0 (traps =ERR:div0; if b == 0)
     <i32.sqrt>                 integer square root isqrt(x) (traps =ERR:neg; if x < 0)
     <i32.pow>                  exact integer a ** b (traps =ERR:neg; if b < 0, =ERR:ovf; on overflow)
+    <i32.and> <i32.or> <i32.xor> <i32.popcnt>   signed-32-bit bitwise ALU + 32-bit popcount
     <i32.eqz> <i32.lt>         comparisons -> 0/1  (eqz: x==0 ; lt: a<b)
-    <dup> <drop> <swap>        stack manipulation
+    <dup> <drop> <swap>        stack manipulation (capacity 256)
 
-  Optional VM extension (ids 1049..1054, EXT_VOCAB_SIZE=1055, opt-in via vocab_size):
-    <load> <store>   256-word persistent i32 RAM (<load>: pop addr -> push ram[addr];
-                     <store>: pop val, pop addr -> ram[addr] = val). Persists across <end>/compaction.
-    <i32.and> <i32.or> <i32.xor> <i32.popcnt>   signed-32-bit bitwise ALU + 32-bit popcount.
-
-  Scratchpad (8 persistent i32 locals):
+  Persistent scratchpad (8 locals + 256-word i32 RAM, both survive <end> compaction):
     <local.get> <0..7>         push locals[idx]
     <local.set> <0..7>         locals[idx] = pop()
-    <ref> <0..7>               context peek: read locals[idx] directly (no stack pop/push) and
-                               inject "=locals[idx];" into context (not user output; kept on <end>).
-                               Valid in both TEXT and EXEC mode; repeat to reference multiple slots.
+    <ref> <0..7>               context peek: inject "=locals[idx];" directly into context (no stack touch; TEXT or EXEC)
+    <load>                     pop addr -> push ram[addr] (bounds-checked 0..255)
+    <store>                    pop val, pop addr -> ram[addr] = val (bounds-checked 0..255)
 
   Unified pluggable tools:
     <call> <name>              invoke any registered tool (0-arg or 1-arg via inspect.signature,
@@ -60,23 +56,12 @@ ACTION_NAMES = [
     "<exec>", "<dup>", "<i32.neg>", "<i32.rem>",
     "<i32.sqrt>", "<i32.pow>", "<i32.abs>", "<swap>", "<call>", "<observe>",
     "<ref>",
-]
-ACTION_ID = {n: BASE + i for i, n in enumerate(ACTION_NAMES)}
-ID_ACTION = {v: k for k, v in ACTION_ID.items()}
-VOCAB_SIZE = BASE + len(ACTION_NAMES)          # 1049 (core 25-opcode ISA)
-
-# Optional memory / bitwise VM extension (ids 1049..1054, EXT_VOCAB_SIZE = 1055).
-# Disabled unless vocab_size >= opcode id + 1 (e.g. Interpreter(..., vocab_size=EXT_VOCAB_SIZE)).
-# RAM persists across <exec> blocks and compaction, decoupling state from context tokens.
-EXT_ACTION_NAMES = [
     "<load>", "<store>",
     "<i32.and>", "<i32.or>", "<i32.xor>", "<i32.popcnt>",
 ]
-ALL_ACTION_NAMES = ACTION_NAMES + EXT_ACTION_NAMES
-EXT_ACTION_ID = {n: BASE + len(ACTION_NAMES) + i for i, n in enumerate(EXT_ACTION_NAMES)}
-ALL_ACTION_ID = {**ACTION_ID, **EXT_ACTION_ID}
-ALL_ID_ACTION = {v: k for k, v in ALL_ACTION_ID.items()}
-EXT_VOCAB_SIZE = BASE + len(ALL_ACTION_NAMES)  # 1055
+ACTION_ID = {n: BASE + i for i, n in enumerate(ACTION_NAMES)}
+ID_ACTION = {v: k for k, v in ACTION_ID.items()}
+VOCAB_SIZE = BASE + len(ACTION_NAMES)          # 1055 (1024 BPE + 31 VM opcodes)
 
 RAM_SIZE = 256
 N_LOCALS = 8
@@ -230,7 +215,7 @@ class Interpreter:
     def piece(self, tid: int) -> str:
         tid = int(tid)
         if tid >= BASE:
-            return ALL_ID_ACTION.get(tid, "<?>")
+            return ID_ACTION.get(tid, "<?>")
         return self.tok.decode([tid])
 
     def decode(self, ids) -> str:
@@ -430,9 +415,6 @@ class Interpreter:
             self.trace.append(f"print {x}")
             self.observations.append(f"={x};")
             self._obs_keep.append(True)
-        elif name == "<ref>":
-            self.pending = "ref"
-            self.buf = ""
         elif name == "<load>":
             addr = self._pop()
             if not (0 <= addr < RAM_SIZE):
@@ -505,7 +487,7 @@ class Interpreter:
 
         # ---- EXECUTION MODE ----
         if tid >= BASE:
-            name = ALL_ID_ACTION.get(tid)
+            name = ID_ACTION.get(tid)
             if name is None:
                 self.error = "unknown action"
                 return True
@@ -685,7 +667,7 @@ class Interpreter:
                 allowed = list(ctoks)
             else:
                 allowed = []
-            for name, aid in ALL_ACTION_ID.items():
+            for name, aid in ACTION_ID.items():
                 if aid >= self.vocab_size:
                     continue
                 if name == "<exec>":
@@ -747,7 +729,7 @@ class Interpreter:
                 return list(LOCAL_DIGIT_IDS)
 
         allowed: list[int] = list(prefix_tokens)
-        for name, aid in ALL_ACTION_ID.items():
+        for name, aid in ACTION_ID.items():
             if aid >= self.vocab_size:
                 continue
             if name == "<exec>":
@@ -755,26 +737,16 @@ class Interpreter:
             elif name in ("<i32.const>", "<local.get>"):
                 if eff_depth < MAX_STACK:
                     allowed.append(aid)
-            elif name == "<load>":
-                # <load> pops addr and pushes ram[addr] (net depth 0 -> requires an address on stack)
-                if 1 <= eff_depth:
-                    allowed.append(aid)
             elif name == "<dup>":
                 if 1 <= eff_depth < MAX_STACK:
                     allowed.append(aid)
-            elif name == "<swap>":
+            elif name in BINARY_OPS or name in ("<store>", "<swap>"):
                 if eff_depth >= 2:
                     allowed.append(aid)
-            elif name == "<local.set>":
+            elif name in UNARY_OPS or name in ("<drop>", "<observe>", "<print>", "<local.set>", "<load>"):
                 if eff_depth >= 1:
                     allowed.append(aid)
-            elif name in BINARY_OPS or name == "<store>":
-                if eff_depth >= 2:
-                    allowed.append(aid)
-            elif name in UNARY_OPS or name in ("<drop>", "<observe>", "<print>"):
-                if eff_depth >= 1:
-                    allowed.append(aid)
-            elif name == "<ref>":
+            elif name in ("<ref>", "<end>"):
                 allowed.append(aid)
             elif name == "<call>":
                 if self._has_callable_tool(eff_depth, eff_calls):
@@ -785,8 +757,6 @@ class Interpreter:
             elif name == "<else>":
                 if self.frames and not self.frames[-1]["in_else"]:
                     allowed.append(aid)
-            elif name == "<end>":
-                allowed.append(aid)
         return allowed
 
     def mask(self, vocab_size: int | None = None):

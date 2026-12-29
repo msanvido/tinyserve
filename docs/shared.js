@@ -44,8 +44,13 @@ export const EXAMPLES = [
   },
   {
     label: "Verbal OOD (twice × week)",
-    prompt: "Q: the quick fox jumped over the fence twice per day, how many times did he jump in a week? A:",
+    prompt: "Q: Maya swam twice per day, how many times did she swim in a week? A:",
     note: "'twice' and 'week' were never paired in training — composes 2 × 7 = 14 zero-shot.",
+  },
+  {
+    label: "RAM Bitwise (<store>/<load>)",
+    prompt: "ramset: 120 45 =>",
+    note: "Stores operands in persistent 256-word i32 RAM, computes OR/AND/XOR/popcnt into RAM[2..5], and prints the union.",
   },
   {
     label: "Scratchpad <ref> Peek",

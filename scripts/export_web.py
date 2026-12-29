@@ -1,6 +1,7 @@
 """Export weights/fc.pt + weights/tokenizer.json to a compact static web bundle in docs/.
 
-    python export_web.py
+    python scripts/export_web.py
+    python scripts/export_web.py --weights weights_10m --suffix _10m
 
 Outputs:
   - docs/model.bin      : raw IEEE-754 float16 weights (~1.88 MB, tied embeddings stored once)
@@ -16,10 +17,13 @@ import argparse
 import json
 import os
 import shutil
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import torch
 
-from tinyllmvm.isa import ALL_ACTION_NAMES, BASE
+from tinyllmvm.isa import ACTION_NAMES, BASE
 from tinyllmvm.model import Config, Transformer
 
 
@@ -61,7 +65,7 @@ def export(weights_dir: str = "weights", out_dir: str = "docs", suffix: str = ""
         "config": cfg.__dict__,
         "num_params": sum(p.numel() for p in model.parameters()),
         "base_vocab": BASE,
-        "action_names": ALL_ACTION_NAMES[:max(0, cfg.vocab_size - BASE)],
+        "action_names": ACTION_NAMES[:max(0, cfg.vocab_size - BASE)],
         "compact_exec": bool(ck.get("compact_exec", False)),
         "total_bytes": byte_offset,
         "tensors": manifest,

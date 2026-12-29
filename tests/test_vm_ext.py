@@ -26,14 +26,13 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tinyllmvm import TinyEngine
-from tinyllmvm.isa import (
-    ALL_ACTION_ID, EXT_ACTION_NAMES, EXT_VOCAB_SIZE, RAM_SIZE, VOCAB_SIZE, Interpreter,
-)
+from tinyllmvm.isa import ACTION_ID, RAM_SIZE, VOCAB_SIZE, Interpreter
 from tinyllmvm.tokenizer import BPETokenizer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 tok = BPETokenizer.load(os.path.join(ROOT, "weights", "tokenizer.json"))
-A = ALL_ACTION_ID
+A = ACTION_ID
+RAM_OPS = ("<load>", "<store>", "<i32.and>", "<i32.or>", "<i32.xor>", "<i32.popcnt>")
 
 
 def push(v: int) -> list[int]:
@@ -57,21 +56,21 @@ def feed_model_tokens(it: Interpreter, tokens: list[int]):
 
 
 # ------------------------------------------------------------------ 1-3: gating, RAM, bitwise
-core_it = Interpreter(tok, start_in_exec=True)  # default vocab_size=1049
-for name in EXT_ACTION_NAMES:
+core_it = Interpreter(tok, start_in_exec=True, vocab_size=1049)
+for name in RAM_OPS:
     assert A[name] not in core_it.valid_ids(), f"{name} leaked into 1049-vocab valid_ids()"
 
-ext_it = Interpreter(tok, start_in_exec=True, vocab_size=EXT_VOCAB_SIZE)
-assert ext_it.vocab_size == EXT_VOCAB_SIZE and EXT_VOCAB_SIZE == 1055
+ext_it = Interpreter(tok, start_in_exec=True)
+assert ext_it.vocab_size == VOCAB_SIZE and VOCAB_SIZE == 1055
 assert A["<load>"] not in set(ext_it.valid_ids()), "<load> pops an address -> invalid on empty stack"
 assert A["<store>"] not in set(ext_it.valid_ids()), "<store> should require stack depth >= 2"
 feed_model_tokens(ext_it, push(3) + push(7))
 vids = set(ext_it.valid_ids())
-for name in EXT_ACTION_NAMES:
-    assert A[name] in vids, f"{name} missing from extended vocab valid_ids() at stack depth 2"
+for name in RAM_OPS:
+    assert A[name] in vids, f"{name} missing from 1055-vocab valid_ids() at stack depth 2"
 
 # RAM persistence across top-level <end> and fresh <exec>
-it = Interpreter(tok, vocab_size=EXT_VOCAB_SIZE)
+it = Interpreter(tok)
 feed_model_tokens(it, [A["<exec>"]] + st_addr_val(10, 37) + push(99) + [A["<print>"], A["<end>"]])
 assert not it.in_exec and it.out == [99] and it.ram[10] == 37
 assert it.pop_observations_meta() == [("=99;", True)]
@@ -83,18 +82,18 @@ feed_model_tokens(it, prog2)
 assert it.ram[20] == 42 and it.out == [99, 42] and not it.in_exec and not it.error, (it.ram[20], it.out, it.error)
 
 # RAM bounds checks (<load> at RAM_SIZE, <store> at RAM_SIZE)
-it_oob = Interpreter(tok, start_in_exec=True, vocab_size=EXT_VOCAB_SIZE)
+it_oob = Interpreter(tok, start_in_exec=True)
 for tid in push(RAM_SIZE) + [A["<load>"]]:
     it_oob.feed(tid)
 assert it_oob.error is not None and "out of range" in it_oob.error, it_oob.error
 
-it_oob2 = Interpreter(tok, start_in_exec=True, vocab_size=EXT_VOCAB_SIZE)
+it_oob2 = Interpreter(tok, start_in_exec=True)
 for tid in push(RAM_SIZE) + push(7) + [A["<store>"]]:
     it_oob2.feed(tid)
 assert it_oob2.error is not None and "out of range" in it_oob2.error, it_oob2.error
 
 # Bitwise semantics (signed 32-bit wrap + popcount)
-it_bw = Interpreter(tok, start_in_exec=True, vocab_size=EXT_VOCAB_SIZE)
+it_bw = Interpreter(tok, start_in_exec=True)
 bw_prog = (
     push(-1) + push(255) + [A["<i32.and>"]]
     + push(-1) + [A["<i32.popcnt>"]]
@@ -158,7 +157,7 @@ for i in range(2, LIMIT, 2):
     expected_even_xor ^= expected_flags[i]
 
 n_blocks = len(chunks)
-it_sieve = Interpreter(tok, vocab_size=EXT_VOCAB_SIZE)
+it_sieve = Interpreter(tok)
 feed_model_tokens(it_sieve, sieve_model_tokens)
 assert it_sieve.ram[:LIMIT] == expected_flags, "standalone sieve RAM mismatch"
 assert it_sieve.out[-2:] == [len(expected_primes), expected_even_xor], it_sieve.out
@@ -171,43 +170,43 @@ print(f"4. Multi-block Sieve of Eratosthenes in RAM: {n_blocks} stages, {len(sie
 import torch
 from tinyllmvm.model import Config, Transformer
 
-tmp_dir = tempfile.mkdtemp(prefix="vm_ext_engine_")
-shutil.copyfile(os.path.join(ROOT, "weights", "tokenizer.json"), os.path.join(tmp_dir, "tokenizer.json"))
-cfg = Config(vocab_size=EXT_VOCAB_SIZE, d_model=64, n_layers=2, n_heads=4, d_ff=192, max_seq_len=1024)
-torch.manual_seed(0)
-model = Transformer(cfg)
-torch.save({"model": model.state_dict(), "config": cfg.__dict__, "compact_exec": True}, os.path.join(tmp_dir, "fc.pt"))
+with tempfile.TemporaryDirectory(prefix="vm_ext_engine_") as tmp_dir:
+    shutil.copyfile(os.path.join(ROOT, "weights", "tokenizer.json"), os.path.join(tmp_dir, "tokenizer.json"))
+    cfg = Config(vocab_size=VOCAB_SIZE, d_model=64, n_layers=2, n_heads=4, d_ff=192, max_seq_len=1024)
+    torch.manual_seed(0)
+    model = Transformer(cfg)
+    torch.save({"model": model.state_dict(), "config": cfg.__dict__, "compact_exec": True}, os.path.join(tmp_dir, "fc.pt"))
 
-class ScriptedController:
-    def __init__(self, tokens):
-        self.tokens = list(tokens)
-    def bind(self, engine, seed):
-        pass
-    def next_token(self, logits, new_ids, mask):
-        assert self.tokens, "controller ran out of scripted tokens"
-        t = self.tokens.pop(0)
-        assert mask is not None and bool(mask[t]), f"engine grammar mask blocked scripted token {t}"
-        return t
+    class ScriptedController:
+        def __init__(self, tokens):
+            self.tokens = list(tokens)
+        def bind(self, engine, seed):
+            pass
+        def next_token(self, logits, new_ids, mask):
+            assert self.tokens, "controller ran out of scripted tokens"
+            t = self.tokens.pop(0)
+            assert mask is not None and bool(mask[t]), f"engine grammar mask blocked scripted token {t}"
+            return t
 
-eng_tokens = sieve_model_tokens + [tok.special_id]
-eng = TinyEngine(tmp_dir)
-r = eng.generate("compute primes =>", ScriptedController(eng_tokens), max_new=4000, constrained=True)
-assert r.error is None and r.success, (r.error, r.truncated, r.text[-100:])
-assert r.output[-2:] == [len(expected_primes), expected_even_xor], r.output
-# Context compaction must have reclaimed far more tokens than remain active despite >1400 emitted tokens
-assert r.context_pos < 400 and r.compacted_tokens > 800, (r.context_pos, r.compacted_tokens)
-assert eng.interp.ram[:LIMIT] == expected_flags, "engine RAM lost across compacted blocks"
-print(f"5. TinyEngine (1055 vocab) constrained decode + per-block compaction: {len(sieve_model_tokens)} emitted -> context {r.context_pos} pos (-{r.compacted_tokens} evicted), RAM intact  OK")
+    eng_tokens = sieve_model_tokens + [tok.special_id]
+    eng = TinyEngine(tmp_dir)
+    r = eng.generate("compute primes =>", ScriptedController(eng_tokens), max_new=4000, constrained=True)
+    assert r.error is None and r.success, (r.error, r.truncated, r.text[-100:])
+    assert r.output[-2:] == [len(expected_primes), expected_even_xor], r.output
+    # Context compaction must have reclaimed far more tokens than remain active despite >1400 emitted tokens
+    assert r.context_pos < 400 and r.compacted_tokens > 800, (r.context_pos, r.compacted_tokens)
+    assert eng.interp.ram[:LIMIT] == expected_flags, "engine RAM lost across compacted blocks"
+    print(f"5. TinyEngine (1055 vocab) constrained decode + per-block compaction: {len(sieve_model_tokens)} emitted -> context {r.context_pos} pos (-{r.compacted_tokens} evicted), RAM intact  OK")
 
 
 # ------------------------------------------------------------------ 6: Python <-> JS exact interpreter parity
 JS_RUNNER = r"""
 import fs from "node:fs";
-import { BPETokenizer, Interpreter, EXT_VOCAB_SIZE } from "./docs/tinyllmvm.js";
+import { BPETokenizer, Interpreter, VOCAB_SIZE } from "./docs/tinyllmvm.js";
 const tokens = JSON.parse(fs.readFileSync(0, "utf8"));
 const tokData = JSON.parse(fs.readFileSync("./weights/tokenizer.json", "utf8"));
 const tok = new BPETokenizer(tokData.merges, tokData.vocab_size);
-const it = new Interpreter(tok, null, false, EXT_VOCAB_SIZE);
+const it = new Interpreter(tok, null, false, VOCAB_SIZE);
 for (const tid of tokens) {
   const valid = new Set(it.validIds());
   if (!valid.has(tid)) { console.error("JS invalid token", tid); process.exit(2); }

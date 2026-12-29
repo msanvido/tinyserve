@@ -21,6 +21,8 @@ jobs:
           pip install -e .
       - name: Python quick tests
         run: python tests/test_quick.py
+      - name: VM extension tests
+        run: python tests/test_vm_ext.py
       - name: JS interpreter tests
         run: node tests/test_js.mjs
       - name: Python <-> JS exact parity tests
@@ -30,4 +32,4 @@ jobs:
       - name: Bench
         run: python bench.py
       - name: Riddles
-        run: python eval_riddles.py
+        run: python scripts/eval_riddles.py

@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 import torch
 import torch.nn.functional as F
 
-from .isa import ALL_ID_ACTION, BASE, Interpreter
+from .isa import BASE, ID_ACTION, Interpreter
 from .model import Config, Transformer, apply_rope
 from .tokenizer import BPETokenizer
 
@@ -80,7 +80,7 @@ class TinyEngine:
     # ------------------------------------------------------------------ pieces / text
     def piece(self, tid: int) -> str:
         tid = int(tid)
-        return ALL_ID_ACTION[tid] if tid >= BASE else self.tok.decode([tid])
+        return ID_ACTION[tid] if tid >= BASE else self.tok.decode([tid])
 
     def decode(self, ids) -> str:
         return "".join(self.piece(int(i)) for i in ids)

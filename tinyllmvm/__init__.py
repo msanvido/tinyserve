@@ -1,5 +1,5 @@
 from .engine import TinyEngine, GenResult, KVCache
-from .controllers import GreedyController, SamplingController, GoalGreedyController, MustPrintGuard
+from .controllers import GreedyController, SamplingController
 from .isa import (
     ACTION_NAMES, ACTION_ID, ID_ACTION, VOCAB_SIZE, BASE,
     Interpreter, DEFAULT_TOOLS, make_probe_oracle,
@@ -9,7 +9,7 @@ from .model import Config, Transformer
 
 __all__ = [
     "TinyEngine", "GenResult", "KVCache",
-    "GreedyController", "SamplingController", "GoalGreedyController", "MustPrintGuard",
+    "GreedyController", "SamplingController",
     "Interpreter", "ACTION_NAMES", "ACTION_ID", "ID_ACTION", "VOCAB_SIZE", "BASE",
     "DEFAULT_TOOLS", "make_probe_oracle",
     "BPETokenizer", "Config", "Transformer",

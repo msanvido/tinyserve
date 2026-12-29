@@ -343,7 +343,7 @@
 <body>
   <header class="topbar">
     <div class="topbar-left">
-      <a href="./chat.html" class="brand-mark"><span class="spark" aria-hidden="true">ts</span><span>tinyllmvm</span></a>
+      <a href="./chat.html" class="brand-mark"><span class="spark" aria-hidden="true">vm</span><span>tinyllmvm</span></a>
       <nav class="view-tabs" aria-label="Views">
         <a href="./chat.html">Chat</a>
         <a href="./index.html" aria-current="page">Inspector</a>
@@ -358,8 +358,6 @@
         <a href="https://github.com/msanvido/tinyserve/blob/main/REPORT.md" target="_blank" rel="noopener">Report</a>
         <span>·</span>
         <a href="https://github.com/msanvido/tinyserve/blob/main/RELATED.md" target="_blank" rel="noopener">Papers</a>
-        <span>·</span>
-        <a href="./evaluation.html">Evaluation</a>
       </div>
       <button id="btn-theme" type="button" class="icon-btn theme-toggle" title="Toggle light/dark theme" aria-label="Toggle light or dark theme">
         <span class="icon-sun" aria-hidden="true">☀</span>
@@ -372,13 +370,11 @@
     <section class="card" aria-label="Prompt and controls">
       <div class="card-head">
         <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;">
-          <h1 class="card-title" id="card-title">Token-by-Token Inspector (987,392 params · 25 opcodes · local JS)</h1>
+          <h1 class="card-title" id="card-title">Token-by-Token Inspector (988,160 params · 31 opcodes · local JS)</h1>
           <label style="font-size:0.8rem;color:var(--muted);">Model
             <select id="sel-model" style="font:inherit;padding:2px 6px;border-radius:6px;border:1px solid var(--border,#ccc);background:var(--bg,#fff);color:inherit;">
               <option value="">Tiny 1M · ctx 256</option>
               <option value="_10m">Large 10.5M · ctx 1k</option>
-              <option value="_1m_vm">1M RAM-VM · vocab 1055</option>
-              <option value="_10m_vm">10M RAM-VM · ctx 1k</option>
             </select>
           </label>
         </div>
@@ -502,7 +498,7 @@
         <section class="card" aria-label="Stack machine state">
           <div class="card-head">
             <h2 class="card-title">Scratchpad Stack (i32)</h2>
-            <span id="stack-depth" class="pill">depth 0 / 16</span>
+            <span id="stack-depth" class="pill">depth 0 / 256</span>
           </div>
           <div id="stack-list" class="stack-list">
             <div class="stack-empty">Stack is empty</div>
@@ -604,7 +600,7 @@
     }
 
     function renderStack(stack) {
-      elStackDepth.textContent = `depth ${stack.length} / 16`;
+      elStackDepth.textContent = `depth ${stack.length} / 256`;
       elStackList.innerHTML = "";
       if (!stack.length) {
         elStackList.innerHTML = `<div class="stack-empty">Stack is empty</div>`;
@@ -861,7 +857,7 @@
         elModePill.textContent = "ERROR";
         elModePill.className = "pill err";
       } else if (finalRes.truncated) {
-        elStStatus.textContent = "truncated (max 256 pos)";
+        elStStatus.textContent = `truncated (max ${engine.cfg.max_seq_len} pos)`;
         elModePill.textContent = "DONE";
         elModePill.className = "pill";
       } else {
@@ -979,8 +975,6 @@
     const elCardTitle = document.getElementById("card-title");
     const qsInit = new URLSearchParams(window.location.search);
     if (qsInit.get("model") === "10m" || qsInit.get("model") === "_10m") elModelSel.value = "_10m";
-    if (qsInit.get("model") === "ram" || qsInit.get("model") === "_1m_vm") elModelSel.value = "_1m_vm";
-    if (qsInit.get("model") === "10mram" || qsInit.get("model") === "_10m_vm") elModelSel.value = "_10m_vm";
 
     async function loadModel(suffix) {
       btnStream.disabled = true; btnStep.disabled = true; btnInstant.disabled = true;
@@ -989,11 +983,11 @@
       elStatus.className = "pill hide-sm";
       try {
         const t0 = performance.now();
-        const meta = await fetch(`./model${suffix}.json`).then((r) => r.json());
         engine = await TinyEngine.load(".", suffix);
+        const meta = engine.meta;
         const dt = (performance.now() - t0).toFixed(0);
         const mb = (meta.total_bytes / (1024 * 1024)).toFixed(2);
-        const nparams = (meta.num_params || 987392).toLocaleString("en-US");
+        const nparams = (meta.num_params || 988160).toLocaleString("en-US");
         elCardTitle.textContent = `Token-by-Token Inspector (${nparams} params · ${meta.action_names.length} opcodes · ctx ${meta.config.max_seq_len} · local JS)`;
         elStatus.textContent = `Ready · ${nparams} params · ${mb} MB · ${dt}ms`;
         elStatus.className = "pill ready hide-sm";

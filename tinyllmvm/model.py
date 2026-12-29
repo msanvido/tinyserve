@@ -1,12 +1,12 @@
 """The model: a Llama-style transformer in two presets (MODEL_PRESETS).
 
-  tiny  (default): 987,392 params at vocab 1049 (128d, 4 layers, ctx 256) -> weights/
-  large          : 10,498,560 params at vocab 1049 (256d, 12 layers, ctx 1024) -> weights_10m/
+  tiny  (default): 988,160 params at vocab 1055 (128d, 4 layers, ctx 256) -> weights/
+  large          : 10,500,096 params at vocab 1055 (256d, 12 layers, ctx 1024) -> weights_10m/
 
     token embedding -> N x [ RMSNorm -> causal self-attention (RoPE) -> residual
                              RMSNorm -> SwiGLU MLP -> residual ] -> RMSNorm -> lm_head -> logits
 
-Vocab 1049 = 1024 BPE text tokens + 25 action tokens (see isa.py). Parameter names match
+Vocab 1055 = 1024 BPE text tokens + 31 VM action tokens (see isa.py). Parameter names match
 HuggingFace LlamaForCausalLM. Forward pass only — inference lives in engine.py.
 """
 from __future__ import annotations

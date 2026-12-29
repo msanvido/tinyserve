@@ -1,13 +1,13 @@
 /**
- * tinyllmvm.js — Pure-JavaScript real neural-network inference engine for tinyllmvm v4.
+ * tinyllmvm.js — Pure-JavaScript inference engine for tinyllmvm.
  *
  * Zero dependencies. Runs identically in modern browsers (ES modules) and Node.js:
  *   - BPETokenizer   : byte-level BPE matching tinyllmvm/tokenizer.py
- *   - TinyModel      : 4-layer Llama transformer (RoPE, RMSNorm, SwiGLU, tied embeddings)
- *                      loading raw IEEE-754 fp16 weights (~1.88 MB) from docs/model.bin
- *   - Interpreter    : 25-opcode WebAssembly-flavoured stack machine + static grammar validator
- *                      (mode-switched <exec>...<end>, <ref> scratchpad context peeks, exact
- *                       BigInt-checked i32, observable faults, and unified <call> <name> tools)
+ *   - TinyModel      : Llama-style transformer (RoPE, RMSNorm, SwiGLU, tied embeddings)
+ *                      loading raw IEEE-754 fp16 weights from docs/model*.bin
+ *   - Interpreter    : 31-opcode stack & RAM VM (256-word persistent i32 RAM, bitwise ALU,
+ *                      static grammar validator, BigInt-checked i32, observable faults,
+ *                      <ref> scratchpad peeks, and unified <call> <name> tools)
  *   - TinyEngine     : live streaming decode loop yielding tokens, observations, stack/locals,
  *                      and top-5 next-token probabilities for real-time visualization.
  */
@@ -22,21 +22,12 @@ export const ACTION_NAMES = [
   "<exec>", "<dup>", "<i32.neg>", "<i32.rem>",
   "<i32.sqrt>", "<i32.pow>", "<i32.abs>", "<swap>", "<call>", "<observe>",
   "<ref>",
-];
-export const ACTION_ID = Object.fromEntries(ACTION_NAMES.map((n, i) => [n, BASE + i]));
-export const ID_ACTION = Object.fromEntries(ACTION_NAMES.map((n, i) => [BASE + i, n]));
-export const VOCAB_SIZE = BASE + ACTION_NAMES.length; // 1049
-
-// Optional memory / bitwise VM extension (ids 1049..1054, EXT_VOCAB_SIZE = 1055)
-export const EXT_ACTION_NAMES = [
   "<load>", "<store>",
   "<i32.and>", "<i32.or>", "<i32.xor>", "<i32.popcnt>",
 ];
-export const ALL_ACTION_NAMES = [...ACTION_NAMES, ...EXT_ACTION_NAMES];
-export const EXT_ACTION_ID = Object.fromEntries(EXT_ACTION_NAMES.map((n, i) => [n, BASE + ACTION_NAMES.length + i]));
-export const ALL_ACTION_ID = { ...ACTION_ID, ...EXT_ACTION_ID };
-export const ALL_ID_ACTION = Object.fromEntries(ALL_ACTION_NAMES.map((n, i) => [BASE + i, n]));
-export const EXT_VOCAB_SIZE = BASE + ALL_ACTION_NAMES.length; // 1055
+export const ACTION_ID = Object.fromEntries(ACTION_NAMES.map((n, i) => [n, BASE + i]));
+export const ID_ACTION = Object.fromEntries(ACTION_NAMES.map((n, i) => [BASE + i, n]));
+export const VOCAB_SIZE = BASE + ACTION_NAMES.length; // 1055
 const RAM_SIZE = 256;
 
 const N_LOCALS = 8;
@@ -57,6 +48,10 @@ const BINARY_OPS = new Set([
   "<i32.and>", "<i32.or>", "<i32.xor>",
 ]);
 const UNARY_OPS = new Set(["<i32.eqz>", "<i32.neg>", "<i32.sqrt>", "<i32.abs>", "<i32.popcnt>"]);
+const IMM_KIND = {
+  "<i32.const>": "const", "<local.get>": "get", "<local.set>": "set",
+  "<call>": "call", "<ref>": "ref",
+};
 
 // ------------------------------------------------------------------ IEEE-754 float16 decode
 function f16ToF32(h) {
@@ -207,7 +202,7 @@ export const DEFAULT_TOOLS = {
   probe: makeProbeOracle(42),
 };
 
-// ------------------------------------------------------------------ 25-Opcode Stack Interpreter
+// ------------------------------------------------------------------ 31-Opcode Stack & RAM Interpreter
 export class Interpreter {
   constructor(tok, tools = null, startInExec = false, vocabSize = VOCAB_SIZE) {
     this.tok = tok;
@@ -248,7 +243,7 @@ export class Interpreter {
   }
 
   piece(tid) {
-    return tid >= BASE ? (ALL_ID_ACTION[tid] || "<?>") : this.tok.decode([tid]);
+    return tid >= BASE ? (ID_ACTION[tid] || "<?>") : this.tok.decode([tid]);
   }
 
   decode(ids) {
@@ -346,11 +341,11 @@ export class Interpreter {
   }
 
   _exec(name) {
-    if (name === "<i32.const>") { this.pending = "const"; this.buf = ""; }
-    else if (name === "<local.get>") { this.pending = "get"; this.buf = ""; }
-    else if (name === "<local.set>") { this.pending = "set"; this.buf = ""; }
-    else if (name === "<call>") { this.pending = "call"; this.callIds = []; }
-    else if (name === "<dup>") {
+    if (name in IMM_KIND) {
+      this.pending = IMM_KIND[name];
+      if (this.pending === "call") this.callIds = [];
+      else this.buf = "";
+    } else if (name === "<dup>") {
       if (!this.stack.length) throw new Error("stack underflow");
       this._push(this.stack[this.stack.length - 1]);
     } else if (name === "<drop>") { this._pop(); }
@@ -404,9 +399,6 @@ export class Interpreter {
       this.trace.push(`print ${x}`);
       this.observations.push(`=${x};`);
       this._obsKeep.push(true);
-    } else if (name === "<ref>") {
-      this.pending = "ref";
-      this.buf = "";
     } else if (name === "<load>") {
       const addr = this._pop();
       if (addr < 0 || addr >= RAM_SIZE) throw new Error(`memory address out of range: ${addr}`);
@@ -437,18 +429,35 @@ export class Interpreter {
     }
   }
 
+  _appendDigit(tid, kind, skipped) {
+    const p = this.tok.decode([tid]);
+    const ctx = skipped ? " in skipped branch" : "";
+    if (p.length !== 1 || p < "0" || p > "9") { this.error = `expected digit${ctx}, got '${p}'`; return true; }
+    const buf = skipped ? this.skipBuf : this.buf;
+    const isLocal = kind === "get" || kind === "set" || kind === "ref";
+    const maxLen = isLocal ? 1 : MAX_DIGITS;
+    if (buf.length >= maxLen || (kind === "const" && buf === "0")) {
+      this.error = `immediate too long${ctx}`; return true;
+    }
+    if (isLocal && parseInt(p, 10) >= N_LOCALS) {
+      this.error = `local index out of range${ctx}: ${p}`; return true;
+    }
+    if (skipped) {
+      this.skipBuf += p;
+    } else {
+      this.buf += p;
+      if (kind === "ref" && !this._finishImm()) return true;
+    }
+    return false;
+  }
+
   feed(tid) {
     if (this.error !== null) return true;
 
     if (!this.inExec) {
       if (this.pending === "ref") {
         if (tid >= BASE) { this.error = "expected digit for <ref> in text mode"; return true; }
-        const p = this.tok.decode([tid]);
-        if (p.length !== 1 || p < "0" || p > "9") { this.error = `expected digit, got '${p}'`; return true; }
-        if (parseInt(p, 10) >= N_LOCALS) { this.error = `local index out of range: ${p}`; return true; }
-        this.buf = p;
-        if (!this._finishImm()) return true;
-        return false;
+        return this._appendDigit(tid, "ref", false);
       }
       if (tid < BASE) return false;
       const name = ID_ACTION[tid];
@@ -470,7 +479,7 @@ export class Interpreter {
     }
 
     if (tid >= BASE) {
-      const name = ALL_ID_ACTION[tid];
+      const name = ID_ACTION[tid];
       if (!name) { this.error = "unknown action"; return true; }
       if (name === "<exec>") { this.error = "nested <exec>"; return true; }
       this.steps++;
@@ -505,11 +514,7 @@ export class Interpreter {
           if (!this.skipBuf) { this.error = `empty immediate for ${this.skipPending} in skipped branch`; return true; }
           this.skipPending = null; this.skipBuf = "";
         }
-        if (name === "<i32.const>") { this.skipPending = "const"; this.skipBuf = ""; }
-        else if (name === "<local.get>") { this.skipPending = "get"; this.skipBuf = ""; }
-        else if (name === "<local.set>") { this.skipPending = "set"; this.skipBuf = ""; }
-        else if (name === "<call>") { this.skipPending = "call"; this.skipBuf = ""; }
-        else if (name === "<ref>") { this.skipPending = "ref"; this.skipBuf = ""; }
+        if (name in IMM_KIND) { this.skipPending = IMM_KIND[name]; this.skipBuf = ""; }
         return false;
       }
 
@@ -526,17 +531,7 @@ export class Interpreter {
     if (!this.executing()) {
       if (this.skipPending === null) { this.error = "unexpected text in skipped branch"; return true; }
       if (this.skipPending === "call") { this.skipBuf += this.tok.decode([tid]); return false; }
-      const p = this.tok.decode([tid]);
-      if (p.length !== 1 || p < "0" || p > "9") { this.error = `expected digit in skipped branch, got '${p}'`; return true; }
-      const maxLen = (this.skipPending === "get" || this.skipPending === "set" || this.skipPending === "ref") ? 1 : MAX_DIGITS;
-      if (this.skipBuf.length >= maxLen || (this.skipPending === "const" && this.skipBuf === "0")) {
-        this.error = "immediate too long in skipped branch"; return true;
-      }
-      if ((this.skipPending === "get" || this.skipPending === "set" || this.skipPending === "ref") && parseInt(p, 10) >= N_LOCALS) {
-        this.error = `local index out of range in skipped branch: ${p}`; return true;
-      }
-      this.skipBuf += p;
-      return false;
+      return this._appendDigit(tid, this.skipPending, true);
     }
 
     if (this.pending === null) { this.error = `unexpected text '${this.tok.decode([tid])}' inside <exec>`; return true; }
@@ -564,18 +559,7 @@ export class Interpreter {
       return false;
     }
 
-    const p = this.tok.decode([tid]);
-    if (p.length !== 1 || p < "0" || p > "9") { this.error = `expected digit, got '${p}'`; return true; }
-    const maxLen = (this.pending === "get" || this.pending === "set" || this.pending === "ref") ? 1 : MAX_DIGITS;
-    if (this.buf.length >= maxLen || (this.pending === "const" && this.buf === "0")) {
-      this.error = "immediate too long"; return true;
-    }
-    if ((this.pending === "get" || this.pending === "set" || this.pending === "ref") && parseInt(p, 10) >= N_LOCALS) {
-      this.error = `local index out of range: ${p}`; return true;
-    }
-    this.buf += p;
-    if (this.pending === "ref" && !this._finishImm()) return true;
-    return false;
+    return this._appendDigit(tid, this.pending, false);
   }
 
   _hasCallableTool(effDepth, effCalls) {
@@ -610,7 +594,7 @@ export class Interpreter {
         if (!this.skipBuf) return Array.from(s).sort((a, b) => a - b);
         allowed = Array.from(s);
       }
-      for (const [name, aid] of Object.entries(ALL_ACTION_ID)) {
+      for (const [name, aid] of Object.entries(ACTION_ID)) {
         if (aid >= this.vocabSize) continue;
         if (name === "<exec>") continue;
         if (name === "<call>" && this.tools.size === 0) continue;
@@ -660,21 +644,17 @@ export class Interpreter {
     }
 
     const allowed = [...prefixTokens];
-    for (const [name, aid] of Object.entries(ALL_ACTION_ID)) {
+    for (const [name, aid] of Object.entries(ACTION_ID)) {
       if (aid >= this.vocabSize) continue;
       if (name === "<exec>") continue;
       else if (name === "<i32.const>" || name === "<local.get>") { if (effDepth < MAX_STACK) allowed.push(aid); }
-      else if (name === "<load>") { if (effDepth >= 1) allowed.push(aid); }
       else if (name === "<dup>") { if (effDepth >= 1 && effDepth < MAX_STACK) allowed.push(aid); }
-      else if (name === "<swap>") { if (effDepth >= 2) allowed.push(aid); }
-      else if (name === "<local.set>") { if (effDepth >= 1) allowed.push(aid); }
-      else if (BINARY_OPS.has(name) || name === "<store>") { if (effDepth >= 2) allowed.push(aid); }
-      else if (UNARY_OPS.has(name) || name === "<drop>" || name === "<observe>" || name === "<print>") { if (effDepth >= 1) allowed.push(aid); }
-      else if (name === "<ref>") allowed.push(aid);
+      else if (BINARY_OPS.has(name) || name === "<store>" || name === "<swap>") { if (effDepth >= 2) allowed.push(aid); }
+      else if (UNARY_OPS.has(name) || name === "<drop>" || name === "<observe>" || name === "<print>" || name === "<local.set>" || name === "<load>") { if (effDepth >= 1) allowed.push(aid); }
+      else if (name === "<ref>" || name === "<end>") allowed.push(aid);
       else if (name === "<call>") { if (this._hasCallableTool(effDepth, effCalls)) allowed.push(aid); }
       else if (name === "<if>") { if (effDepth >= 1 && this.frames.length < MAX_DEPTH) allowed.push(aid); }
       else if (name === "<else>") { if (this.frames.length && !this.frames[this.frames.length - 1].inElse) allowed.push(aid); }
-      else if (name === "<end>") allowed.push(aid);
     }
     return allowed;
   }
@@ -883,10 +863,11 @@ function topProbs(logits, validSet, temp = 0) {
 }
 
 export class TinyEngine {
-  constructor(model, tok, { compactExec = false } = {}) {
+  constructor(model, tok, { compactExec = false, meta = null } = {}) {
     this.model = model;
     this.tok = tok;
     this.cfg = model.cfg;
+    this.meta = meta;
     this.compactExec = Boolean(compactExec);
   }
 
@@ -900,7 +881,7 @@ export class TinyEngine {
     return new TinyEngine(
       new TinyModel(meta, bin),
       new BPETokenizer(tokData.merges, tokData.vocab_size),
-      { compactExec: Boolean(meta.compact_exec) },
+      { compactExec: Boolean(meta.compact_exec), meta },
     );
   }
 

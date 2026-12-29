@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Export token & instruction embeddings from a tinyllmvm checkpoint.
 
-    python export_embeddings.py                                  # 1M model (default)
-    python export_embeddings.py --weights weights_10m --out-dir out/embeddings_10m --html out/embeddings_10m.html
+    python scripts/export_embeddings.py                                  # 1M model (default)
+    python scripts/export_embeddings.py --weights weights_10m --out-dir out/embeddings_10m --html out/embeddings_10m.html
 
 Writes (standard, zero-extra-dependency formats):
   - <out-dir>/vectors.tsv     : Embedding Projector vectors (tab-separated floats, 1 row per token id 0..1048)
@@ -19,7 +19,10 @@ import argparse
 import csv
 import json
 import os
+import sys
 import unicodedata
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
 import torch
@@ -124,7 +127,7 @@ HTML_TEMPLATE = r"""<!doctype html>
     <section class="card">
       <div class="controls">
         <input id="q" type="search" placeholder="Search tokens (e.g. ␣the, add, 1048, 0x0A)…" autocomplete="off">
-        <button class="btn" id="focus-ops" title="Zoom and show only the 25 instruction tokens">Focus 25 instructions</button>
+        <button class="btn" id="focus-ops" title="Zoom and show only the ISA instruction tokens">Focus instructions</button>
         <button class="btn" id="reset">Show all</button>
       </div>
       <div class="controls" id="filters"></div>
@@ -144,7 +147,8 @@ HTML_TEMPLATE = r"""<!doctype html>
 const DATA = __DATA_JSON__;
 const KINDS = ["instruction", "merge", "byte", "special"];
 const COLORS = { instruction: "#e11d48", merge: "#2563eb", byte: "#94a3b8", special: "#7c3aed" };
-const NAMES = { instruction: "instructions (25 opcodes)", merge: "BPE merges", byte: "single-byte tokens", special: "special" };
+const N_INSTR = DATA.kinds.filter(x => x === "instruction").length;
+const NAMES = { instruction: `instructions (${N_INSTR} opcodes)`, merge: "BPE merges", byte: "single-byte tokens", special: "special" };
 const N = DATA.labels.length, D = DATA.d;
 const activeKinds = new Set(KINDS);
 let query = "", selected = -1, onlyMatches = false;
@@ -154,7 +158,7 @@ const tip = document.getElementById("tip");
 const NS = "http://www.w3.org/2000/svg";
 
 document.getElementById("subtitle").textContent =
-  `${DATA.weights_name} · ${DATA.cfg_desc} · tied embed_tokens [${N}, ${D}] · PCA explains ${DATA.ev[0]}% + ${DATA.ev[1]}% of variance · red = ISA action tokens (ids 1024–1048)`;
+  `${DATA.weights_name} · ${DATA.cfg_desc} · tied embed_tokens [${N}, ${D}] · PCA explains ${DATA.ev[0]}% + ${DATA.ev[1]}% of variance · red = ISA action tokens (ids 1024–${N - 1})`;
 
 // Filter chips
 const filtBox = document.getElementById("filters");
@@ -295,7 +299,7 @@ function select(i) {
 function renderDetail() {
   const box = document.getElementById("detail");
   if (selected < 0) {
-    box.innerHTML = `<h3 style="margin-top:0">Select any token</h3><p class="muted">Click a point in the scatter, search above, or click <b>Focus 25 instructions</b> to inspect the ISA opcode vectors.</p>` +
+    box.innerHTML = `<h3 style="margin-top:0">Select any token</h3><p class="muted">Click a point in the scatter, search above, or click <b>Focus instructions</b> to inspect the ISA opcode vectors.</p>` +
       `<p class="kv">Layout is a 2D PCA projection for overview only; the exact ${D}-d vector and cosine neighbors are computed from raw float weights.</p>`;
     return;
   }

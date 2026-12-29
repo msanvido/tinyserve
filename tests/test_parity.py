@@ -17,19 +17,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from tinyllmvm import GreedyController, TinyEngine, make_probe_oracle
 from tinyllmvm.tokenizer import BPETokenizer
 
-
-def eng_tok_global():
-    if not hasattr(eng_tok_global, "tok"):
-        eng_tok_global.tok = BPETokenizer.load(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "weights", "tokenizer.json"))
-    return eng_tok_global.tok
-
 CASES = [
     ("expr_ood", "expr: (12 + 34) * (20 - 8) =>", None, 220),
     ("big_mul", "expr: 837 * 946 =>", None, 220),
     ("expr_mix_ood", "expr: mix(72) * 5 =>", None, 220),
     ("word_stack", "Q: Maya buys 12 and 34 apples at 5 each. Total cost? A:", None, 220),
     ("div0_fault", "Q: Share 24 apples among 0 friends. How many each? A:", None, 220),
-    ("fox_verbal_ood", "Q: the quick fox jumped over the fence twice per day, how many times did he jump in a week? A:", None, 220),
+    ("verbal_ood", "Q: Maya swam twice per day, how many times did she swim in a week? A:", None, 220),
+    ("ramset_vm", "ramset: 120 45 =>", None, 220),
     ("two_block_locals", "Q: Maya buys 12 books at 15 each and 8 pens at 4 each. Total cost? A:", None, 220),
     ("dyn_call_test", "<call:test>this function is called when a test value is requested</call> add 4 to the test value", "test=10", 220),
     ("dyn_call_gizmo", "<call:gizmo>computes gizmo on x</call> compute gizmo of 10 plus 5", "gizmo=3x+2", 220),
@@ -97,21 +92,22 @@ def main():
     if not node:
         raise SystemExit("node binary not found; install Node.js to run Python <-> JS parity tests")
 
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     cases = list(CASES)
     if a.deep:
         import random
-        from tinyllmvm.deepstack import make_vault_task
+        from tinyllmvm.vault import make_vault_task
+        tok_v = BPETokenizer.load(os.path.join(repo_root, "weights", "tokenizer.json"))
         rng_v = random.Random(31415)
         bands = {"lo": 0, "mid": 0, "hi": 0}
         while any(v < 2 for v in bands.values()):
-            tv = make_vault_task(eng_tok_global(), rng_v)
+            tv = make_vault_task(tok_v, rng_v)
             mp = tv["marker_pos"]
             bkey = "lo" if mp <= 256 else ("mid" if mp <= 450 else "hi")
             if bands[bkey] < 2:
                 bands[bkey] += 1
                 cases.append((f"vault_{bkey}_{bands[bkey]}", tv["prompt"], None, 90))
 
-    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     env = dict(os.environ)
     env["MODEL_JSON"] = f"./docs/model{a.suffix}.json"
     env["MODEL_BIN"] = f"./docs/model{a.suffix}.bin"

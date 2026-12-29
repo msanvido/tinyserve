@@ -1,8 +1,7 @@
-"""Math riddles & stress tests for tinyllmvm — how well does the 987,392-param model + inline-ISA engine do?
+"""Math riddles & stress tests for tinyllmvm.
 
-    python eval_riddles.py                # summary
-    python eval_riddles.py --verbose      # every item with the model's transcript
-    python eval_riddles.py --temperature 0.8 --seed 0
+    python scripts/eval_riddles.py                # summary
+    python scripts/eval_riddles.py --verbose      # every item with the model's transcript
 
 Sections
   A. hand-written math riddles & word problems in free English (55 items, 4 groups)
@@ -17,11 +16,15 @@ whether the model abstained instead of hallucinating a number.
 from __future__ import annotations
 
 import argparse
+import os
 import random
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tinyllmvm import TinyEngine, GreedyController, SamplingController
 from tinyllmvm.algos import make_collatz_task, make_gcd_task, make_quad_task, make_sort3_task
-from tinyllmvm.tasks import FAMILIES, _eval_bin, make_task
+from tinyllmvm.tasks import _eval_bin, make_task
 
 # --------------------------------------------------------------------------------------------- A
 # (group, prompt, expected numeric output | None, acceptable text substrings | None)
@@ -306,8 +309,6 @@ def eval_invariants(eng, verbose=False):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--weights", default="weights")
-    ap.add_argument("--temperature", type=float, default=0.0, help="0 = greedy; ignored (riddles use greedy)")
-    ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--verbose", action="store_true")
     ap.add_argument("--section", default="all", choices=["all", "A", "B", "C"])
     a = ap.parse_args()
