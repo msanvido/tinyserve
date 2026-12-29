@@ -156,7 +156,8 @@ def make_ram_task(tok, rng: random.Random, split: str = "train", expand_fn=None,
             pref.append(s)
         target = [pref[0]]; expect_text = None; expect_ram = (32, pref)
 
-    elif fam == 3:  # ramhist -> bins in ram[16..20]; print bin 0 count ram[16]; expect_ram checks all 5 bins
+    elif fam == 3:  # ramhist -> bins directly at ram[value] (ram[0..4]) so model never computes 16+v mentally;
+                    # inputs stored separately at ram[64..]; print bin 0 (ram[0]); expect_ram checks all 5 bins
         n = rng.randint(8, 12)
         vals = [rng.randint(0, 4) for _ in range(n)]
         tr, te = _templates_for(fam, " ".join(map(str, vals)))
@@ -164,13 +165,15 @@ def make_ram_task(tok, rng: random.Random, split: str = "train", expand_fn=None,
         prompt = rng.choice(pool)
         ops = []
         for b in range(5):
-            ops += _st(16 + b, 0)
+            ops += _st(b, 0)
+        for i, v in enumerate(vals):
+            ops += _st(64 + i, v)  # store raw item at ram[64+i] (sequential addresses easy)
         for v in vals:
-            addr = 16 + v
+            addr = v
             ops += _push(addr) + _load(addr) + _push(1) + [A["<i32.add>"], A["<store>"]]
-        ops += _load(16) + [A["<print>"]]
+        ops += _load(0) + [A["<print>"]]
         counts = [vals.count(b) for b in range(5)]
-        target = [counts[0]]; expect_text = None; expect_ram = (16, counts)
+        target = [counts[0]]; expect_text = None; expect_ram = (0, counts)
 
     elif fam == 4:  # ramsieve -> prime flags in ram[0..limit-1]; print prime count in ram[64]; expect_ram checks flags
         limit = rng.randint(10, 16)
