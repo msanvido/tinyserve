@@ -378,6 +378,7 @@
               <option value="">Tiny 1M · ctx 256</option>
               <option value="_10m">Large 10.5M · ctx 1k</option>
               <option value="_1m_vm">1M RAM-VM · vocab 1055</option>
+              <option value="_10m_vm">10M RAM-VM · ctx 1k</option>
             </select>
           </label>
         </div>
@@ -979,6 +980,7 @@
     const qsInit = new URLSearchParams(window.location.search);
     if (qsInit.get("model") === "10m" || qsInit.get("model") === "_10m") elModelSel.value = "_10m";
     if (qsInit.get("model") === "ram" || qsInit.get("model") === "_1m_vm") elModelSel.value = "_1m_vm";
+    if (qsInit.get("model") === "10mram" || qsInit.get("model") === "_10m_vm") elModelSel.value = "_10m_vm";
 
     async function loadModel(suffix) {
       btnStream.disabled = true; btnStep.disabled = true; btnInstant.disabled = true;

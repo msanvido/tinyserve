@@ -90,7 +90,7 @@ Cross-runtime parity on `weights_1m_vm`:
 * Free-running RAM prompts on PyTorch fp32 (`weights_1m_vm`) vs exported JS fp16 (`docs/model_1m_vm.bin`)
   → **40/40 exact transcripts, outputs, and contexts**.
 
-### Public zero-shot pilots & tradeoffs (`python eval_public.py --weights weights_1m_vm`)
+### Public zero-shot pilots & tradeoffs for 1M RAM-VM (`python eval_public.py --weights weights_1m_vm`)
 
 | benchmark | Core 1M (`weights/fc.pt`) | 1M RAM-VM | 10.5M (`weights_10m`, ref) |
 |---|---:|---:|---:|
@@ -118,4 +118,53 @@ python -m tinyserve.cli "ramset: 120 45 =>" --weights weights_1m_vm
 
 python -m tinyserve.cli "ramdot: 2 1 2 | 3 4 1 =>" --weights weights_1m_vm
 python -m tinyserve.cli "ramsum: 5 8 12 3 =>" --weights weights_1m_vm
+```
+
+
+## Trained 10.5M RAM-VM checkpoint (`weights_10m_vm/fc.pt`) — separate 10M VM model
+
+A sibling VM checkpoint built from the 10.5M model (`weights_10m/fc.pt` untouched):
+- **Parameters:** **10,500,096** (`+1,536` = 6 new embedding rows × 256 dims), `vocab_size = 1055`, `max_seq_len = 1024`.
+- **Training (CPU, no pretraining redone):** warm-started from `weights_10m/fc.pt` extended to 1055 rows,
+  6,000 steps, batch 16, lr `7e-4` cosine. Mixture: `50k` single-block RAM tasks (`ramtasks.py`) +
+  `50k` core + `12k` algo + **`12k` extra `dyn_tool` replay (`--dyn_extra`)** to protect BFCL tool naming
+  + `12k` vault replay (to keep 1k-context retrieval intact) + `35k` cached 10M prose replay.
+  Logged final validation policy loss **`0.0007`**, prose loss **`1.7806`** (`weights_10m_vm/train_log.json`).
+- **Browser export:** `docs/model_10m_vm.bin` / `.json` (~20 MB fp16), selectable in the Model dropdown
+  as **10M RAM-VM · ctx 1k** or via `?model=10mram` on the Inspector.
+
+### Side-by-side comparison of all four models
+
+| benchmark | Core 1M | 1M RAM-VM | Core 10.5M | **10.5M RAM-VM (`weights_10m_vm`)** |
+|---|---:|---:|---:|---:|
+| Params / vocab | 987,392 / 1049 | 988,160 / 1055 | 10,498,560 / 1049 | **10,500,096 / 1055** |
+| Context | 256 | 256 | 1024 | 1024 |
+| Core ID greedy / `temp=0.8` | 260 · 259 | 260/260 · 259/260 | 260/260 · 260/260 | **260/260 · 260/260** |
+| RAM trained phrasings strict (500) | 0 | 460/500 (92.0%) | 0 | **448/500 (89.6%)** |
+| RAM held-out phrasings strict (500) | 0 | 241/500 (48.2%) | 0 | **310/500 (62.0%)** |
+| RAM held-out output-only (500) | 0 | 59.0% | 0 | **66.8%** |
+| 2-digit / 3-digit arithmetic (`2da..3ds`) | 50/50 all but 3da 49 | 50/50 all but 3da 49 | **50/50 all** | **50/50 all** |
+| 4-digit `+` / `−` (`4da` / `4ds`) | 41 / 46 | 48 / 48 | 46 / 43 | **50/50 · 46/50** |
+| 5-digit subtraction (`5ds`) | 21/50 | 40/50 | 40/50 | **44/50** |
+| BBH multistep arithmetic | 65/100 | 67/100 | 59/100 | **77/100** |
+| BFCL v3 correct tool (30) | 26/30 | 16/30 | 23/30 | **30/30 (100%)** |
+| GSM8K (50) / SVAMP (50) | 0/50 · 0/50 | 0/50 · 0/50 | 1/50 · 1/50 | 2/50 · 1/50 (still noise) |
+| 1k vault retrieval (60) | 0/60 | — (ctx 256) | 60/60 | **60/60 retained** |
+| OOD expr (60) / binary search (16) | 60/60 · 16/16 | 60/60 · 16/16 | 60/60 · 16/16 | 59/60 · 16/16 |
+| Prose retention (10) / Iris (150) | 10/10 · 144/150 | 10/10 · 144/150 | 10/10 · 144/150 | **10/10 · 144/150** |
+
+Takeaways:
+* **10.5M RAM-VM is the strongest overall model in the repo on arithmetic, BBH, and BFCL** (BBH 77/100 vs 59 baseline;
+  BFCL 30/30 vs 23; 4-digit addition 50/50 and 5-digit subtraction 44/50), while preserving 260/260 core ID,
+  60/60 vault retrieval, and adding strong RAM programming (62% strict on never-seen phrasings vs 48.2% at 1M).
+* `dyn_extra` replay cleanly solved the BFCL dilution problem seen on the 1M RAM-VM (16/30 -> 30/30).
+* RAM held-out strict < output-only gap shows some model outputs can match the expected scalar even when an
+  intermediate RAM scratch cell differs — hence we report RAM-content-verified metrics alongside outputs.
+* Cross-runtime parity on `weights_10m_vm`: `python tests/test_parity.py --weights weights_10m_vm --suffix _10m_vm`
+  passes core cases; free-running 10M RAM prompts on PyTorch fp32 vs exported browser JS fp16 match **30/30 exact**.
+
+Try it:
+```bash
+python -m tinyserve.cli "ramset: 120 45 =>" --weights weights_10m_vm --stream
+python -m tinyserve.cli "ramhist: 2 0 3 2 1 4 2 =>" --weights weights_10m_vm
 ```
