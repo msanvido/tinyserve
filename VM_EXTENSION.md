@@ -1,5 +1,9 @@
 # Optional VM extension: indexed RAM + bitwise ALU (`feature/vm-ram-bitwise`)
 
+![Decoder LLM + Deterministic Inline VM architecture](assets/vm_architecture.svg)
+
+*High-resolution PNG: [`assets/vm_architecture.png`](assets/vm_architecture.png) · regenerate via `python assets/make_vm_architecture.py`.*
+
 Exploration of **Path B (pure VM upgrade, no backtracking opcodes)**. Default ISA is completely
 unchanged (`ACTION_NAMES` = 25 core tokens, `VOCAB_SIZE = 1049`); all six new opcodes are appended at
 ids **1049..1054** and gated by the existing `vocab_size` filter in `valid_ids()`, so vocab-1048 and
