@@ -16,8 +16,6 @@ it is generated**, and observations (`=v;` or runtime faults `=ERR:div0;` / `=ER
 `=ERR:neg;`) are injected directly back into context so the next tokens condition on what was just
 computed.
 
-![tinyllmvm architecture](assets/architecture.svg)
-
 ![tinyllmvm Decoder LLM + Inline VM architecture](assets/vm_architecture.svg)
 
 *[Decoder + Inline VM architecture (vector SVG)](assets/vm_architecture.svg) · [2× PNG](assets/vm_architecture.png) — shows the Llama-style decoder block stack, `valid_ids()` grammar mask, both TEXT and EXEC modes, persistent RAM/locals, and `<end>` KV-cache compaction. Details in [`VM_EXTENSION.md`](VM_EXTENSION.md).*
