@@ -546,6 +546,7 @@
           <label style="font-size:0.75rem;">Model <select id="sel-model">
             <option value="">Tiny 1M</option>
             <option value="_10m">Large 10.5M</option>
+            <option value="_1m_vm">1M RAM-VM</option>
           </select></label>
           </div>
           <div class="ctx-bar"><div id="ctx-bar-fill" class="ctx-bar-fill"></div></div>
@@ -1118,8 +1119,8 @@
         const dt = (performance.now() - t0).toFixed(0);
         const meta = await fetch(`./model${suffix}.json`).then((r) => r.json());
         const nparams = (meta.num_params || 987392);
-        elPillParams.textContent = nparams >= 5_000_000 ? "10.5M fp16" : "987K fp16";
-        elModelHint.textContent = `Single-turn runs · 100% local in-browser JS (${nparams.toLocaleString("en-US")} params, 25 opcodes, ctx ${engine.cfg.max_seq_len})`;
+        elPillParams.textContent = nparams >= 5_000_000 ? `${(nparams / 1e6).toFixed(1)}M fp16` : `${Math.round(nparams / 1000)}K fp16`;
+        elModelHint.textContent = `Single-turn runs · 100% local in-browser JS (${nparams.toLocaleString("en-US")} params, ${meta.action_names.length} opcodes, ctx ${engine.cfg.max_seq_len})`;
         elStatus.textContent = `Ready · ${dt}ms`;
         elStatus.className = "pill ready hide-xs";
         chkCompact.checked = engine.compactExec;

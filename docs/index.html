@@ -377,6 +377,7 @@
             <select id="sel-model" style="font:inherit;padding:2px 6px;border-radius:6px;border:1px solid var(--border,#ccc);background:var(--bg,#fff);color:inherit;">
               <option value="">Tiny 1M · ctx 256</option>
               <option value="_10m">Large 10.5M · ctx 1k</option>
+              <option value="_1m_vm">1M RAM-VM · vocab 1055</option>
             </select>
           </label>
         </div>
@@ -977,6 +978,7 @@
     const elCardTitle = document.getElementById("card-title");
     const qsInit = new URLSearchParams(window.location.search);
     if (qsInit.get("model") === "10m" || qsInit.get("model") === "_10m") elModelSel.value = "_10m";
+    if (qsInit.get("model") === "ram" || qsInit.get("model") === "_1m_vm") elModelSel.value = "_1m_vm";
 
     async function loadModel(suffix) {
       btnStream.disabled = true; btnStep.disabled = true; btnInstant.disabled = true;
@@ -990,7 +992,7 @@
         const dt = (performance.now() - t0).toFixed(0);
         const mb = (meta.total_bytes / (1024 * 1024)).toFixed(2);
         const nparams = (meta.num_params || 987392).toLocaleString("en-US");
-        elCardTitle.textContent = `Token-by-Token Inspector (${nparams} params · 25 opcodes · ctx ${meta.config.max_seq_len} · local JS)`;
+        elCardTitle.textContent = `Token-by-Token Inspector (${nparams} params · ${meta.action_names.length} opcodes · ctx ${meta.config.max_seq_len} · local JS)`;
         elStatus.textContent = `Ready · ${nparams} params · ${mb} MB · ${dt}ms`;
         elStatus.className = "pill ready hide-sm";
         chkCompact.checked = engine.compactExec;

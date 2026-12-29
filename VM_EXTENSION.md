@@ -44,11 +44,54 @@ Semantics are mirrored identically in `tinyserve/isa.py` and `docs/tinyserve.js`
 5. End-to-end `TinyEngine` constrained decoding on a 1055-vocab test model with `compact_exec=True`.
 6. Exact Python ↔ JS parity on RAM, locals, stack, output, full trace, observations, and step count.
 
-## What training a model to use the extension would involve
-* Extend a 10M (or 1M) checkpoint's embedding table from 1049 → 1055 rows: `train.py`'s shape-safe
-  `build_model` already copies `min` embedding rows and initializes new rows at `N(0, 0.02)`, while
-  `export_web.py` exports `ALL_ACTION_NAMES` sliced by `cfg.vocab_size` (25 names for vocab 1049,
-  31 names for vocab 1055 — `ALL_ACTION_NAMES` has 25 + 6 = 31 entries and `EXT_VOCAB_SIZE = 1055`).
-* SFT on RAM-oriented trace families (array sum/product, prefix sums, histogram/counting, permutation
-  state in RAM, bitmask set operations, sieve/mark flags), emitted in **short compacting `<exec>` stages**
-  with core + vault + prose replay to preserve existing skills.
+## Trained 1M RAM-VM checkpoint (`weights_1m_vm/fc.pt`) — separate from both shipped models
+
+The core 1M (`weights/fc.pt`) and 10.5M (`weights_10m/fc.pt`) checkpoints are unchanged. The VM-trained
+model lives in its own directory **`weights_1m_vm/`** with its own browser export
+(`docs/model_1m_vm.bin` / `.json`, ~1.88 MB fp16, selectable as **1M RAM-VM** in the web Model dropdown
+or via `?model=ram` on the Inspector).
+
+### Training recipe (no pretraining redone — see why below)
+* **Pretraining was not redone on purpose:** TinyStories pretraining runs at vocab 1024, so action tokens
+  (`1024+`) never appear in pretraining text and receive zero pretraining signal. Appending 6 action ids
+  (`1049..1054`) leaves text tokens `0..1023` and all 25 core action rows `1024..1048` untouched. Instead
+  we warm-started from the already SFT-trained 1M `weights/fc.pt`, extended tied embeddings to `1055` rows
+  (new rows `N(0, 0.02)`), adding **+768 params → 988,160 parameters**, and ran SFT on CPU.
+* **Final curriculum & run (`weights_1m_vm/train_log.json`):**
+  - `--vocab_size 1055`, `--steps 10000`, `--batch 24`, `--lr 0.0008` cosine, `max_seq_len=256`, CPU.
+  - `--n_ram 45000` single-block RAM/bitwise tasks from `tinyserve/ramtasks.py` (8 families, 16 prompt
+    phrasings per family with 2/3 train / 1/3 held-out; RAM computation verified via `expect_ram` plus
+    output) + `--n_train 70000` core replay + `--n_algos 20000` algorithm replay + `--n_prose 35000`
+    prose replay from the 1M `base.pt`.
+  - Final logged validation policy loss **`0.0028`**, prose loss **`1.9036`**.
+
+### Measured results (`weights_1m_vm/fc.pt`, greedy constrained free-running)
+
+| benchmark | Core 1M baseline | 1M RAM-VM (`weights_1m_vm`) |
+|---|---:|---:|
+| Core ID greedy (260 tasks) | 260/260 | **260/260 (100%)** |
+| Core ID `temp=0.8` / `temp=1.5` constrained | 259/260 · 209/260 | 259/260 · **218/260 (0 grammar errors)** |
+| Compositional OOD (60) / binary search (16) / Iris (150) / prose (10) | 60 · 16 · 144 · 10 | **60/60 · 16/16 · 144/150 · 10/10** |
+| Verbal OOD (5) / stack length-gen (12) | 5/5 · 12/12 | 4/5 · 11/12 (minor tradeoff) |
+| **RAM tasks — trained phrasings (500, strict = exact output AND exact RAM contents)** | 0 (no RAM opcodes) | **460/500 (92.0%) strict · 479/500 (95.8%) output** |
+| **RAM tasks — held-out phrasings (500, strict)** | 0 | **241/500 (48.2%) strict · 295/500 (59.0%) output** |
+
+Per-family strict accuracy on trained phrasings: sieve **58/58**, bitwise `ramset` **77/77**, dot product
+**51/51** (all 100%), with prefix sums 62/66, rotate 52/70 etc. computed in RAM `<store>` cells. On
+held-out phrasings `ramset` remains **44/65** strict.
+
+Cross-runtime parity on `weights_1m_vm`:
+* `python tests/test_parity.py --weights weights_1m_vm --suffix _1m_vm` → **22/22** core cases + 3/3 `<ref>`.
+* Free-running RAM prompts on PyTorch fp32 (`weights_1m_vm`) vs exported JS fp16 (`docs/model_1m_vm.bin`)
+  → **40/40 exact transcripts, outputs, and contexts**.
+
+### Try it
+
+```bash
+python -m tinyserve.cli "ramset: 120 45 =>" --weights weights_1m_vm
+# model stores 120 at RAM[0], 45 at RAM[1]; writes OR=125, AND=40, XOR=85, popcnt=6 into RAM[2..5];
+# prints RAM[2] -> output=[125]; compacted active context: 'ramset: 120 45 => =125; Done.' (24 pos)
+
+python -m tinyserve.cli "ramdot: 2 1 2 | 3 4 1 =>" --weights weights_1m_vm
+python -m tinyserve.cli "ramsum: 5 8 12 3 =>" --weights weights_1m_vm
+```
