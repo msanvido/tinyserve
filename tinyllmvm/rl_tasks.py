@@ -154,16 +154,17 @@ def score_rollout(task: RLTask, out: list[int], *, ram: list[int] | None = None,
     correct = bool(out_ok and ram_ok and faults_ok)
 
     if task.target_seq:
-        pref = 0
-        for a, b in zip(out, task.target_seq):
-            if a == b:
-                pref += 1
-            else:
-                break
-        step_frac = pref / max(1, len(task.target_seq))
+        m_len = min(len(out), len(task.target_seq))
+        matches = sum(1 for j in range(m_len) if out[j] == task.target_seq[j])
+        step_frac = matches / max(1, len(task.target_seq))
     else:
         step_frac = 1.0 if out_ok else 0.0
-    partial = 0.45 * (0.65 * step_frac + 0.35 * ram_frac)  # <= 0.45 always
+    # Partial credit only from real signals (no flat free floor on wrong non-RAM answers):
+    #   up to 0.30 from matching expected step outputs, up to 0.10 from RAM cells (RAM tasks only),
+    #   plus 0.04 clean-format credit (finished cleanly with >=1 print and expected faults).
+    clean_fmt = 1.0 if (finished and out and faults_ok) else 0.0
+    partial = step_frac * (0.30 if task.target_seq else 0.0) + (ram_frac * 0.10 if slices else 0.0) + 0.04 * clean_fmt
+    partial = max(0.0, min(0.40, partial))
 
     extra_prints = max(0, len(out) - task.soft_max_prints)
     if not finished:
