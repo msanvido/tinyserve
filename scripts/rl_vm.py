@@ -52,6 +52,7 @@ sys.path.insert(0, ROOT)
 from tinyllmvm import TinyEngine
 from tinyllmvm.isa import ACTION_ID as A, BASE, ACTION_NAMES
 from tinyllmvm.model import Config, Transformer
+from tinyllmvm.tokenizer import BPETokenizer
 from tinyllmvm.rl_tasks import NEW_FAMILIES, make_rl_task, score_rollout
 
 EX_ID = A["<exec>"]
@@ -474,8 +475,33 @@ def _summarize_by_fam(rollouts: list[dict]) -> dict:
 
 # ==================================================================== reference model & checkpointing
 
-def load_ref_model(weights_dir: str, device: torch.device):
-    ck = torch.load(os.path.join(weights_dir, "fc.pt"), map_location="cpu", weights_only=False)
+def make_engine(weights_dir: str, ckpt_file: str = '', device: str = 'cpu') -> TinyEngine:
+    if not ckpt_file:
+        return TinyEngine(weights_dir, device=device)
+    ck = torch.load(ckpt_file, map_location=device, weights_only=False)
+    cfg = Config(**{k: v for k, v in ck['config'].items() if k in Config.__dataclass_fields__})
+    eng = TinyEngine.__new__(TinyEngine)
+    eng.cfg = cfg
+    eng.model = Transformer(cfg).to(device)
+    eng.model.load_state_dict(ck['model'])
+    eng.model.eval()
+    for p in eng.model.parameters():
+        p.requires_grad_(False)
+    eng.tok = BPETokenizer.load(os.path.join(weights_dir, 'tokenizer.json'))
+    eng.device = torch.device(device)
+    eng.tools = None
+    eng.compact_exec = bool(ck.get('compact_exec', False))
+    eng.interp = None
+    eng.H = cfg.n_heads
+    eng.D = cfg.d_model // eng.H
+    eng.cost = 0
+    eng.calls = 0
+    return eng
+
+
+def load_ref_model(weights_dir: str, device: torch.device, ckpt_file: str = ''):
+    src = ckpt_file or os.path.join(weights_dir, 'fc.pt')
+    ck = torch.load(src, map_location="cpu", weights_only=False)
     cfg_obj = Config(**{k: v for k, v in ck["config"].items() if k in Config.__dataclass_fields__})
     ref = Transformer(cfg_obj).to(device)
     ref.load_state_dict(ck["model"])
@@ -612,10 +638,10 @@ def run_multiblock_bruteforce_check(eng: TinyEngine, ref) -> tuple[int, int, flo
 def run_verify_only(args) -> None:
     torch.set_num_threads(args.threads)
     t0 = time.time()
-    eng = TinyEngine(args.weights, device="cpu")
+    eng = make_engine(args.weights, args.ckpt, "cpu")
     print(f"[verify] loaded {args.weights} ({sum(p.numel() for p in eng.model.parameters()):,} params), "
           f"compact_exec={eng.compact_exec}", flush=True)
-    ref = load_ref_model(args.weights, eng.device)
+    ref = load_ref_model(args.weights, eng.device, args.ckpt)
 
     total_tokens = 0
     total_compactions = 0
@@ -678,8 +704,8 @@ def run_smoke(args) -> None:
     args.check_first_ratio = True
 
     t0 = time.time()
-    eng = TinyEngine(args.weights, device="cpu")
-    ref = load_ref_model(args.weights, eng.device)
+    eng = make_engine(args.weights, args.ckpt, "cpu")
+    ref = load_ref_model(args.weights, eng.device, args.ckpt)
     for p in eng.model.parameters():
         p.requires_grad_(True)
     opt = torch.optim.AdamW([p for p in eng.model.parameters() if p.requires_grad], lr=args.lr)
@@ -744,7 +770,9 @@ def run_training_loop(eng: TinyEngine, ref, opt, args) -> list:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--weights", default="weights_10m", help="init checkpoint directory (never overwritten)")
+    ap.add_argument("--weights", default="weights_10m", help="init checkpoint directory for tokenizer/defaults (never overwritten)")
+    ap.add_argument("--ckpt", default="", help="optional explicit .pt checkpoint file inside --weights dir (e.g. fc_v3.pt)")
+    ap.add_argument("--allow-toy", action="store_true", help="allow RL on the 1M toy model (off by default: RL is for 10M)")
     ap.add_argument("--out-dir", default="", help="output directory for RL checkpoints + metrics")
     ap.add_argument("--threads", type=int, default=4, help="torch CPU threads (keep low alongside SFT)")
     ap.add_argument("--verify-only", action="store_true", help="run logp consistency verification only")
@@ -772,6 +800,8 @@ def main():
     ap.add_argument("--oversample", type=int, default=4, help="max candidate groups per wanted active group")
     args = ap.parse_args()
 
+    if not args.allow_toy and not args.ckpt and os.path.basename(args.weights.rstrip("/")) == "weights":
+        raise SystemExit("RL is configured for the 10M model only (1M is a toy demo). Pass --weights weights_10m or --allow-toy.")
     if args.verify_only:
         run_verify_only(args)
     elif args.smoke:
@@ -780,8 +810,8 @@ def main():
         if not args.steps or not args.out_dir:
             raise SystemExit("Full training requires --steps and --out-dir (or use --verify-only / --smoke).")
         torch.set_num_threads(args.threads)
-        eng = TinyEngine(args.weights, device="cpu")
-        ref = load_ref_model(args.weights, eng.device)
+        eng = make_engine(args.weights, args.ckpt, "cpu")
+        ref = load_ref_model(args.weights, eng.device, args.ckpt)
         for p in eng.model.parameters():
             p.requires_grad_(True)
         opt = torch.optim.AdamW(eng.model.parameters(), lr=args.lr)
