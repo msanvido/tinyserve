@@ -1,33 +1,30 @@
-"""Variable-faithful Python -> tinyllmvm stack/local compiler for TinyGSM-style functions.
+"""Variable-faithful Python -> tinyllmvm stack/local compiler (integer + exact rational literals).
 
-Unlike `tinygsm_vm.py` (which stored Python values in an `env` table and pushed computed intermediates
-via `<i32.const>` in 90% of multi-step traces), this compiler stores ONLY `variable -> local slot`
-mappings. It has NO value table and never computes intermediate results. Consequently:
-  - every variable read emits `<local.get> k` (exactly 2 tokens, fixed stride),
-  - every variable assignment emits `<local.set> k`,
-  - the ONLY `<i32.const>` immediates in `<exec>` are literal integer constants from the source AST,
-  - all arithmetic is performed by real VM opcodes (`<i32.add>`, `<i32.sub>`, `<i32.mul>`, ...).
+Holds ONLY `variable -> local slot` mappings (never variable values), so it is structurally
+impossible to push a Python-computed variable value via `<i32.const>`:
+  - variable reads -> `<local.get> k` (2 tokens), variable writes -> `<local.set> k`,
+  - `<i32.const>` immediates come ONLY from source integer literals and numerator/denominator parts
+    of source decimal literals (e.g. `0.8 = 4/5` -> factors `4` and `5`).
 
-Trace format (no free-text labels before `<exec>`; `<exec>` immediately after `Q: ... A:`):
-    Q: <question> A:<exec> <stmts...> <print> <end> The answer is <ans>.
-with one `<print>` of the final result (clean `out == [ans]`, observation `=ans;`, single `<exec>` block).
-
-Ground-truth label comes from executing the original Python function, and every example is verified
-end-to-end through the real `Interpreter` (checking `valid_ids()`, zero faults, `out == [ans]`).
+Multiplicative/divisive chains are flattened so all numerators multiply on stack first, then all
+denominators multiply, then ONE `<i32.div>` executes (`num * d1 * d2 / den1` never truncates early).
+Every candidate program is verified end-to-end against executing the original Python function in
+the real `Interpreter` under `valid_ids()` (zero faults, `out == [ans]`, empty stack).
 """
 from __future__ import annotations
 
 import ast
-import re
 from dataclasses import dataclass
+from fractions import Fraction
 import random
+import re
 
 from .algos import _AlgoBuilder, _push_const
 from .isa import ACTION_ID as A, Interpreter
 
 EX, END, PRINT = A["<exec>"], A["<end>"], A["<print>"]
 CONST_ID = A["<i32.const>"]
-MAX_LOCALS = 8       # locals 0..7 reserved for named variables (no scratch needed)
+MAX_LOCALS = 8       # locals 0..7 for named variables
 MAX_CONST = 99999    # VM immediate digit limit
 
 
@@ -55,10 +52,73 @@ class CleanProgram:
     n_locals: int
 
 
+def _frac_parts(v: float) -> tuple[int, int]:
+    fr = Fraction(str(v)).limit_denominator(200)
+    if abs(fr.numerator) > MAX_CONST or fr.denominator > 5000:
+        raise CompileReject("fraction too large")
+    return int(fr.numerator), int(fr.denominator)
+
+
+# Factor representation: ('lit', signed_int) or ('ast', ast_node)
+def _collect_mul(node: ast.AST, slots: dict[str, int]):
+    """Flatten a multiplicative/divisive AST into (num_factors, den_factors, op_count)."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Mult, ast.Div, ast.FloorDiv)):
+        ln, ld, lc = _collect_mul(node.left, slots)
+        rn, rd, rc = _collect_mul(node.right, slots)
+        if isinstance(node.op, ast.Mult):
+            return ln + rn, ld + rd, lc + rc + 1
+        return ln + rd, ld + rn, lc + rc + 1
+    # Leaf of multiplicative chain (could be rational float literal, Name, UnaryOp, or Add/Sub subtree)
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+        if isinstance(node.value, int):
+            if abs(node.value) > MAX_CONST:
+                raise CompileReject("const too large")
+            return [('lit', int(node.value))], [], 0
+        num, den = _frac_parts(node.value)
+        return [('lit', num)], ([('lit', den)] if den != 1 else []), 0
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub) and isinstance(node.operand, ast.Constant) and isinstance(node.operand.value, float):
+        num, den = _frac_parts(-node.operand.value)
+        return [('lit', num)], ([('lit', den)] if den != 1 else []), 0
+    # other AST subtree evaluated via normal _emit_expr (variable load or Add/Sub integer subexpr)
+    sub_toks, n_ops = _emit_expr(node, slots)
+    return [('raw', sub_toks)], [], n_ops
+
+
+def _emit_factor_tokens(f, slots: dict[str, int]) -> list[int]:
+    kind, payload = f
+    if kind == 'lit':
+        return _push_const(payload)
+    return payload  # pre-emitted AST tokens
+
+
+def _emit_mul_chain(node: ast.AST, slots: dict[str, int]) -> tuple[list[int], int]:
+    nums, dens, n_ops = _collect_mul(node, slots)
+    if not nums:
+        nums = [('lit', 1)]
+    # Numerator product on stack
+    out = list(_emit_factor_tokens(nums[0], slots))
+    for f in nums[1:]:
+        out += _emit_factor_tokens(f, slots) + [A["<i32.mul>"]]
+    if dens:
+        # Build denominator product on top of stack without touching numerator product
+        out += _emit_factor_tokens(dens[0], slots)
+        for f in dens[1:]:
+            out += _emit_factor_tokens(f, slots) + [A["<i32.mul>"]]
+        out.append(A["<i32.div>"])
+    return out, n_ops
+
+
 def _emit_expr(node: ast.AST, slots: dict[str, int]) -> tuple[list[int], int]:
-    """Emit stack-machine tokens computing expression. Returns (tokens, n_binary_ops)."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Mult, ast.Div, ast.FloorDiv)):
+        return _emit_mul_chain(node, slots)
+
     if isinstance(node, ast.Constant):
         v = node.value
+        if isinstance(v, float) and not isinstance(v, bool):
+            num, den = _frac_parts(v)
+            if den != 1:
+                raise CompileReject("non-integer float outside multiplicative context")
+            return _push_const(num), 0
         if isinstance(v, bool) or not isinstance(v, int):
             raise CompileReject("non-int constant")
         if abs(v) > MAX_CONST:
@@ -78,24 +138,10 @@ def _emit_expr(node: ast.AST, slots: dict[str, int]) -> tuple[list[int], int]:
             return sub, n
         raise CompileReject("unary op")
 
-    if isinstance(node, ast.BinOp):
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mod)):
         lc, ln = _emit_expr(node.left, slots)
         rc, rn = _emit_expr(node.right, slots)
-        tok = None
-        if isinstance(node.op, ast.Add):
-            tok = A["<i32.add>"]
-        elif isinstance(node.op, ast.Sub):
-            tok = A["<i32.sub>"]
-        elif isinstance(node.op, ast.Mult):
-            tok = A["<i32.mul>"]
-        elif isinstance(node.op, (ast.Div, ast.FloorDiv)):
-            # VM <i32.div> is truncating division; verification against Python function output
-            # rejects samples where floor != trunc (negative division), keeping VM and gold exact.
-            tok = A["<i32.div>"]
-        elif isinstance(node.op, ast.Mod):
-            tok = A["<i32.rem>"]
-        if tok is None:
-            raise CompileReject("binop not supported")
+        tok = A["<i32.add>"] if isinstance(node.op, ast.Add) else (A["<i32.sub>"] if isinstance(node.op, ast.Sub) else A["<i32.rem>"])
         return lc + rc + [tok], ln + rn + 1
 
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
@@ -112,8 +158,45 @@ def _emit_expr(node: ast.AST, slots: dict[str, int]) -> tuple[list[int], int]:
     raise CompileReject("expr node type")
 
 
-def compile_clean_program(tok, question: str, code: str, max_seq_len: int = 960) -> CleanProgram | None:
-    """Compile one TinyGSM Python function to clean local-based VM trace, verified in Interpreter."""
+def _allowed_source_lits(fn: ast.AST) -> set[int]:
+    allowed = {1}
+    for n in ast.walk(fn):
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)) and not isinstance(n.value, bool):
+            if isinstance(n.value, int):
+                if abs(n.value) <= MAX_CONST:
+                    allowed.add(abs(int(n.value)))
+            else:
+                try:
+                    num, den = _frac_parts(n.value)
+                    allowed.add(abs(num))
+                    allowed.add(den)
+                except CompileReject:
+                    pass
+    return allowed
+
+
+def _is_literal_node(n: ast.AST) -> bool:
+    if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)) and not isinstance(n.value, bool):
+        return True
+    return (isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.USub)
+            and isinstance(n.operand, ast.Constant) and isinstance(n.operand.value, (int, float)))
+
+
+def _subst_lits(node: ast.AST, lit_map: dict[str, ast.AST]) -> ast.AST:
+    """Inline ONLY pure literal assignments (e.g. price = 0.8) — never computed variable values."""
+    if isinstance(node, ast.Name) and node.id in lit_map:
+        return _subst_lits(lit_map[node.id], lit_map)
+    if isinstance(node, ast.BinOp):
+        return ast.BinOp(left=_subst_lits(node.left, lit_map), op=node.op, right=_subst_lits(node.right, lit_map))
+    if isinstance(node, ast.UnaryOp):
+        return ast.UnaryOp(op=node.op, operand=_subst_lits(node.operand, lit_map))
+    if isinstance(node, ast.Call):
+        return ast.Call(func=node.func, args=[_subst_lits(a, lit_map) for a in node.args], keywords=node.keywords)
+    return node
+
+
+def compile_clean_program(tok, question: str, code: str, max_seq_len: int = 960,
+                          min_ops: int = 2) -> CleanProgram | None:
     try:
         mod = ast.parse(code)
     except SyntaxError:
@@ -123,15 +206,13 @@ def compile_clean_program(tok, question: str, code: str, max_seq_len: int = 960)
         return None
     fn = fns[0]
     if fn.args.args:
-        # TinyGSM functions take no parameters; skip parameterized ones for clean Q->A compilation
         return None
-
-    # Refuse non-straight-line control flow before running Python
     for st in fn.body:
         if not isinstance(st, (ast.Expr, ast.Assign, ast.AugAssign, ast.Return)):
             return None
 
     slots: dict[str, int] = {}
+    lit_map: dict[str, ast.AST] = {}
     code_tokens: list[int] = []
     total_ops = 0
     saw_return = False
@@ -139,26 +220,33 @@ def compile_clean_program(tok, question: str, code: str, max_seq_len: int = 960)
     try:
         for st in fn.body:
             if isinstance(st, ast.Expr) and isinstance(st.value, ast.Constant) and isinstance(st.value.value, str):
-                continue  # docstring
+                continue
             if isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name):
                 name = st.targets[0].id
+                if _is_literal_node(st.value):
+                    lit_map[name] = st.value
+                    slots.pop(name, None)
+                    continue
+                val_node = _subst_lits(st.value, lit_map)
+                lit_map.pop(name, None)
                 if name not in slots:
                     if len(slots) >= MAX_LOCALS:
-                        return None  # more than 8 named variables -> skip cleanly
+                        return None
                     slots[name] = len(slots)
-                tks, n = _emit_expr(st.value, slots)
+                tks, n = _emit_expr(val_node, slots)
                 code_tokens += tks + _ls(slots[name])
                 total_ops += n
             elif isinstance(st, ast.AugAssign) and isinstance(st.target, ast.Name):
                 name = st.target.id
                 if name not in slots:
                     return None
-                fake = ast.BinOp(left=ast.Name(id=name, ctx=ast.Load()), op=st.op, right=st.value)
+                fake = ast.BinOp(left=ast.Name(id=name, ctx=ast.Load()), op=st.op, right=_subst_lits(st.value, lit_map))
+                lit_map.pop(name, None)
                 tks, n = _emit_expr(fake, slots)
                 code_tokens += tks + _ls(slots[name])
                 total_ops += n
             elif isinstance(st, ast.Return) and st.value is not None:
-                tks, n = _emit_expr(st.value, slots)
+                tks, n = _emit_expr(_subst_lits(st.value, lit_map), slots)
                 code_tokens += tks + [PRINT]
                 total_ops += n
                 saw_return = True
@@ -170,10 +258,9 @@ def compile_clean_program(tok, question: str, code: str, max_seq_len: int = 960)
     except CompileReject:
         return None
 
-    if not saw_return or total_ops < 2:
-        return None  # require at least 2 arithmetic ops (genuine computation, not trivial copy)
+    if not saw_return or total_ops < min_ops:
+        return None
 
-    # Execute original Python function for exact reference answer
     try:
         ns: dict = {"abs": abs, "int": int, "round": round}
         exec(compile(mod, "<clean_gsm>", "exec"), ns, ns)
@@ -188,10 +275,9 @@ def compile_clean_program(tok, question: str, code: str, max_seq_len: int = 960)
     if not (-(1 << 31) <= ans < (1 << 31)) or abs(ans) > 100_000_000:
         return None
 
-    # Strip redundant leading 'Question:' etc. minimally: use question as-is cleaned of newlines
     q_clean = re.sub(r"^(?:Possible\s+answer|Student|Question|Problem)\s*:\s*", "", str(question).strip(), flags=re.I)
     q_clean = " ".join(q_clean.split())
-    if len(q_clean) < 25 or len(q_clean) > 600:
+    if len(q_clean) < 20 or len(q_clean) > 600:
         return None
     prompt = f"Q: {q_clean} A:"
 
@@ -201,12 +287,9 @@ def compile_clean_program(tok, question: str, code: str, max_seq_len: int = 960)
     if len(ids) > max_seq_len:
         return None
 
-    # Verify end-to-end in real Interpreter under valid_ids() grammar
     it = Interpreter(tok)
     for t, m in zip(ids, loss_mask):
-        if m == 0:
-            continue  # prompt tokens ignored in TEXT mode; observations never fed to Interpreter
-        if t == 1023:
+        if m == 0 or t == 1023:
             continue
         if t not in set(it.valid_ids()):
             return None
@@ -219,9 +302,8 @@ def compile_clean_program(tok, question: str, code: str, max_seq_len: int = 960)
     if res["out"] != [ans] or res["stack"] != []:
         return None
 
-    # Audit: verify every <i32.const> immediate equals a literal integer from the source AST
-    src_lits = {abs(int(n.value)) for n in ast.walk(fn) if isinstance(n, ast.Constant)
-                and isinstance(n.value, int) and not isinstance(n.value, bool)}
+    # Strict audit: every <i32.const> must come from a source literal / decimal factor
+    allowed = _allowed_source_lits(fn)
     j = 0
     pol_ids = [t for t, m in zip(ids, loss_mask) if m == 1]
     while j < len(pol_ids):
@@ -231,8 +313,8 @@ def compile_clean_program(tok, question: str, code: str, max_seq_len: int = 960)
             while j < len(pol_ids) and 48 <= pol_ids[j] <= 57:
                 s += chr(pol_ids[j])
                 j += 1
-            if not s or int(s) not in src_lits:
-                return None  # invariant violated -> reject defensively
+            if not s or int(s) not in allowed:
+                return None
         else:
             j += 1
 

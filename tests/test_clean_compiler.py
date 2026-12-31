@@ -38,6 +38,29 @@ def test_clean_compiler_vm_and_provenance():
     print(f"[OK] clean compiler verified on {n_comp} compiled examples out of {n_rows} rows; zero literal inlining, 0 VM faults.")
 
 
+
+
+
+def test_clean_words_vm_verified():
+    import random
+    from tinyllmvm.clean_words import make_clean_word_example
+    tok = BPETokenizer.load(os.path.join(ROOT, "weights_10m", "tokenizer.json"))
+    rng = random.Random(123)
+    for _ in range(2000):
+        d = make_clean_word_example(tok, rng)
+        assert d is not None
+        it = Interpreter(tok)
+        for t, m in zip(d["ids"], d["loss_mask"]):
+            if m == 0 or t == 1023:
+                continue
+            assert t in set(it.valid_ids())
+            it.feed(t)
+            assert it.error is None
+        assert it.result()["out"] == d["target"] and it.result()["faults"] == []
+    print("[OK] 2000 clean_words traces independently re-verified in Interpreter.")
+
+
 if __name__ == "__main__":
     test_clean_compiler_vm_and_provenance()
+    test_clean_words_vm_verified()
     print("ALL CLEAN COMPILER TESTS PASSED")

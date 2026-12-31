@@ -31,6 +31,7 @@ def _load_mod(name: str, path: str):
 
 
 cc_mod = _load_mod("tinyllmvm.clean_compiler", os.path.join(WORK_ROOT, "tinyllmvm", "clean_compiler.py"))
+cw_mod = _load_mod("tinyllmvm.clean_words", os.path.join(WORK_ROOT, "tinyllmvm", "clean_words.py"))
 train_mod = _load_mod("main_train_clean_sft", os.path.join(MAIN_ROOT, "train.py"))
 from tinyllmvm.tinygsm_vm import load_eval_contamination_index, _is_contaminated  # noqa: E402
 
@@ -43,7 +44,7 @@ from tinyllmvm.algos import ALGO_FAMILIES  # noqa: E402
 from tinyllmvm.ramtasks import make_ram_task  # noqa: E402
 
 
-def build_clean_tinygsm_pool(tok, target_n: int, val_n: int, start_shard: int = 0):
+def build_clean_tinygsm_pool(tok, target_n: int, val_n: int, start_shard: int = 0, skip_rows: int = 0):
     exact, ngrams = load_eval_contamination_index()
     seen_q = set()
     pool, val_pool = [], []
@@ -57,6 +58,8 @@ def build_clean_tinygsm_pool(tok, target_n: int, val_n: int, start_shard: int = 
         for batch in pf.iter_batches(batch_size=2048, columns=["question", "code"]):
             for q, c in zip(batch.column("question").to_pylist(), batch.column("code").to_pylist()):
                 scanned += 1
+                if scanned <= skip_rows:
+                    continue
                 if not q or not c:
                     continue
                 key = " ".join(q.lower().split())[:140]
@@ -92,6 +95,12 @@ def main():
     ap.add_argument("--threads", type=int, default=6)
     ap.add_argument("--n-clean-gsm", type=int, default=150000)
     ap.add_argument("--scale", type=float, default=1.0)
+    ap.add_argument("--skip-rows", type=int, default=0)
+    ap.add_argument("--n-clean-words", type=int, default=0)
+    ap.add_argument("--n-core", type=int, default=30000)
+    ap.add_argument("--n-dyn", type=int, default=12000)
+    ap.add_argument("--n-expr", type=int, default=12000)
+    ap.add_argument("--warmup", type=int, default=150)
     ap.add_argument("--seed", type=int, default=31337)
     args = ap.parse_args()
 
@@ -111,31 +120,44 @@ def main():
 
     t_data = time.time()
     target_clean = max(50, int(args.n_clean_gsm * s))
-    tr_clean_raw, va_clean_raw, scanned = build_clean_tinygsm_pool(tok, target_clean, max(32, int(256 * s)))
+    tr_clean_raw, va_clean_raw, scanned = build_clean_tinygsm_pool(tok, target_clean, max(32, int(256 * s)), skip_rows=args.skip_rows)
 
-    tr_core_raw = make_dataset(tok, int(30000 * s), seed=1, split="train")
-    tr_dyn_raw = [make_task(tok, random.Random(9100 + i), fam="dyn_tool", split="train") for i in range(int(12000 * s))]
-    tr_expr_raw = [make_task(tok, random.Random(9200 + i), fam="expr", split="train") for i in range(int(12000 * s))]
+    tr_cw_raw = []
+    if args.n_clean_words > 0:
+        cw_rng = random.Random(5566)
+        n_want = int(args.n_clean_words * s)
+        while len(tr_cw_raw) < n_want:
+            d = cw_mod.make_clean_word_example(tok, cw_rng)
+            if d is not None:
+                tr_cw_raw.append(d)
+    print(f"clean_words pool ready: {len(tr_cw_raw):,} ({time.time()-t_data:.1f}s)", flush=True)
+
+    tr_core_raw = make_dataset(tok, int(args.n_core * s), seed=1, split="train")
+    tr_dyn_raw = [make_task(tok, random.Random(9100 + i), fam="dyn_tool", split="train") for i in range(int(args.n_dyn * s))]
+    tr_expr_raw = [make_task(tok, random.Random(9200 + i), fam="expr", split="train") for i in range(int(args.n_expr * s))]
     tr_ram_raw = [make_ram_task(tok, random.Random(9300 + i), split="train") for i in range(int(10000 * s))]
     tr_algo_raw = [make_algo_task(tok, random.Random(9400 + i), random.Random(9400 + i).choice(ALGO_FAMILIES), split="train")
                    for i in range(int(6000 * s))]
 
     compact_exec = bool(ck.get("compact_exec", True))
-    groups = [tr_clean_raw, tr_core_raw, tr_dyn_raw, tr_expr_raw, tr_ram_raw, tr_algo_raw]
+    groups = [tr_clean_raw, tr_cw_raw, tr_core_raw, tr_dyn_raw, tr_expr_raw, tr_ram_raw, tr_algo_raw]
     tr_nc = []
     if compact_exec:
         rng_nc = random.Random(5)
         for g in groups:
             tr_nc.extend(ex for ex in g if rng_nc.random() < 0.25)
-        tr_clean, tr_core, tr_dyn, tr_expr, tr_ram, tr_algo = [train_mod.expand_compacted_examples(g) for g in groups]
+        tr_clean, tr_cw, tr_core, tr_dyn, tr_expr, tr_ram, tr_algo = [train_mod.expand_compacted_examples(g) for g in groups]
         va_clean = train_mod.expand_compacted_examples(va_clean_raw)
         tr_nc = train_mod.expand_compacted_examples(tr_nc)
     else:
-        tr_clean, tr_core, tr_dyn, tr_expr, tr_ram, tr_algo = groups
+        tr_clean, tr_cw, tr_core, tr_dyn, tr_expr, tr_ram, tr_algo = groups
         va_clean = va_clean_raw
         tr_nc = []
 
     prose_cache = os.path.join(args.out_dir, "prose_cache_clean.pt")
+    round1_cache = os.path.join(WORK_ROOT, "weights_10m_clean_sft", "prose_cache_clean.pt")
+    if not os.path.exists(prose_cache) and os.path.exists(round1_cache) and s >= 1:
+        shutil.copyfile(round1_cache, prose_cache)
     tr_prose = train_mod.sample_base_prose(
         os.path.join(MAIN_ROOT, "weights", "base.pt"), tok, max(64, int(12000 * s)),
         device="cpu", seed=42, seq_len=96, cache_path=prose_cache) if s >= 1 else []
@@ -143,7 +165,7 @@ def main():
         os.path.join(MAIN_ROOT, "weights", "base.pt"), tok, 128,
         device="cpu", seed=999, n_unique=256, seq_len=96, cache_path=prose_cache) if s >= 1 else []
 
-    tr = tr_clean + tr_core + tr_dyn + tr_expr + tr_ram + tr_algo + tr_nc + tr_prose
+    tr = tr_clean + tr_cw + tr_core + tr_dyn + tr_expr + tr_ram + tr_algo + tr_nc + tr_prose
     va_core = train_mod.expand_compacted_examples(make_dataset(tok, 320, seed=2, split="train"))
     va_all = va_core + va_clean
     shutil.copyfile(os.path.join(args.tokenizer_dir, "tokenizer.json"), os.path.join(args.out_dir, "tokenizer.json"))
@@ -171,7 +193,7 @@ def main():
         model.train()
         return sum(ls) / max(1, len(ls))
 
-    warmup = 150 if s >= 1 else 2
+    warmup = args.warmup if s >= 1 else 2
     steps = args.steps
     t0 = time.time()
     best = float("inf")
