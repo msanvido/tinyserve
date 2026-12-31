@@ -1,0 +1,32 @@
+{
+  "total_candidates": 1300,
+  "total_kept": 236,
+  "band": [
+    0.125,
+    0.75
+  ],
+  "k": 8,
+  "elapsed_min": 37.96,
+  "by_family": {
+    "ast_rl": {
+      "kept": 51,
+      "tested": 200,
+      "keep_frac": 0.255
+    },
+    "gsm8k_train": {
+      "kept": 121,
+      "tested": 600,
+      "keep_frac": 0.202
+    },
+    "ram_vm": {
+      "kept": 22,
+      "tested": 100,
+      "keep_frac": 0.22
+    },
+    "wordmath": {
+      "kept": 42,
+      "tested": 400,
+      "keep_frac": 0.105
+    }
+  }
+}
