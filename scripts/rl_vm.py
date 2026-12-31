@@ -372,15 +372,18 @@ def grpo_step(eng: TinyEngine, ref_model, optimizer, task_factory, args, rng: ra
             "per_task": _summarize_by_fam(all_sampled_rollouts),
         }
 
-    plans, kept_adv, kept_rs_clean = [], [], []
+    plans: list[dict] = []
+    kept_adv_clean: list[float] = []
+    kept_rs_clean: list[dict] = []
     for r, adv_i in zip(kept_rollouts, kept_adv):
         p = plan_rollout(r)
         if all(len(seg["ids"]) <= max_seq_len for seg in p["segments"]):
             p["pol_logp_old"] = list(r["pol_logp_old"])
             plans.append(p)
-            kept_adv.append(adv_i)
+            kept_adv_clean.append(adv_i)
             kept_rs_clean.append(r)
     kept_rollouts = kept_rs_clean
+    kept_adv = kept_adv_clean
     if not plans:
         all_rewards = [r["score"]["reward"] for r in all_sampled_rollouts]
         all_corrects = [int(r["score"]["correct"]) for r in all_sampled_rollouts]
@@ -776,7 +779,12 @@ def run_training_loop(eng: TinyEngine, ref, opt, args) -> list:
                 t = make_rl_task(eng.tok, rng, fam=fam, level=lv, pool=args.pool)
                 if len(eng.tok.encode(t.prompt)) < min(180, eng.cfg.max_seq_len // 2):
                     return t
+        if step == 1:
+            _p0 = {k: v.detach().clone() for k, v in eng.model.state_dict().items()}
         st = grpo_step(eng, ref, opt, task_factory, args, rng, step)
+        if step == 1 and st["updated"]:
+            _d = math.sqrt(sum(float(((eng.model.state_dict()[k].detach() - v) ** 2).sum()) for k, v in _p0.items()))
+            assert _d > 1e-9, f"grpo_step reported updated=True but parameter delta was {_d}"
         history.append(st)
         fam_brief = st.get("per_task", {})
         fam_str = " ".join(f"{k}:{v['pass']}" for k, v in fam_brief.items())
