@@ -270,6 +270,8 @@ def compile_clean_program(tok, question: str, code: str, max_seq_len: int = 960,
         ans = fn_obj()
     except Exception:
         return None
+    if isinstance(ans, float) and ans.is_integer():
+        ans = int(ans)
     if isinstance(ans, bool) or not isinstance(ans, int):
         return None
     if not (-(1 << 31) <= ans < (1 << 31)) or abs(ans) > 100_000_000:
@@ -277,7 +279,7 @@ def compile_clean_program(tok, question: str, code: str, max_seq_len: int = 960,
 
     q_clean = re.sub(r"^(?:Possible\s+answer|Student|Question|Problem)\s*:\s*", "", str(question).strip(), flags=re.I)
     q_clean = " ".join(q_clean.split())
-    if len(q_clean) < 20 or len(q_clean) > 600:
+    if len(q_clean) < 12 or len(q_clean) > 600:
         return None
     prompt = f"Q: {q_clean} A:"
 

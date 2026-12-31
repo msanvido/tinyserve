@@ -22,6 +22,7 @@ import torch.nn.functional as F
 MODEL_PRESETS = {
     "tiny": dict(d_model=128, n_layers=4, n_heads=4, d_ff=384, max_seq_len=256),
     "large": dict(d_model=256, n_layers=12, n_heads=8, d_ff=768, max_seq_len=1024),
+    "fifty": dict(d_model=512, n_layers=16, n_heads=8, d_ff=1344, max_seq_len=1024),
 }
 
 
@@ -99,6 +100,11 @@ class Attention(nn.Module):
         v = self.v_proj(x).view(B, T, H, D).transpose(1, 2)
         q = apply_rope(q, cos[:T], sin[:T])
         k = apply_rope(k, cos[:T], sin[:T])
+        if x.device.type == "cuda" and torch.is_autocast_enabled():
+            dt = v.dtype
+            out = F.scaled_dot_product_attention(q.to(dt), k.to(dt), v.to(dt), is_causal=True)
+            out = out.transpose(1, 2).contiguous().view(B, T, C)
+            return self.o_proj(out)
         # scaled dot-product attention with a causal mask
         scores = (q @ k.transpose(-2, -1)) / math.sqrt(D)     # (B, H, T, T)
         mask = torch.ones(T, T, dtype=torch.bool, device=x.device).tril()
