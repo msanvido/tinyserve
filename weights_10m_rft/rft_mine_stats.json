@@ -1,0 +1,11 @@
+{
+  "gsm_tested": 900,
+  "gsm_clean_rft": 297,
+  "wm_tested": 1200,
+  "wm_clean_rft": 1179,
+  "nat_tested": 1000,
+  "nat_clean_rft": 1137,
+  "rollouts_run": 17800,
+  "gsm_correct_rejected_prov": 15,
+  "wm_correct_rejected_prov": 90
+}
