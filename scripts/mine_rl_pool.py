@@ -41,7 +41,11 @@ def main():
     ap.add_argument("--weights", default="", help="checkpoint dir containing tokenizer.json")
     ap.add_argument("--ckpt", default="", help="explicit .pt file (e.g. weights_10m_sft4/fc.pt)")
     ap.add_argument("--out", default=os.path.join(WORK_ROOT, "rl_pool_mined.json"))
-    ap.add_argument("--n-candidates", type=int, default=1200, help="candidate prompts per source group")
+    ap.add_argument("--n-candidates", type=int, default=1000, help="fallback candidate prompts per source group")
+    ap.add_argument("--n-gsm", type=int, default=600)
+    ap.add_argument("--n-wm", type=int, default=400)
+    ap.add_argument("--n-ast", type=int, default=200)
+    ap.add_argument("--n-ram", type=int, default=100)
     ap.add_argument("--k", type=int, default=8)
     ap.add_argument("--lo", type=float, default=0.125)
     ap.add_argument("--hi", type=float, default=0.75)
@@ -68,19 +72,19 @@ def main():
     candidates: list[RLTask] = []
 
     # 1. GSM8K train
-    for _ in range(args.n_candidates):
+    for _ in range(args.n_gsm):
         candidates.append(make_gsm8k_train_task(rng, os.path.join(MAIN_ROOT, "pretrain/data/public/gsm8k_train.jsonl"),
                                                 max_prompt_tokens=170, tok=tok))
     # 2. wordmath
     n_wm = 0
-    while n_wm < args.n_candidates:
+    while n_wm < args.n_wm:
         t = make_rl_task(tok, rng, fam="wordmath")
         if len(tok.encode(t.prompt)) <= 190:
             candidates.append(t)
             n_wm += 1
     # 3. fresh AST prompts (spaced & tight balanced via digit profiles) with Python gold
     n_ast = 0
-    while n_ast < args.n_candidates:
+    while n_ast < args.n_ast:
         dp = rng.choice(["standard", "heavy_multi"])
         d = ast_sft.make_ast_sft_example(tok, rng, target_style="rpn", spacing="mixed",
                                          digit_profile=dp, prompt_variety=0.05)
@@ -89,7 +93,7 @@ def main():
         n_ast += 1
     # 4. RAM candidates
     ram_fams = ["ram0", "ram1", "ram2", "ram3", "ram5", "ram6", "ram7"]
-    for i in range(args.n_candidates // 2):
+    for i in range(args.n_ram):
         fam = ram_fams[i % len(ram_fams)]
         candidates.append(make_rl_task(tok, rng, fam=fam, level=1))
 
