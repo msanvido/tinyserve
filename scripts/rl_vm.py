@@ -758,9 +758,23 @@ def run_training_loop(eng: TinyEngine, ref, opt, args) -> list:
     history = []
     t0 = time.time()
     for step in range(1, args.steps + 1):
+        pool_json = None
+        if args.pool_json:
+            with open(args.pool_json) as _f:
+                pool_json = json.load(_f)
+            print(f"Loaded pre-mined RL pool: {len(pool_json)} prompts from {args.pool_json}", flush=True)
+        from tinyllmvm.rl_tasks import RLTask as _RLTask
+
         gsm_path = os.path.join(args.gsm8k_train_path) if args.gsm8k_train_path else ""
         wm_allowed = "wordmath" in _DEFAULT_EXISTING_LIST
         def task_factory(g_idx, _tried):
+            if pool_json is not None:
+                # balanced random draw from mined borderline pool (fresh prompt each candidate group)
+                e = pool_json[rng.randrange(len(pool_json))]
+                return _RLTask(fam=e["fam"], prompt=e["prompt"], gold=e.get("gold"),
+                               expected_prints=e.get("expected_prints"),
+                               target_seq=e.get("target_seq") or [],
+                               soft_max_prints=e.get("soft_max_prints", 4))
             fams = args.fams.split(",") if args.fams else None
             levels = [int(x) for x in args.levels.split(",")]
             u = rng.random()
@@ -833,6 +847,7 @@ def main():
     ap.add_argument("--pool", default="mixed", choices=["new", "existing", "mixed"])
     ap.add_argument("--fams", default="", help="comma-separated explicit families override")
     ap.add_argument("--levels", default="0,1", help="comma-separated difficulty levels")
+    ap.add_argument("--pool-json", default="", help="pre-mined borderline prompt pool JSON from mine_rl_pool.py")
     ap.add_argument("--gsm8k-train-frac", type=float, default=0.0, help="fraction of prompts drawn from GSM8K train")
     ap.add_argument("--gsm8k-train-path", default=os.path.join(ROOT, "pretrain/data/public/gsm8k_train.jsonl"))
     ap.add_argument("--wordmath-frac", type=float, default=0.0, help="fraction of prompts drawn from wordmath")
