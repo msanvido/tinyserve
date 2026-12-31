@@ -759,6 +759,25 @@ _MAKERS = {
 }
 
 
+
+def make_gsm8k_train_task(rng: random.Random, data_path: str, max_prompt_tokens: int = 150, tok=None) -> RLTask:
+    """Outcome-only GSM8K *train* RL task: uses prompt + gold #### answer only (no solution trace)."""
+    import json
+    rows = getattr(make_gsm8k_train_task, "_cache", {}).get(data_path)
+    if rows is None:
+        rows = [json.loads(l) for l in open(data_path) if l.strip()]
+        cache = getattr(make_gsm8k_train_task, "_cache", {})
+        cache[data_path] = rows
+        make_gsm8k_train_task._cache = cache
+    for _ in range(30):
+        g = rows[rng.randrange(len(rows))]
+        prompt = f"Q: {g['question'].strip()} A:"
+        if tok is None or len(tok.encode(prompt)) <= max_prompt_tokens:
+            gold = int(g["answer"].split("####")[-1].replace(",", "").strip().lstrip("$"))
+            return RLTask(fam="gsm8k_train", prompt=prompt, gold=gold, target_seq=[gold],
+                          soft_max_prints=6, level=1)
+    raise RuntimeError("could not sample short GSM8K train prompt")
+
 def make_rl_task(tok, rng: random.Random, fam: str | None = None, level: int | None = None,
                  split: str = "train", pool: str = "mixed") -> RLTask:
     """Unified RL task factory. pool in {'mixed', 'new', 'existing'}; fam overrides pool."""

@@ -53,7 +53,8 @@ from tinyllmvm import TinyEngine
 from tinyllmvm.isa import ACTION_ID as A, BASE, ACTION_NAMES
 from tinyllmvm.model import Config, Transformer
 from tinyllmvm.tokenizer import BPETokenizer
-from tinyllmvm.rl_tasks import NEW_FAMILIES, make_rl_task, score_rollout
+from tinyllmvm.rl_tasks import NEW_FAMILIES, make_gsm8k_train_task, make_rl_task, score_rollout
+from tinyllmvm.rl_tasks import _DEFAULT_EXISTING as _DEFAULT_EXISTING_LIST
 
 EX_ID = A["<exec>"]
 END_ID = A["<end>"]
@@ -371,9 +372,26 @@ def grpo_step(eng: TinyEngine, ref_model, optimizer, task_factory, args, rng: ra
             "per_task": _summarize_by_fam(all_sampled_rollouts),
         }
 
-    plans = [plan_rollout(r) for r in kept_rollouts]
-    for p, r in zip(plans, kept_rollouts):
-        p["pol_logp_old"] = list(r["pol_logp_old"])
+    plans, kept_adv, kept_rs_clean = [], [], []
+    for r, adv_i in zip(kept_rollouts, kept_adv):
+        p = plan_rollout(r)
+        if all(len(seg["ids"]) <= max_seq_len for seg in p["segments"]):
+            p["pol_logp_old"] = list(r["pol_logp_old"])
+            plans.append(p)
+            kept_adv.append(adv_i)
+            kept_rs_clean.append(r)
+    kept_rollouts = kept_rs_clean
+    if not plans:
+        all_rewards = [r["score"]["reward"] for r in all_sampled_rollouts]
+        all_corrects = [int(r["score"]["correct"]) for r in all_sampled_rollouts]
+        return {
+            "mean_reward": sum(all_rewards) / max(1, len(all_rewards)),
+            "pass_rate": sum(all_corrects) / max(1, len(all_corrects)),
+            "loss": 0.0, "pg_loss": 0.0, "kl": 0.0, "sft_loss": 0.0, "grad_norm": 0.0,
+            "active_groups": 0, "groups_tried": groups_tried, "updated": False, "max_logp_dev": 0.0,
+            "compactions": sum(r["compactions"] for r in all_sampled_rollouts),
+            "mean_pol_tokens": 0.0, "per_task": _summarize_by_fam(all_sampled_rollouts),
+        }
 
     with torch.no_grad():
         ref_logps = compute_policy_logps(ref_model, plans, max_seq_len, device,
@@ -737,11 +755,23 @@ def run_training_loop(eng: TinyEngine, ref, opt, args) -> list:
     history = []
     t0 = time.time()
     for step in range(1, args.steps + 1):
+        gsm_path = os.path.join(args.gsm8k_train_path) if args.gsm8k_train_path else ""
+        wm_allowed = "wordmath" in _DEFAULT_EXISTING_LIST
         def task_factory(g_idx, _tried):
             fams = args.fams.split(",") if args.fams else None
             levels = [int(x) for x in args.levels.split(",")]
+            u = rng.random()
+            if u < args.gsm8k_train_frac:
+                t = make_gsm8k_train_task(rng, gsm_path, tok=eng.tok)
+                if len(eng.tok.encode(t.prompt)) < min(180, eng.cfg.max_seq_len // 2):
+                    return t
+            u2 = rng.random()
+            if u2 < args.wordmath_frac and wm_allowed:
+                t = make_rl_task(eng.tok, rng, fam="wordmath")
+                if len(eng.tok.encode(t.prompt)) < min(180, eng.cfg.max_seq_len // 2):
+                    return t
             while True:
-                fam = fams[(g_idx + _tried) % len(fams)] if fams else None
+                fam = fams[rng.randrange(len(fams))] if fams else None
                 lv = levels[rng.randrange(len(levels))]
                 t = make_rl_task(eng.tok, rng, fam=fam, level=lv, pool=args.pool)
                 if len(eng.tok.encode(t.prompt)) < min(180, eng.cfg.max_seq_len // 2):
@@ -760,6 +790,9 @@ def run_training_loop(eng: TinyEngine, ref, opt, args) -> list:
                                 "per_task": st.get("per_task", {})}) + "\n")
         if args.save_every > 0 and step % args.save_every == 0 and args.out_dir:
             save_checkpoint_from_dir(eng, args.weights, args.out_dir, step, args.kl_beta)
+            import shutil as _sh
+            _sh.copyfile(os.path.join(args.out_dir, "fc.pt"),
+                         os.path.join(args.out_dir, f"fc_step{step}.pt"))
 
     if args.out_dir:
         save_checkpoint_from_dir(eng, args.weights, args.out_dir, args.steps, args.kl_beta)
@@ -792,6 +825,9 @@ def main():
     ap.add_argument("--pool", default="mixed", choices=["new", "existing", "mixed"])
     ap.add_argument("--fams", default="", help="comma-separated explicit families override")
     ap.add_argument("--levels", default="0,1", help="comma-separated difficulty levels")
+    ap.add_argument("--gsm8k-train-frac", type=float, default=0.0, help="fraction of prompts drawn from GSM8K train")
+    ap.add_argument("--gsm8k-train-path", default=os.path.join(ROOT, "pretrain/data/public/gsm8k_train.jsonl"))
+    ap.add_argument("--wordmath-frac", type=float, default=0.0, help="fraction of prompts drawn from wordmath")
     ap.add_argument("--sft-replay", type=int, default=0, help="num SFT replay examples per step")
     ap.add_argument("--sft-replay-coef", type=float, default=0.2)
     ap.add_argument("--save-every", type=int, default=20)
