@@ -121,3 +121,23 @@ Core `bench.py` on RFT final: core ID 259/260, OOD expr 60/60, modular algos 79/
   new harder `ood_phrasing_b` **71.33%**, BBH **40/40**.
 - GRPO2 on paraphrase-diverse training prompts (`pool-type para`, 300 steps): dev best (`step 50`) `ood_phrasing` ~86.0%,
   `ood_phrasing_b` ~73.3% — modest gains over SFT2 because training-pool reward is already saturated (~0.94–1.0).
+
+### Full final test (`seed=999`, untouched until final eval, single-pass greedy, no verifiers/soups/ensembles)
+
+| Benchmark | SFT1 (`fc_step5000`) | **SFT2 (`sft2_best`, `fc.pt`)** | **SFT2 + GRPO2 (`grpo2_best`, step 50)** |
+|---|---:|---:|---:|
+| Option B `id_template` (500) | 98.2% | **98.2%** | **98.2%** |
+| Option B `ood_phrasing` (500, held-out paraphrase templates) | 64.4% | **87.2%** | **86.8%** |
+| Option B `ood_schema` (500, schemas 26–31 never trained) | 34.4% | **41.0%** | **43.2%** |
+| Option B `ood_phrasing_b` (500, second held-out paraphrase set) | — | 74.4% | **77.2%** |
+| Full unfiltered GSM8K (all 1,319) | 10.61% | **17.36%** (hallu-const 3.2%) | 16.45% (hallu-const 3.4%) |
+| SVAMP (200) | 19.0% | **19.5%** | 18.5% |
+| BBH multistep arithmetic (100) | 91.0% | **100%** | **100%** |
+| BFCL simple (30) | 86.67% | 86.67% | 86.67% |
+| AST expressions (100) | 95.0% | **100%** | **100%** |
+| Core VM ID (`bench.py` criteria, 260) | 257/260 | **260/260** | **260/260** |
+
+Checkpoints saved locally in worktree (gitignored, 194 MB each):
+`weights_50m_pretrain/` (`base.pt`), `weights_50m_sft1/`, `weights_50m_sft2/`, `weights_50m_sft2_grpo/`.
+Local `TinyEngine` on CPU reproduced GPU results (`86.5%` on first 200 `ood_phrasing` items for `sft2_best`).
+All Modal apps stopped; zero active containers at completion.

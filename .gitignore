@@ -6,3 +6,5 @@ pretrain/data/
 weights/prose_cache.pt
 weights_10m/prose_cache.pt
 /out/
+
+weights_50m*/
