@@ -338,7 +338,9 @@ def _compile_inner(tok, question: str, code: str, max_seq_len: int, min_ops: int
         ai = int(round(ans))
         if abs(ai) > 100_000_000:
             return None
-        code_tokens += [A["<f.to_i>"], PRINT]
+        if not code_tokens or code_tokens[-1] != A["<f.to_i>"]:
+            code_tokens.append(A["<f.to_i>"])
+        code_tokens.append(PRINT)
         ans_out: float | int = ai
     else:
         code_tokens += [PRINT]
