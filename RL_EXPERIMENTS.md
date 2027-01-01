@@ -75,3 +75,49 @@ Pure single-lineage gradient training from SFT4 (`fc_v3` -> SFT4 -> RFT-SFT). Ca
 | **RFT final (`weights_10m_rft/fc.pt`)** | **30 (10.0%)** | 36 (18.0%) | **100** | 22 | **259** | **94** | **44%** |
 
 Core `bench.py` on RFT final: core ID 259/260, OOD expr 60/60, modular algos 79/80, length generalization 12/12, binary search 16/16, prose discipline 10/10.
+
+---
+
+## 50M Option B from-scratch pipeline (Modal A10, Dec 2026 – Jan 2027)
+
+### Model & tokenizer
+- Architecture: `MODEL_PRESETS["fifty"]` — `d_model=512, n_layers=16, n_heads=8, d_ff=1344, max_seq_len=1024`
+  (50,348,544 base params at `vocab=1024`; 50,364,416 SFT params at `vocab=1055`).
+- Fresh BPE (1024 vocab, EOS=1023) trained on the pretrain mixture (cosmopedia-v2 40%, TinyGSM 25%,
+  fineweb-edu 25%, TinyStories 10%) — paired with 31 VM opcode IDs 1024–1054 (`BASE=1024` unchanged).
+- Pretrained 600,014,848 tokens (18,311 steps, lr 2e-3 cosine→2e-4, FP16 autocast + SDPA) on Modal A10.
+  Final val losses: cosmo 1.5149, gsm 0.5180, web 2.2074, stories 1.2670 (mean best 1.3695).
+
+### Clean compiler (variable-faithful local-RPN)
+- `tinyllmvm/clean_compiler.py` compiles Python functions into local-RPN VM traces with:
+  - zero computed-value `<i32.const>` inlining (uses `<local.get>` / `<local.set>` slots),
+  - exact decimals/fractions via multiplicative numerator/denominator stack chains (`int` results, float `.is_integer()` accepted),
+  - single `<print>`, zero free-text labels before `<exec>`, 100% `Interpreter` verification.
+
+### SFT round 1 (narrow templates) & GRPO round 1
+- SFT1 mix: 140k Option B (`optionb_words` schemas 0..25, variants 0..4 ONLY), 120k decontaminated clean
+  TinyGSM, 40k AST, core/dyn_tool/expr/RAM/algo replay, prose slices; policy-only CE, `lr=3e-4` cosine→1.5e-5, 10k steps (24.4m on A10).
+- Dev selection (`seed=555`) picked `fc_step5000.pt` (`ood_phrasing` 61.5%, `id_template` 99.33%).
+- Final test on untouched `seed=999` (`quick=0`, single-pass greedy, exact `bench.py` / `eval_clean_sft2` criteria):
+  - Option B `id_template`: **491/500 = 98.2%**
+  - Option B `ood_phrasing` (held-out phrasing templates): **322/500 = 64.4%**
+  - Option B `ood_schema` (schemas 26..31 never trained): **172/500 = 34.4%**
+  - Full unfiltered GSM8K (all 1,319): **140/1319 = 10.61%**
+  - SVAMP: **38/200 = 19.0%**, BBH: **91/100 = 91%**, BFCL: **26/30 = 86.7%**, AST: **95/100 = 95%**, core ID: **257/260 = 98.85%**
+- GRPO1 on narrow training variants (`group_size=8, lr=2e-5, kl_beta=0.02`, 300 steps): pass rate saturated at ~0.94–1.00,
+  active groups 0–2/16, dev `ood_phrasing` stayed flat (57–59.5%). Best dev checkpoint = initial SFT1 weights
+  (i.e. final test = same weights as SFT1 above). Narrow RL on already-mastered phrasings does not generalize to unseen phrasings.
+
+### SFT round 2 (paraphrase-rich anti-shortcut SFT) & GRPO round 2
+- Error analysis on SFT1 `ood_phrasing` failures showed positional pairing shortcuts (price×quantity position instead
+  of noun binding), unseen surface-cue→operation mapping, and comparative/ratio direction confusion — driven by
+  training on only 5 fixed templates per schema.
+- `gpu_50m/optionb_paraphrases.py`: combinatorial paraphrase pool for schemas 0..25 (synonym banks, number-free context
+  prefixes, number words, explicit shuffled noun/price/quantity mention orders) with programmatic zero-skeleton-overlap
+  filtering against ALL benchmark templates (both `optionb_words` variant 5 and a new frozen `ood_phrasing_b` set).
+- SFT2 from SFT1-best (`fc_step5000.pt`), 8,000 steps, `lr=1.5e-4` cosine→1e-5: 180k paraphrase traces + 50k orig Option B +
+  80k clean TinyGSM + AST/core/dyn/expr/RAM/algo/prose replay.
+- Dev (`seed=555`) `sft2_best` (`fc.pt`): `id_template` **99.33%**, `ood_phrasing` **85.0%** (up from 61.5% on identical frozen items!),
+  new harder `ood_phrasing_b` **71.33%**, BBH **40/40**.
+- GRPO2 on paraphrase-diverse training prompts (`pool-type para`, 300 steps): dev best (`step 50`) `ood_phrasing` ~86.0%,
+  `ood_phrasing_b` ~73.3% — modest gains over SFT2 because training-pool reward is already saturated (~0.94–1.0).
