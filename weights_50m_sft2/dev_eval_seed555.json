@@ -1,0 +1,162 @@
+{
+  "fc.pt": {
+    "optb_id_template": {
+      "ok": 149,
+      "n": 150,
+      "pct": 99.33
+    },
+    "optb_ood_phrasing": {
+      "ok": 170,
+      "n": 200,
+      "pct": 85.0
+    },
+    "optb_ood_phrasing_b": {
+      "ok": 107,
+      "n": 150,
+      "pct": 71.33
+    },
+    "gsm8k": {
+      "ok": 15,
+      "n": 120,
+      "pct": 12.5,
+      "hallu_const_pct": 5.0,
+      "no_exec_pct": 0.0
+    },
+    "svamp": {
+      "ok": 15,
+      "n": 80,
+      "pct": 18.75
+    },
+    "bbh": {
+      "ok": 40,
+      "n": 40,
+      "pct": 100.0
+    },
+    "bfcl": {
+      "ok": 16,
+      "n": 20,
+      "pct": 80.0
+    },
+    "time_s": 264.6
+  },
+  "fc_step2000.pt": {
+    "optb_id_template": {
+      "ok": 149,
+      "n": 150,
+      "pct": 99.33
+    },
+    "optb_ood_phrasing": {
+      "ok": 163,
+      "n": 200,
+      "pct": 81.5
+    },
+    "optb_ood_phrasing_b": {
+      "ok": 95,
+      "n": 150,
+      "pct": 63.33
+    },
+    "gsm8k": {
+      "ok": 10,
+      "n": 120,
+      "pct": 8.33,
+      "hallu_const_pct": 4.2,
+      "no_exec_pct": 0.0
+    },
+    "svamp": {
+      "ok": 10,
+      "n": 80,
+      "pct": 12.5
+    },
+    "bbh": {
+      "ok": 40,
+      "n": 40,
+      "pct": 100.0
+    },
+    "bfcl": {
+      "ok": 17,
+      "n": 20,
+      "pct": 85.0
+    },
+    "time_s": 259.3
+  },
+  "fc_step5000.pt": {
+    "optb_id_template": {
+      "ok": 149,
+      "n": 150,
+      "pct": 99.33
+    },
+    "optb_ood_phrasing": {
+      "ok": 169,
+      "n": 200,
+      "pct": 84.5
+    },
+    "optb_ood_phrasing_b": {
+      "ok": 104,
+      "n": 150,
+      "pct": 69.33
+    },
+    "gsm8k": {
+      "ok": 16,
+      "n": 120,
+      "pct": 13.33,
+      "hallu_const_pct": 5.8,
+      "no_exec_pct": 0.0
+    },
+    "svamp": {
+      "ok": 10,
+      "n": 80,
+      "pct": 12.5
+    },
+    "bbh": {
+      "ok": 39,
+      "n": 40,
+      "pct": 97.5
+    },
+    "bfcl": {
+      "ok": 15,
+      "n": 20,
+      "pct": 75.0
+    },
+    "time_s": 258.9
+  },
+  "fc_step8000.pt": {
+    "optb_id_template": {
+      "ok": 149,
+      "n": 150,
+      "pct": 99.33
+    },
+    "optb_ood_phrasing": {
+      "ok": 170,
+      "n": 200,
+      "pct": 85.0
+    },
+    "optb_ood_phrasing_b": {
+      "ok": 107,
+      "n": 150,
+      "pct": 71.33
+    },
+    "gsm8k": {
+      "ok": 15,
+      "n": 120,
+      "pct": 12.5,
+      "hallu_const_pct": 5.0,
+      "no_exec_pct": 0.0
+    },
+    "svamp": {
+      "ok": 15,
+      "n": 80,
+      "pct": 18.75
+    },
+    "bbh": {
+      "ok": 40,
+      "n": 40,
+      "pct": 100.0
+    },
+    "bfcl": {
+      "ok": 16,
+      "n": 20,
+      "pct": 80.0
+    },
+    "time_s": 256.4
+  }
+}

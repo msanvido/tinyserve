@@ -1,0 +1,56 @@
+{
+  "fc.pt": {
+    "optb_id_template": {
+      "ok": 491,
+      "n": 500,
+      "pct": 98.2
+    },
+    "optb_ood_phrasing": {
+      "ok": 436,
+      "n": 500,
+      "pct": 87.2
+    },
+    "optb_ood_schema": {
+      "ok": 205,
+      "n": 500,
+      "pct": 41.0
+    },
+    "optb_ood_phrasing_b": {
+      "ok": 372,
+      "n": 500,
+      "pct": 74.4
+    },
+    "gsm8k": {
+      "ok": 229,
+      "n": 1319,
+      "pct": 17.36,
+      "hallu_const_pct": 3.2,
+      "no_exec_pct": 0.0
+    },
+    "svamp": {
+      "ok": 39,
+      "n": 200,
+      "pct": 19.5
+    },
+    "bbh": {
+      "ok": 100,
+      "n": 100,
+      "pct": 100.0
+    },
+    "bfcl": {
+      "ok": 26,
+      "n": 30,
+      "pct": 86.67
+    },
+    "ast": {
+      "ok": 100,
+      "n": 100,
+      "pct": 100.0
+    },
+    "core_id_260": {
+      "ok": 260,
+      "n": 260,
+      "pct": 100.0
+    }
+  }
+}
