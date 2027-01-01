@@ -27,6 +27,7 @@ from tinyllmvm.model import Config, Transformer  # noqa: E402
 from tinyllmvm.tokenizer import BPETokenizer  # noqa: E402
 from tinyllmvm import TinyEngine  # noqa: E402
 from optionb_words import make_optionb_eval_items  # noqa: E402
+from optionb_paraphrases import make_para_eval_items  # noqa: E402
 
 NUM_RE = re.compile(r"-?\d+(?:,\d{3})*(?:\.\d+)?")
 UNIT_SMALL = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 24, 60, 100}
@@ -106,6 +107,15 @@ def eval_one_ckpt(ckpt_path: str, quick: bool = True, seed: int = 555, cache_dir
             pred = res.output[-1] if res.output else None
             ok += int(pred is not None and abs(pred - it["gold"]) < 1e-6)
         out[f"optb_{sp}"] = {"ok": ok, "n": len(items), "pct": round(100 * ok / len(items), 2)}
+
+    n_pb = 150 if quick else 500
+    pb_items = make_para_eval_items(tok, n=n_pb, seed=seed)
+    pok = 0
+    for it in pb_items:
+        res = eng.generate(it["prompt"], GreedyController(), max_new=240)
+        pred = res.output[-1] if res.output else None
+        pok += int(pred is not None and abs(pred - it["gold"]) < 1e-6)
+    out["optb_ood_phrasing_b"] = {"ok": pok, "n": len(pb_items), "pct": round(100 * pok / len(pb_items), 2)}
 
     # 2. GSM8K (full 1319 in full mode; 120 random in quick mode) + invented constant diagnostics
     gsm_path = _find_data_file(

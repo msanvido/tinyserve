@@ -31,6 +31,7 @@ from tinyllmvm.rl_tasks import RLTask, make_rl_task  # noqa: E402
 from tinyllmvm.clean_words import make_clean_word_example  # noqa: E402
 from tinyllmvm import GreedyController  # noqa: E402
 from optionb_words import TRAIN_SCHEMAS, TRAIN_VARIANTS, gen_pair, make_optionb_eval_items  # noqa: E402
+from optionb_paraphrases import make_para_rl_task, make_para_eval_items  # noqa: E402
 from tinyllmvm.clean_compiler import compile_clean_program  # noqa: E402
 
 
@@ -74,6 +75,7 @@ def main():
     ap.add_argument("--kl-beta", type=float, default=0.02)
     ap.add_argument("--save-every", type=int, default=75)
     ap.add_argument("--seed", type=int, default=4242)
+    ap.add_argument("--pool-type", choices=["orig", "para"], default="orig")
     args = ap.parse_args()
 
     os.makedirs(args.out_dir, exist_ok=True)
@@ -92,15 +94,33 @@ def main():
     tok = eng.tok
     shutil.copyfile(os.path.join(wdir, "tokenizer.json"), os.path.join(args.out_dir, "tokenizer.json"))
 
-    dev0_op = eval_dev_acc(eng, tok, "ood_phrasing", 200, seed=555)
-    dev0_id = eval_dev_acc(eng, tok, "id_template", 200, seed=555)
-    print(f"Initial dev (seed=555): ood_phrasing={dev0_op:.1f}% id_template={dev0_id:.1f}%", flush=True)
+    def eval_opb(n_items):
+        items = make_para_eval_items(tok, n=n_items, seed=555)
+        ok = 0
+        for it in items:
+            res = eng.generate(it["prompt"], GreedyController(), max_new=240)
+            if res.output and abs(res.output[-1] - it["gold"]) < 1e-6:
+                ok += 1
+        return 100.0 * ok / len(items)
+
+    use_para = (args.pool_type == "para")
+    n_dev = 150 if use_para else 200
+    dev0_op = eval_dev_acc(eng, tok, "ood_phrasing", n_dev, seed=555)
+    dev0_id = eval_dev_acc(eng, tok, "id_template", n_dev, seed=555)
+    dev0_pb = eval_opb(150) if use_para else None
+
+    def dev_score(op, id_, pb):
+        if pb is not None:
+            return 0.5 * op + 0.5 * pb + 0.25 * id_
+        return op + 0.25 * id_
+
+    print(f"Initial dev (seed=555): ood_phrasing={dev0_op:.1f}% id_template={dev0_id:.1f}%"
+          + (f" ood_phrasing_b={dev0_pb:.1f}%" if dev0_pb is not None else ""), flush=True)
 
     init_ck = {"model": {k: v.detach().cpu() for k, v in eng.model.state_dict().items()},
                "config": eng.cfg.__dict__, "step": 0, "compact_exec": True}
     torch.save(init_ck, os.path.join(args.out_dir, "fc_step0.pt"))
-    # Seed fc_best_dev with init so it always exists
-    best_score = dev0_op + 0.25 * dev0_id
+    best_score = dev_score(dev0_op, dev0_id, dev0_pb)
     torch.save(init_ck, os.path.join(args.out_dir, "fc_best_dev.pt"))
 
     opt = torch.optim.AdamW(eng.model.parameters(), lr=args.lr)
@@ -130,6 +150,15 @@ def main():
     for step in range(1, args.steps + 1):
         def task_factory(g_idx, _tried):
             r = rng.random()
+            if use_para:
+                if r < 0.80:
+                    return make_para_rl_task(tok, rng)
+                for _ in range(10):
+                    d = make_clean_word_example(tok, rng)
+                    if d is not None:
+                        return RLTask(fam="cw_rl", prompt=d["prompt"], gold=int(d["target"][0]),
+                                      target_seq=[int(d["target"][0])], soft_max_prints=4)
+                return make_para_rl_task(tok, rng)
             if r < 0.70:
                 return make_optb_rl_task(tok, rng)
             if r < 0.92:
@@ -155,12 +184,16 @@ def main():
             ck = {"model": {k: v.detach().cpu() for k, v in eng.model.state_dict().items()},
                   "config": eng.cfg.__dict__, "step": step, "compact_exec": True}
             torch.save(ck, os.path.join(args.out_dir, f"fc_step{step}.pt"))
-            dev_op = eval_dev_acc(eng, tok, "ood_phrasing", 200, seed=555)
-            dev_id = eval_dev_acc(eng, tok, "id_template", 200, seed=555)
-            print(f"  [dev step {step}] ood_phrasing={dev_op:.1f}%  id_template={dev_id:.1f}%", flush=True)
+            dev_op = eval_dev_acc(eng, tok, "ood_phrasing", n_dev, seed=555)
+            dev_id = eval_dev_acc(eng, tok, "id_template", n_dev, seed=555)
+            dev_pb = eval_opb(150) if use_para else None
+            print(f"  [dev step {step}] ood_phrasing={dev_op:.1f}%  id_template={dev_id:.1f}%"
+                  + (f"  ood_phrasing_b={dev_pb:.1f}%" if dev_pb is not None else ""), flush=True)
             history[-1]["dev_ood_phrasing"] = dev_op
             history[-1]["dev_id_template"] = dev_id
-            score = dev_op + 0.25 * dev_id
+            if dev_pb is not None:
+                history[-1]["dev_ood_phrasing_b"] = dev_pb
+            score = dev_score(dev_op, dev_id, dev_pb)
             if score > best_score:
                 best_score = score
                 torch.save(ck, os.path.join(args.out_dir, "fc_best_dev.pt"))
