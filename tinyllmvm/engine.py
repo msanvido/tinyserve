@@ -80,7 +80,48 @@ class TinyEngine:
     # ------------------------------------------------------------------ pieces / text
     def piece(self, tid: int) -> str:
         tid = int(tid)
-        return ID_ACTION[tid] if tid >= BASE else self.tok.decode([tid])
+        cache = getattr(self, "_piece_cache", None)
+        if cache is None:
+            cache = self._piece_cache = {}
+        if tid not in cache:
+            cache[tid] = ID_ACTION[tid] if tid >= BASE else self.tok.decode([tid])
+        return cache[tid]
+
+    def _cached_gpu_mask(self, interp: Interpreter):
+        """Return (nonempty, mask_gpu_tensor) for current interp grammar state.
+
+        Caches GPU boolean masks keyed by the static valid_ids tuple to avoid
+        allocating a CPU tensor + pageable H2D transfer on every generated token.
+        """
+        ids = interp.valid_ids()
+        if not ids:
+            return False, None
+        cache = getattr(self, "_gpu_mask_cache", None)
+        if cache is None:
+            cache = self._gpu_mask_cache = {}
+        key = tuple(ids)
+        m = cache.get(key)
+        if m is None:
+            m = torch.zeros(self.cfg.vocab_size, dtype=torch.bool, device=self.device)
+            m[torch.tensor(ids, dtype=torch.long, device=self.device)] = True
+            if len(cache) >= 4096:
+                cache.clear()
+            cache[key] = m
+        return True, m
+
+    def _encode_cached(self, s: str):
+        if len(s) <= 32:
+            cache = getattr(self, "_enc_cache", None)
+            if cache is None:
+                cache = self._enc_cache = {}
+            r = cache.get(s)
+            if r is None:
+                r = self.tok.encode(s)
+                if len(cache) >= 4096:
+                    cache.clear()
+                cache[s] = r
+            return r
+        return self.tok.encode(s)
 
     def decode(self, ids) -> str:
         return "".join(self.piece(int(i)) for i in ids)
@@ -96,7 +137,6 @@ class TinyEngine:
         idx = torch.tensor([ids], dtype=torch.long, device=self.device)
         x = m.embed_tokens(idx)
         cos, sin = m.rope_cos[:L], m.rope_sin[:L]
-        mask = torch.ones(L, L, dtype=torch.bool, device=self.device).tril()
         cache = KVCache(self.cfg.n_layers, H, self.cfg.max_seq_len, D, self.device, x.dtype)
         for li, layer in enumerate(m.layers):
             xn = layer.input_layernorm(x)
@@ -106,8 +146,8 @@ class TinyEngine:
             v = a.v_proj(xn).view(1, L, H, D).transpose(1, 2)
             cache.k[li][:, :, :L] = k
             cache.v[li][:, :, :L] = v
-            probs = F.softmax(((q @ k.transpose(-2, -1)) / math.sqrt(D)).masked_fill(~mask, float("-inf")), dim=-1)
-            x = x + a.o_proj((probs @ v).transpose(1, 2).contiguous().view(1, L, C))
+            ao = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+            x = x + a.o_proj(ao.transpose(1, 2).contiguous().view(1, L, C))
             x = x + layer.mlp(layer.post_attention_layernorm(x))
         cache.pos = L
         logits = self.model.lm_head(m.norm(x))[0, -1]
@@ -122,8 +162,11 @@ class TinyEngine:
             raise ValueError(f"KV cache full ({pos}/{cache.max_len})")
         m = self.model.model
         H, D, C = self.H, self.D, self.cfg.d_model
-        idx = torch.tensor([[token_id]], dtype=torch.long, device=self.device)
-        x = m.embed_tokens(idx)                                                   # (1, 1, C)
+        buf = getattr(self, "_tok_buf", None)
+        if buf is None or buf.device != self.device:
+            buf = self._tok_buf = torch.empty((1, 1), dtype=torch.long, device=self.device)
+        buf.fill_(int(token_id))
+        x = m.embed_tokens(buf)                                                   # (1, 1, C)
         cos, sin = m.rope_cos[pos:pos + 1], m.rope_sin[pos:pos + 1]
         for li, layer in enumerate(m.layers):
             xn = layer.input_layernorm(x)
@@ -135,8 +178,8 @@ class TinyEngine:
             cache.v[li][:, :, pos:pos + 1] = vn
             K = cache.k[li][:, :, :pos + 1]                                       # (1, H, pos+1, D)
             V = cache.v[li][:, :, :pos + 1]
-            probs = F.softmax((q @ K.transpose(-2, -1)) / math.sqrt(D), dim=-1)   # (1, H, 1, pos+1)
-            x = x + a.o_proj((probs @ V).transpose(1, 2).contiguous().view(1, 1, C))
+            ao = F.scaled_dot_product_attention(q, K, V, is_causal=False)
+            x = x + a.o_proj(ao.transpose(1, 2).contiguous().view(1, 1, C))
             x = x + layer.mlp(layer.post_attention_layernorm(x))
         cache.pos = pos + 1
         logits = self.model.lm_head(m.norm(x))[0, -1]
@@ -215,9 +258,11 @@ class TinyEngine:
             if cache.pos >= self.cfg.max_seq_len:
                 truncated = True
                 break
-            mask = interp.mask(self.cfg.vocab_size) if constrained else None
-            if mask is not None and not bool(mask.any()):
-                break
+            mask = None
+            if constrained:
+                nonempty, mask = self._cached_gpu_mask(interp)
+                if not nonempty:
+                    break
             top5 = self._top5(logits, mask, ctrl_temp) if include_top5 else []
             t = int(controller.next_token(logits, new, mask))
             new.append(t)
@@ -259,7 +304,7 @@ class TinyEngine:
                 cache.pos = exec_start_pos
                 active_ctx = active_ctx[:exec_start_pos]
                 kept_str = "".join(block_obs)
-                for oid in self.tok.encode(kept_str):
+                for oid in self._encode_cached(kept_str):
                     if cache.pos >= self.cfg.max_seq_len:
                         truncated = True
                         break
@@ -297,7 +342,7 @@ class TinyEngine:
                 if interp.in_exec and keep:
                     block_obs.append(s)
                 is_err = s.startswith("=ERR:")
-                for oid in self.tok.encode(s):
+                for oid in self._encode_cached(s):
                     if cache.pos >= self.cfg.max_seq_len:
                         truncated = True
                         break

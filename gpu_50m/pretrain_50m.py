@@ -318,6 +318,18 @@ def main():
                             lr=args.lr, betas=(0.9, 0.95), eps=1e-8, fused=False)
     scaler = torch.amp.GradScaler("cuda")
 
+    # Auto-scale micro-batch vs grad-accum to GPU memory while keeping tokens/step identical.
+    total_mem_gib = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
+    target_rows = args.micro_batch * args.grad_accum
+    if total_mem_gib < 20.0 and target_rows >= 8:
+        args.grad_accum = max(1, round(target_rows / 8))
+        args.micro_batch = max(1, target_rows // args.grad_accum)
+        print(f"GPU mem {total_mem_gib:.1f} GiB < 20 -> micro_batch={args.micro_batch}, grad_accum={args.grad_accum}", flush=True)
+    elif total_mem_gib < 23.4 and target_rows >= 16:
+        args.grad_accum = max(1, round(target_rows / 16))
+        args.micro_batch = max(1, target_rows // args.grad_accum)
+        print(f"GPU mem {total_mem_gib:.1f} GiB < 23.4 -> micro_batch={args.micro_batch}, grad_accum={args.grad_accum}", flush=True)
+
     tokens_per_step = args.micro_batch * args.block * args.grad_accum
     total_steps = max(1, math.ceil(args.total_tokens / tokens_per_step))
 
@@ -465,11 +477,11 @@ def main():
     final_base = os.path.join(work_dir, "base.pt")
     torch.save({"model": {k: v.detach().cpu() for k, v in model.state_dict().items()},
                 "config": cfg.__dict__, "step": step, "val_loss": best_val, "base_vocab": 1024}, final_base)
+    marker = os.path.join(work_dir, "PRETRAIN_COMPLETE")
+    with open(marker, "w") as f:
+        f.write(f"completed_steps={step} seen_tokens={seen_tokens} best_val={best_val}\n")
     if args.bucket_dir:
         gsutil_cp(final_base, args.bucket_dir.rstrip("/") + "/base.pt")
-        marker = os.path.join(work_dir, "PRETRAIN_COMPLETE")
-        with open(marker, "w") as f:
-            f.write(f"completed_steps={step} seen_tokens={seen_tokens} best_val={best_val}\n")
         gsutil_cp(marker, args.bucket_dir.rstrip("/") + "/PRETRAIN_COMPLETE")
     print(f"PRETRAIN FINISHED at step {step}, seen_tokens={seen_tokens:,}, best_val={best_val:.4f}", flush=True)
 

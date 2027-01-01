@@ -163,9 +163,9 @@ def main():
     ap.add_argument("--steps", type=int, default=10000)
     ap.add_argument("--batch", type=int, default=32, help="micro-batch per forward")
     ap.add_argument("--grad-accum", type=int, default=2, help="effective batch = batch*grad_accum")
-    ap.add_argument("--lr", type=float, default=6e-4)
-    ap.add_argument("--min-lr", type=float, default=3e-5)
-    ap.add_argument("--warmup", type=int, default=250)
+    ap.add_argument("--lr", type=float, default=3e-4)
+    ap.add_argument("--min-lr", type=float, default=1.5e-5)
+    ap.add_argument("--warmup", type=int, default=200)
     ap.add_argument("--threads", type=int, default=8)
     ap.add_argument("--scale", type=float, default=1.0, help="scale data sizes for dry-run (<1 runs on CPU)")
     ap.add_argument("--seed", type=int, default=2027)
@@ -237,6 +237,11 @@ def main():
     opt = torch.optim.AdamW([{"params": decay, "weight_decay": 0.1}, {"params": no_decay, "weight_decay": 0.0}],
                             lr=args.lr, betas=(0.9, 0.95), eps=1e-8)
     use_amp = (device.type == "cuda")
+    if use_amp and torch.cuda.get_device_properties(0).total_memory / (1024 ** 3) < 20.0 and args.batch > 16:
+        eff = args.batch * args.grad_accum
+        args.batch = 16
+        args.grad_accum = max(1, eff // 16)
+        print(f"SFT auto-scaled batch={args.batch}, grad_accum={args.grad_accum} for <20 GiB GPU", flush=True)
     scaler = torch.amp.GradScaler("cuda") if use_amp else None
 
     def lr_at(st):
