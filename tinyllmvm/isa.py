@@ -59,9 +59,14 @@ ACTION_NAMES = [
     "<load>", "<store>",
     "<i32.and>", "<i32.or>", "<i32.xor>", "<i32.popcnt>",
 ]
-ACTION_ID = {n: BASE + i for i, n in enumerate(ACTION_NAMES)}
+FLOAT_ACTION_NAMES = [
+    "<f.const>", "<f.add>", "<f.sub>", "<f.mul>", "<f.div>", "<f.to_i>", "<f.eq>",
+]
+ALL_ACTION_NAMES = ACTION_NAMES + FLOAT_ACTION_NAMES
+ACTION_ID = {n: BASE + i for i, n in enumerate(ALL_ACTION_NAMES)}
 ID_ACTION = {v: k for k, v in ACTION_ID.items()}
-VOCAB_SIZE = BASE + len(ACTION_NAMES)          # 1055 (1024 BPE + 31 VM opcodes)
+VOCAB_SIZE = BASE + len(ACTION_NAMES)          # 1055 (1024 BPE + 31 legacy i32 VM opcodes)
+VOCAB_SIZE_F32 = BASE + len(ALL_ACTION_NAMES)  # 1062 (+ 7 float/equality opcodes at IDs 1055..1061)
 
 RAM_SIZE = 256
 N_LOCALS = 8
@@ -70,6 +75,7 @@ MAX_CALLS = 32
 MAX_STEPS = 2048
 MAX_DEPTH = 3          # max nested <if>
 MAX_DIGITS = 5         # const immediates 0..99999 (4-5 digit operands for exact arithmetic)
+MAX_FCONST_LEN = 12    # <f.const> decimal literal buffer max chars (digits + optional single '.')
 I32_MIN = -(1 << 31)
 I32_MAX = (1 << 31) - 1
 
@@ -80,9 +86,13 @@ TEXT_IDS = tuple(range(BASE))                      # 0..1023 (BPE text + <|endof
 BINARY_OPS = frozenset({
     "<i32.add>", "<i32.sub>", "<i32.mul>", "<i32.div>", "<i32.rem>", "<i32.pow>", "<i32.lt>",
     "<i32.and>", "<i32.or>", "<i32.xor>",
+    "<f.add>", "<f.sub>", "<f.mul>", "<f.div>", "<f.eq>",
 })
-UNARY_OPS = frozenset({"<i32.eqz>", "<i32.neg>", "<i32.sqrt>", "<i32.abs>", "<i32.popcnt>"})
-_IMM_KIND = {"<i32.const>": "const", "<local.get>": "get", "<local.set>": "set", "<call>": "call", "<ref>": "ref"}
+UNARY_OPS = frozenset({"<i32.eqz>", "<i32.neg>", "<i32.sqrt>", "<i32.abs>", "<i32.popcnt>", "<f.to_i>"})
+_IMM_KIND = {
+    "<i32.const>": "const", "<f.const>": "fconst",
+    "<local.get>": "get", "<local.set>": "set", "<call>": "call", "<ref>": "ref",
+}
 
 
 def make_probe_oracle(secret: int):
@@ -121,10 +131,43 @@ def _infer_arity(fn) -> tuple[object, int]:
 
 
 def _check_i32(v: int) -> int:
+    if isinstance(v, float):
+        if not math.isfinite(v):
+            raise OverflowError("ovf")
+        return int(v)
     v = int(v)
     if v < I32_MIN or v > I32_MAX:
         raise OverflowError("ovf")
     return v
+
+
+def _check_num(v):
+    """Allow exact ints in i32 range or finite moderate float64 values on the numeric stack/locals."""
+    if isinstance(v, bool):
+        return int(v)
+    if isinstance(v, float):
+        if not math.isfinite(v) or abs(v) >= 1e15:
+            raise OverflowError("ovf")
+        return v
+    v = int(v)
+    if v < I32_MIN or v > I32_MAX:
+        raise OverflowError("ovf")
+    return v
+
+
+def _round_to_int(x) -> int:
+    """Round float to nearest int, ties away from zero (avoids 11.999999 -> 11 truncation errors)."""
+    xf = float(x)
+    if not math.isfinite(xf) or abs(xf) >= I32_MAX:
+        raise OverflowError("ovf")
+    v = math.floor(xf + 0.5) if xf >= 0 else math.ceil(xf - 0.5)
+    return _check_i32(v)
+
+
+def _fmt_num(v) -> str:
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return str(v)
 
 
 def _wrap_i32(v: int) -> int:
@@ -192,8 +235,10 @@ class Interpreter:
 
         self.in_exec: bool = bool(start_in_exec)
         self.blocks: int = 1 if start_in_exec else 0
-        self.stack: list[int] = []
-        self.locals: list[int] = [0] * N_LOCALS
+        self.stack: list = []
+        self.locals: list = [0] * N_LOCALS
+        dot_enc = self.tok.encode(".")
+        self._dot_id: int | None = dot_enc[0] if len(dot_enc) == 1 and dot_enc[0] < BASE else None
         self.ram: list[int] = [0] * RAM_SIZE
         self.out: list[int] = []
         self.trace: list[str] = []
@@ -229,10 +274,10 @@ class Interpreter:
                 return False
         return True
 
-    def _push(self, v: int):
+    def _push(self, v):
         if len(self.stack) >= MAX_STACK:
             raise ValueError("stack overflow")
-        self.stack.append(_check_i32(v))
+        self.stack.append(_check_num(v))
 
     def _pop(self) -> int:
         if not self.stack:
@@ -294,11 +339,17 @@ class Interpreter:
             return True
 
         s = buf.strip()
-        if not s or not s.isdigit():
-            self.error = f"bad immediate {s!r} for {kind}"
-            return False
-        v = int(s)
         try:
+            if kind == "fconst":
+                if not s or s == "." or not s[0].isdigit() or len(s) > MAX_FCONST_LEN:
+                    self.error = f"bad float immediate {s!r}"
+                    return False
+                self._push(float(s))
+                return True
+            if not s or not s.isdigit():
+                self.error = f"bad immediate {s!r} for {kind}"
+                return False
+            v = int(s)
             if kind == "const":
                 self._push(v)
             elif kind == "get":
@@ -316,8 +367,8 @@ class Interpreter:
                     self.error = f"local index out of range: {v}"
                     return False
                 val = self.locals[v]
-                self.trace.append(f"ref {v} -> {val}")
-                self.observations.append(f"={val};")
+                self.trace.append(f"ref {v} -> {_fmt_num(val)}")
+                self.observations.append(f"={_fmt_num(val)};")
                 self._obs_keep.append(True)
         except Exception as e:
             self.error = f"{kind}: {e}"
@@ -356,31 +407,68 @@ class Interpreter:
         elif name == "<i32.sqrt>":
             x = self._pop()
             try:
-                self._push(_i32_sqrt(x))
+                self._push(_i32_sqrt(int(x)))
             except ValueError:
                 self._fault("neg", name)
         elif name == "<i32.add>":
             b = self._pop(); a = self._pop()
             try:
-                self._push(a + b)
+                self._push(float(a) + float(b) if (isinstance(a, float) or isinstance(b, float)) else a + b)
             except OverflowError:
                 self._fault("ovf", name)
         elif name == "<i32.sub>":
             b = self._pop(); a = self._pop()
             try:
-                self._push(a - b)
+                self._push(float(a) - float(b) if (isinstance(a, float) or isinstance(b, float)) else a - b)
             except OverflowError:
                 self._fault("ovf", name)
         elif name == "<i32.mul>":
             b = self._pop(); a = self._pop()
             try:
-                self._push(a * b)
+                self._push(float(a) * float(b) if (isinstance(a, float) or isinstance(b, float)) else a * b)
             except OverflowError:
                 self._fault("ovf", name)
+        elif name == "<f.add>":
+            b = self._pop(); a = self._pop()
+            try:
+                self._push(float(a) + float(b))
+            except OverflowError:
+                self._fault("ovf", name)
+        elif name == "<f.sub>":
+            b = self._pop(); a = self._pop()
+            try:
+                self._push(float(a) - float(b))
+            except OverflowError:
+                self._fault("ovf", name)
+        elif name == "<f.mul>":
+            b = self._pop(); a = self._pop()
+            try:
+                self._push(float(a) * float(b))
+            except OverflowError:
+                self._fault("ovf", name)
+        elif name == "<f.div>":
+            b = self._pop(); a = self._pop()
+            if float(b) == 0.0:
+                self._fault("div0", name)
+            else:
+                try:
+                    self._push(float(a) / float(b))
+                except OverflowError:
+                    self._fault("ovf", name)
+        elif name == "<f.to_i>":
+            x = self._pop()
+            try:
+                self._push(_round_to_int(x))
+            except OverflowError:
+                self._fault("ovf", name)
+        elif name == "<f.eq>":
+            b = self._pop(); a = self._pop()
+            tol = 1e-9 * max(1.0, abs(float(a)), abs(float(b)))
+            self._push(1 if abs(float(a) - float(b)) <= tol else 0)
         elif name == "<i32.div>":
             b = self._pop(); a = self._pop()
             try:
-                self._push(_trunc_div(a, b))
+                self._push(_trunc_div(int(a), int(b)))
             except ZeroDivisionError:
                 self._fault("div0", name)
             except OverflowError:
@@ -388,13 +476,13 @@ class Interpreter:
         elif name == "<i32.rem>":
             b = self._pop(); a = self._pop()
             try:
-                self._push(_trunc_rem(a, b))
+                self._push(_trunc_rem(int(a), int(b)))
             except ZeroDivisionError:
                 self._fault("div0", name)
         elif name == "<i32.pow>":
             b = self._pop(); a = self._pop()
             try:
-                self._push(_i32_pow(a, b))
+                self._push(_i32_pow(int(a), int(b)))
             except ValueError:
                 self._fault("neg", name)
             except OverflowError:
@@ -406,17 +494,17 @@ class Interpreter:
             self._push(1 if a < b else 0)
         elif name == "<observe>":
             x = self._pop()
-            self.trace.append(f"observe {x}")
-            self.observations.append(f"={x};")
+            self.trace.append(f"observe {_fmt_num(x)}")
+            self.observations.append(f"={_fmt_num(x)};")
             self._obs_keep.append(False)
         elif name == "<print>":
             x = self._pop()
-            self.out.append(x)
-            self.trace.append(f"print {x}")
-            self.observations.append(f"={x};")
+            self.out.append(int(x) if isinstance(x, float) and x.is_integer() else x)
+            self.trace.append(f"print {_fmt_num(x)}")
+            self.observations.append(f"={_fmt_num(x)};")
             self._obs_keep.append(True)
         elif name == "<load>":
-            addr = self._pop()
+            addr = int(self._pop())
             if not (0 <= addr < RAM_SIZE):
                 raise ValueError(f"memory address out of range: {addr}")
             val = self.ram[addr]
@@ -424,24 +512,23 @@ class Interpreter:
             self.trace.append(f"load {addr} -> {val}")
         elif name == "<store>":
             val = self._pop()
-            addr = self._pop()
+            addr = int(self._pop())
             if not (0 <= addr < RAM_SIZE):
                 raise ValueError(f"memory address out of range: {addr}")
-            _check_i32(val)
-            self.ram[addr] = val
+            self.ram[addr] = _check_i32(val)
             self.trace.append(f"store {addr} <- {val}")
         elif name == "<i32.and>":
             b = self._pop(); a = self._pop()
-            self._push(_wrap_i32(a & b))
+            self._push(_wrap_i32(int(a) & int(b)))
         elif name == "<i32.or>":
             b = self._pop(); a = self._pop()
-            self._push(_wrap_i32(a | b))
+            self._push(_wrap_i32(int(a) | int(b)))
         elif name == "<i32.xor>":
             b = self._pop(); a = self._pop()
-            self._push(_wrap_i32(a ^ b))
+            self._push(_wrap_i32(int(a) ^ int(b)))
         elif name == "<i32.popcnt>":
             x = self._pop()
-            self._push(bin(x & 0xFFFFFFFF).count("1"))
+            self._push(bin(int(x) & 0xFFFFFFFF).count("1"))
         else:
             raise ValueError("unknown op " + name)
 
@@ -461,6 +548,9 @@ class Interpreter:
                 return self._append_digit(tid, "ref", skipped=False)
             if tid < BASE:
                 return False
+            if tid >= self.vocab_size:
+                self.error = f"action token {tid} outside interpreter vocab_size {self.vocab_size}"
+                return True
             name = ID_ACTION.get(tid)
             if name == "<exec>":
                 self.in_exec = True
@@ -487,6 +577,9 @@ class Interpreter:
 
         # ---- EXECUTION MODE ----
         if tid >= BASE:
+            if tid >= self.vocab_size:
+                self.error = f"action token {tid} outside interpreter vocab_size {self.vocab_size}"
+                return True
             name = ID_ACTION.get(tid)
             if name is None:
                 self.error = "unknown action"
@@ -599,10 +692,31 @@ class Interpreter:
     def _append_digit(self, tid: int, kind: str, skipped: bool) -> bool:
         p = self.tok.decode([tid])
         ctx = " in skipped branch" if skipped else ""
+        buf = self.skip_buf if skipped else self.buf
+        if kind == "fconst":
+            is_digit = len(p) == 1 and p.isdigit()
+            is_dot = (p == ".")
+            if not (is_digit or is_dot):
+                self.error = f"expected digit or '.'{ctx}, got {p!r}"
+                return True
+            if len(buf) >= MAX_FCONST_LEN:
+                self.error = f"float immediate too long{ctx}"
+                return True
+            if is_dot:
+                if not buf or "." in buf:
+                    self.error = f"invalid decimal point{ctx}"
+                    return True
+            elif buf == "0" and is_digit:
+                self.error = f"leading zero in float immediate{ctx}"
+                return True
+            if skipped:
+                self.skip_buf += p
+            else:
+                self.buf += p
+            return False
         if not (len(p) == 1 and p.isdigit()):
             self.error = f"expected digit{ctx}, got {p!r}"
             return True
-        buf = self.skip_buf if skipped else self.buf
         max_len = 1 if kind in ("get", "set", "ref") else MAX_DIGITS
         if len(buf) >= max_len or (kind == "const" and buf == "0"):
             self.error = f"immediate too long{ctx}"
@@ -651,8 +765,13 @@ class Interpreter:
 
         if not self.executing():
             # Respect immediate grammar even inside skipped branches (no stray digits like <print>3!)
-            if self.skip_pending == "const":
-                digits = list(DIGIT_IDS) if (len(self.skip_buf) < MAX_DIGITS and self.skip_buf != "0") else []
+            if self.skip_pending in ("const", "fconst"):
+                if self.skip_pending == "const":
+                    digits = list(DIGIT_IDS) if (len(self.skip_buf) < MAX_DIGITS and self.skip_buf != "0") else []
+                else:
+                    digits = list(DIGIT_IDS) if (len(self.skip_buf) < MAX_FCONST_LEN and self.skip_buf != "0") else []
+                    if self._dot_id is not None and self.skip_buf and "." not in self.skip_buf and len(self.skip_buf) < MAX_FCONST_LEN:
+                        digits.append(self._dot_id)
                 if not self.skip_buf:
                     return digits
                 allowed = list(digits)
@@ -712,6 +831,16 @@ class Interpreter:
                 return digits
             prefix_tokens = digits
             eff_depth += 1
+        elif self.pending == "fconst":
+            digits = list(DIGIT_IDS) if (len(self.buf) < MAX_FCONST_LEN and self.buf != "0") else []
+            if self._dot_id is not None and self.buf and "." not in self.buf and len(self.buf) < MAX_FCONST_LEN:
+                digits.append(self._dot_id)
+            if not self.buf:
+                return digits
+            if eff_depth >= MAX_STACK:
+                return digits
+            prefix_tokens = digits
+            eff_depth += 1
         elif self.pending == "get":
             if not self.buf:
                 return list(LOCAL_DIGIT_IDS)
@@ -734,7 +863,7 @@ class Interpreter:
                 continue
             if name == "<exec>":
                 continue
-            elif name in ("<i32.const>", "<local.get>"):
+            elif name in ("<i32.const>", "<f.const>", "<local.get>"):
                 if eff_depth < MAX_STACK:
                     allowed.append(aid)
             elif name == "<dup>":
