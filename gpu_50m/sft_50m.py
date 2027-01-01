@@ -144,7 +144,7 @@ def build_prose_replay_from_bins(pretrain_dir: str, n: int, seq_len: int = 96, s
     arrs = [np.memmap(p, dtype=np.uint16, mode="r") for p in paths]
     for i in range(n):
         arr = arrs[i % len(arrs)]
-        st = int(rng.integers(0, len(arr) - seq_len - 4))
+        st = rng.randrange(0, len(arr) - seq_len - 4)
         seg = [int(x) for x in arr[st:st + seq_len]]
         ids = [eos] + seg + [eos]
         # mask loss on first ~20 tokens (prompt context) and EOS separator, supervise body
@@ -223,7 +223,7 @@ def main():
     exp_groups = [expand_compacted_examples(g) for g in all_groups]
     tr_optb, tr_tg, tr_ast, tr_core, tr_dyn, tr_expr, tr_ram, tr_algo = exp_groups
     tr_nc = expand_compacted_examples(tr_nc)
-    tr_prose = build_prose_replay_from_bins(pretrain_dir, max(50, int(15000 * s))) if s >= 1 else []
+    tr_prose = build_prose_replay_from_bins(pretrain_dir, max(50, int(15000 * s)))
 
     tr = tr_optb + tr_tg + tr_ast + tr_core + tr_dyn + tr_expr + tr_ram + tr_algo + tr_nc + tr_prose
 
