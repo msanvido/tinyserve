@@ -141,3 +141,53 @@ Checkpoints saved locally in worktree (gitignored, 194 MB each):
 `weights_50m_pretrain/` (`base.pt`), `weights_50m_sft1/`, `weights_50m_sft2/`, `weights_50m_sft2_grpo/`.
 Local `TinyEngine` on CPU reproduced GPU results (`86.5%` on first 200 `ood_phrasing` items for `sft2_best`).
 All Modal apps stopped; zero active containers at completion.
+
+
+---
+
+## Float-ISA (`<f.*>` opcodes, vocab 1062) + Multi-million clean float SFT + GSM8K-train GRPO (Jan 1, 2027)
+
+### Motivation & ISA changes
+- Integer-only compiler (`clean_compiler`) achieved only **59% yield** on TinyGSM (24% rejected for non-integer float answers,
+  plus fractional intermediates rejected when `<i32.div>` truncated mid-chain).
+- Added 7 opcodes at IDs **1055..1061** (`VOCAB_SIZE_F32 = 1062`, legacy 31 opcodes & `VOCAB_SIZE=1055` untouched):
+  `<f.const>`, `<f.add>`, `<f.sub>`, `<f.mul>`, `<f.div>` (Python float64), `<f.to_i>` (round-to-nearest ties away from zero),
+  `<f.eq>`. Stack/locals accept int+float; i32 add/sub/mul promote on float operands.
+- `clean_compiler_f32.py`: maps `/` to `<f.div>`, integer-valued answers pass `<f.to_i>` before `<print>`, supports non-integer
+  final answers, inlines single-use temporaries on stack (bypasses 8-local cap), synthesizes >99,999 literals via `<f.const>`.
+  - Verified yield on TinyGSM shards 0–3: **87.0–87.7%** (`min_ops=1`) / ~70% (`min_ops=2`), at **~5,700 verified traces/s** on 8 CPU workers.
+  - Tests: `test_f32_isa.py` (incl. ~15k random grammar-masked tokens with 0 errors), `test_clean_compiler_f32.py`, plus all legacy suites passing.
+
+### Training recipe (Modal A10, pure single-lineage SFT -> GRPO)
+- Init from SFT2 best (`/vol/sft3_work/fc.pt`, 1055) expanded to 1062 rows with float-op embeddings seeded from i32 analogs.
+- SFT pool: **3M unique decontaminated (8-gram vs GSM8K test + SVAMP) float-verified TinyGSM traces** (`min_ops=2`) +
+  250k targeted GSM blind-spot traces (`gsm_blindspots.py`: inverse fractions/percentages, comparisons, rate prorating,
+  noun-slot selection, etc.) + 200k paraphrase Option B + AST/core/BFCL/prose replay (~4.5M compact `array('H')` segments).
+- 45,000 steps at `batch=64`, `lr=2e-4` cosine→1.5e-5. Best dev checkpoint (`fc.pt`) chosen on GSM8K-train holdout (indices 7000+, never in SFT/GRPO) + Option B `ood_phrasing` (seed=555 dev only).
+- GRPO (300 steps, `lr=1.5e-5`, `kl_beta=0.02`): 75% GSM8K-train prompts (indices 0..6799) + 25% blindspot prompts.
+  Pass rate varied ~40–80% (healthy non-zero advantage variance, unlike saturated template GRPO). Best dev step saved as `fc_best_dev.pt`.
+
+### Full final test (`seed=999`, untouched until final eval, single-pass greedy, no verifier/ensemble)
+
+| Benchmark | Prior best (`sft2_best`) | Float SFT (`sft_best` = `fc.pt`) | **Float SFT + GRPO (`grpo_best`)** |
+|---|---:|---:|---:|
+| **Full unfiltered GSM8K (1,319)** | 17.36% (229) | **40.71%** (537) | **41.09% (542)** |
+| GSM8K-train holdout (400, never trained) | — | 53.25% | **54.75%** |
+| Option B `ood_phrasing` (500, held-out phrasing) | 87.2% | **87.4%** | **88.0%** |
+| Option B `ood_schema` (500, unseen schemas 26–31) | 41.0% | **68.6%** | **69.8%** |
+| Option B `ood_phrasing_b` (500) | 74.4% | **76.2%** | 74.8% |
+| Option B `id_template` (500) | 98.2% | 87.8% | 88.8% |
+| SVAMP (200) | 19.5% | 20.5% | 19.0% |
+| BBH (100) | 100% | 98% | 99% |
+| BFCL (30) | 86.7% | **90%** | 86.7% |
+| AST (100) | 100% | **100%** | 99% |
+| Core ID 260 | 260/260 | **260/260** | **260/260** |
+
+- Invented constants on GSM8K stayed very low (3.6% / 3.4%) and `no_exec` = 0%.
+- Notable emergent transfer: real GSM-scale float training boosted never-trained relation schemas (`ood_schema`) from ~43% → ~70%,
+  and held-out phrasings stayed ~88%, while full GSM8K more than doubled (17.36% → 41.09% — right in the 35–50% predicted band for 50M).
+- Honest limits: still well short of 80% single-pass on full GSM8K (consistent with published single-pass bounds: TinyGSM 125M from
+  scratch 53.1%, 1.3B pretrained 68.2%, GPT-3.5 code pass@1 77.4%). SVAMP (~20%) and narrow Option B `id_template` (~88% vs 98% earlier) did not improve.
+- Checkpoints saved locally:
+  - `weights_50m_f32_grpo/` (committed via Git LFS; ~0.948 GiB total repo LFS storage, inside GitHub Free 1 GiB quota).
+  - `weights_50m_f32_sft/` (kept locally to stay under GitHub Free 1 GiB LFS storage quota).

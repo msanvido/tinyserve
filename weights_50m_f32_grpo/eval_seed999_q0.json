@@ -1,0 +1,61 @@
+{
+  "fc_best_dev.pt": {
+    "optb_id_template": {
+      "ok": 444,
+      "n": 500,
+      "pct": 88.8
+    },
+    "optb_ood_phrasing": {
+      "ok": 440,
+      "n": 500,
+      "pct": 88.0
+    },
+    "optb_ood_schema": {
+      "ok": 349,
+      "n": 500,
+      "pct": 69.8
+    },
+    "optb_ood_phrasing_b": {
+      "ok": 374,
+      "n": 500,
+      "pct": 74.8
+    },
+    "gsm8k": {
+      "ok": 542,
+      "n": 1319,
+      "pct": 41.09,
+      "hallu_const_pct": 3.4,
+      "no_exec_pct": 0.0
+    },
+    "svamp": {
+      "ok": 38,
+      "n": 200,
+      "pct": 19.0
+    },
+    "bbh": {
+      "ok": 99,
+      "n": 100,
+      "pct": 99.0
+    },
+    "bfcl": {
+      "ok": 26,
+      "n": 30,
+      "pct": 86.67
+    },
+    "ast": {
+      "ok": 99,
+      "n": 100,
+      "pct": 99.0
+    },
+    "core_id_260": {
+      "ok": 260,
+      "n": 260,
+      "pct": 100.0
+    },
+    "gsm_train_holdout": {
+      "ok": 219,
+      "n": 400,
+      "pct": 54.75
+    }
+  }
+}
