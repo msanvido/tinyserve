@@ -42,6 +42,28 @@ def make_bs_outcome_task(tok, rng: random.Random) -> RLTask:
     raise RuntimeError("could not make blindspot RL task")
 
 
+def enable_layer_grad_checkpointing(model: torch.nn.Module):
+    """Wrap per-layer forward in torch.utils.checkpoint (use_reentrant=False).
+
+    compute_policy_logps keeps all segment-chunk graphs alive until one final backward();
+    checkpointing stores only per-layer input boundaries, cutting ~21 GB of activations to ~3–4 GB
+    for multi-block rollouts while leaving state_dict keys and logits identical.
+    """
+    import torch.utils.checkpoint as ckpt
+    wrapped = 0
+    for layer in model.model.layers:
+        orig_forward = layer.forward
+
+        def make_fwd(fn):
+            def forward_ckpt(x, cos, sin):
+                return ckpt.checkpoint(fn, x, cos, sin, use_reentrant=False)
+            return forward_ckpt
+
+        layer.forward = make_fwd(orig_forward)
+        wrapped += 1
+    return wrapped
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpt-dir", required=True)
@@ -60,6 +82,7 @@ def main():
     ap.add_argument("--kl-beta", type=float, default=0.01)
     ap.add_argument("--save-every", type=int, default=50)
     ap.add_argument("--seed", type=int, default=9090)
+    ap.add_argument("--grad-ckpt", type=int, default=1)
     args = ap.parse_args()
 
     os.makedirs(args.out_dir, exist_ok=True)
@@ -73,6 +96,10 @@ def main():
     ref.eval()
     for p in ref.parameters():
         p.requires_grad_(False)
+
+    if args.grad_ckpt and torch.cuda.is_available():
+        n_wr = enable_layer_grad_checkpointing(eng.model)
+        print(f"Enabled gradient checkpointing on {n_wr} policy layers (multi-block OOM guard).", flush=True)
 
     tok = eng.tok
     shutil.copyfile(os.path.join(wdir, "tokenizer.json"), os.path.join(args.out_dir, "tokenizer.json"))
@@ -104,7 +131,7 @@ def main():
         sft_replay = 0
         sft_replay_coef = 0.0
         max_grad_norm = 1.0
-        scorer_batch = 8
+        scorer_batch = 16
         seed = args.seed
         check_first_ratio = True
 

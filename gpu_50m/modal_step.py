@@ -152,6 +152,80 @@ def step_driver() -> dict:
     return summary
 
 
+@app.function(image=image, gpu=["A10", "L4"], cpu=8, memory=32768, timeout=24 * 3600, volumes={"/vol": vol})
+def step2_run_eval(ckpt_dir: str, ckpts: str, mode: str = "dev", seed: int = 999) -> dict:
+    import json
+    out_tmp = "/tmp/eval_step2_out.json"
+    if os.path.exists(out_tmp):
+        os.remove(out_tmp)
+    rc = _run_cmd([
+        "python3", "-u", "/root/code/gpu_50m/eval_f32.py",
+        "--ckpt-dir", ckpt_dir, "--ckpts", ckpts, "--mode", mode, "--seed", str(seed),
+        "--out-json", out_tmp,
+    ])
+    if rc != 0 or not os.path.exists(out_tmp):
+        raise RuntimeError(f"eval subprocess failed rc={rc} for {ckpt_dir}:{ckpts}")
+    with open(out_tmp) as f:
+        return json.load(f)
+
+
+@app.function(image=image, gpu=["A10", "L4"], cpu=8, memory=32768, timeout=24 * 3600, volumes={"/vol": vol})
+def step2_run_grpo(ckpt: str, out_dir: str = "/vol/step_rl_work", steps: int = 450, lr: float = 3e-5) -> int:
+    return _run_cmd([
+        "python3", "-u", "/root/code/gpu_50m/grpo_50m_step.py",
+        "--ckpt-dir", os.path.dirname(ckpt), "--ckpt", ckpt, "--out-dir", out_dir,
+        "--steps", str(steps), "--lr", str(lr), "--group-size", "16",
+        "--prompts-per-step", "4", "--oversample", "3", "--temp", "1.0", "--kl-beta", "0.01",
+        "--save-every", "50", "--grad-ckpt", "1",
+    ])
+
+
+@app.function(image=image, cpu=4, memory=16384, timeout=24 * 3600, volumes={"/vol": vol})
+def step_rl_driver(sft_ckpt_name: str = "") -> dict:
+    import time, json
+
+    def log(msg):
+        print("[step-rl-driver]", msg, flush=True)
+
+    summary: dict = {}
+    if not sft_ckpt_name:
+        log("Running SFT dev eval to select sft_best...")
+        sft_cands = ["fc.pt", "fc_step20000.pt", "fc_step40000.pt", "fc_step60000.pt", "fc_step80000.pt", "fc_step100000.pt", "fc_last.pt"]
+        sft_dev = step2_run_eval.spawn(ckpt_dir="/vol/step_sft_work", ckpts=",".join(sft_cands), mode="dev", seed=555).get()
+        sft_ckpt_name = max(sft_dev.keys(), key=lambda k: sft_dev[k]["dev_score"])
+        summary["sft_dev"] = sft_dev
+    summary["sft_best_name"] = sft_ckpt_name
+    log(f"SFT best checkpoint: {sft_ckpt_name}. Launching checkpointed multi-block GRPO (450 steps)...")
+
+    t1 = time.time()
+    rc = step2_run_grpo.spawn(ckpt=f"/vol/step_sft_work/{sft_ckpt_name}", out_dir="/vol/step_rl_work",
+                              steps=450, lr=3e-5).get()
+    if rc != 0:
+        raise RuntimeError(f"Step GRPO failed with rc={rc}")
+    log(f"GRPO finished in {(time.time()-t1)/60:.1f}m. Running RL dev eval...")
+
+    rl_dev = step2_run_eval.spawn(ckpt_dir="/vol/step_rl_work", ckpts="fc_best_dev.pt,fc_last.pt", mode="dev", seed=555).get()
+    rl_best_name = max(rl_dev.keys(), key=lambda k: rl_dev[k]["dev_score"])
+    summary["rl_dev"] = rl_dev
+    summary["rl_best_name"] = rl_best_name
+    log(f"Best RL dev checkpoint: {rl_best_name} (scores {[(k, rl_dev[k]['dev_score'], rl_dev[k]['gsm_holdout']['pct']) for k in rl_dev]})")
+
+    summary["final_test_seed999"] = {}
+    for tag, cdir, ck in (("sft_best", "/vol/step_sft_work", sft_ckpt_name), ("grpo_best", "/vol/step_rl_work", rl_best_name)):
+        log(f"Running FULL final test (mode=test, seed=999) on {tag} <- {ck}...")
+        r = step2_run_eval.spawn(ckpt_dir=cdir, ckpts=ck, mode="test", seed=999).get()
+        summary["final_test_seed999"][tag] = r[ck] if ck in r else r
+        with open(f"/vol/STEP2_SUMMARY_{tag}.json", "w") as f:
+            json.dump(summary, f, indent=2)
+        try:
+            vol.commit()
+        except Exception:
+            pass
+
+    log("ALL STEP RL STAGES COMPLETE!")
+    return summary
+
+
 @app.local_entrypoint()
 def main():
     summary = step_driver.remote()
